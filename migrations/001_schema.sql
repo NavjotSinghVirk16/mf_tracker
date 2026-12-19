@@ -1,0 +1,43 @@
+-- migrations/001_schema.sql
+-- Initial SQLite schema for AMFI Mutual Fund NAV Tracker.
+-- Runtime connection PRAGMAs (WAL mode, busy_timeout, foreign_keys) are applied in `nav_repo::init_db`.
+
+CREATE TABLE IF NOT EXISTS schemes (
+    scheme_code     INTEGER PRIMARY KEY,
+    isin_growth     TEXT NOT NULL DEFAULT '',
+    isin_reinv      TEXT NOT NULL DEFAULT '',
+    scheme_name     TEXT NOT NULL,
+    plan            TEXT NOT NULL DEFAULT '',
+    option          TEXT NOT NULL DEFAULT '',
+    amc_name        TEXT NOT NULL DEFAULT '',
+    category        TEXT NOT NULL DEFAULT 'Other',
+    raw_category    TEXT NOT NULL DEFAULT '',
+    raw_json        TEXT NOT NULL DEFAULT '{}',
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_schemes_name     ON schemes(scheme_name);
+CREATE INDEX IF NOT EXISTS idx_schemes_plan     ON schemes(plan) WHERE plan != '';
+CREATE INDEX IF NOT EXISTS idx_schemes_option   ON schemes(option) WHERE option != '';
+CREATE INDEX IF NOT EXISTS idx_schemes_amc      ON schemes(amc_name);
+CREATE INDEX IF NOT EXISTS idx_schemes_category ON schemes(category);
+CREATE INDEX IF NOT EXISTS idx_schemes_isin1    ON schemes(isin_growth) WHERE isin_growth != '';
+CREATE INDEX IF NOT EXISTS idx_schemes_isin2    ON schemes(isin_reinv)  WHERE isin_reinv  != '';
+
+-- Clustered WITHOUT ROWID table eliminates secondary index overhead and speeds up date-range scans
+CREATE TABLE IF NOT EXISTS nav_history (
+    scheme_code     INTEGER NOT NULL,
+    nav_date        TEXT NOT NULL,
+    nav             REAL NOT NULL,
+    raw_json        TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (scheme_code, nav_date),
+    FOREIGN KEY (scheme_code) REFERENCES schemes(scheme_code) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_nav_history_date ON nav_history(nav_date);
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    key             TEXT PRIMARY KEY,
+    value           TEXT NOT NULL,
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);

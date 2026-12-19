@@ -1,0 +1,13 @@
+services:
+  mf_tracker:
+    build: .
+    container_name: mf_tracker
+    restart: unless-stopped
+    environment:
+      - DATA_DIR=/data
+      - PORT=8080
+      - TZ=Asia/Kolkata
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data

@@ -12,3 +12,6 @@
 
 # Environment variables & secrets
 .env
+
+# Heavy Seed Builds
+seed_build/

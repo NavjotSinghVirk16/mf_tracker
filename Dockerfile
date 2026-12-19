@@ -20,8 +20,8 @@ RUN touch src/main.rs && cargo build --release
 # --- STAGE 2: Ultra-lightweight Alpine runtime (~28 MB total) ---
 FROM alpine:latest
 
-# Install `poppler-utils` (provides `pdftotext`) and `ca-certificates`
-RUN apk add --no-cache poppler-utils ca-certificates
+# Install `poppler-utils` (provides `pdftotext`),`ca-certificates` and tzdata
+RUN apk add --no-cache poppler-utils ca-certificates tzdata
 
 WORKDIR /app
 

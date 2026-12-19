@@ -1,9 +1,10 @@
 // Declare all folders and top-level modules in `src/`
 mod api;
+mod config;
 mod models;
-mod services;
-mod repository;
 mod parsers;
+mod repository;
+mod services;
 mod state;
 
 use std::env;
@@ -16,6 +17,8 @@ use rusqlite::Connection;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::api::dashboard_handler::get_dashboard;
+use crate::repository::nav_repo;
+use crate::services::nav_sync;
 use crate::state::AppState;
 
 // `#[tokio::main]` sets up the async runtime so our web server can handle
@@ -40,12 +43,19 @@ async fn main() {
 
     let portfolio_conn =
         Connection::open(&portfolio_db_path).expect("Failed to open portfolio.db");
-    let nav_conn = Connection::open(&nav_db_path).expect("Failed to open amfi_nav.db");
 
-    // 3. Create the `transactions` table in `portfolio.db` if it doesn't exist yet
+    // Use `nav_repo::init_db` so WAL mode, busy_timeout, foreign keys, and `migrations/001_schema.sql` are applied
+    let nav_conn =
+        nav_repo::init_db(&nav_db_path).expect("Failed to initialize amfi_nav.db");
+
+    // 3. Apply concurrency PRAGMAs and create the `transactions` table in `portfolio.db`
     portfolio_conn
-        .execute(
-            "CREATE TABLE IF NOT EXISTS transactions (
+        .execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
+            CREATE TABLE IF NOT EXISTS transactions (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 folio       TEXT NOT NULL,
                 isin        TEXT NOT NULL,
@@ -56,16 +66,21 @@ async fn main() {
                 units       REAL NOT NULL,
                 nav         REAL NOT NULL,
                 amount      REAL NOT NULL
-            )",
-            [],
+            );
+            ",
         )
-        .expect("Failed to create transactions table");
+        .expect("Failed to initialize portfolio.db");
 
-    // 4. Wrap both connections in `Arc<Mutex<...>>` so all web routes can share them safely
+    // 4. Wrap both connections in `Arc<Mutex<...>>` so all web routes and background tasks share them safely
     let shared_state = AppState {
         portfolio_db: Arc::new(Mutex::new(portfolio_conn)),
         nav_db: Arc::new(Mutex::new(nav_conn)),
     };
+
+    // 4b. Spawn the background AMFI sync worker (runs startup sync, historical backfill, and 11:15 PM IST nightly sync)
+    tokio::spawn(nav_sync::start_background_sync_worker(
+        shared_state.nav_db.clone(),
+    ));
 
     // 5. Configure CORS so your separate frontend website can call this API
     // without the browser blocking it.
