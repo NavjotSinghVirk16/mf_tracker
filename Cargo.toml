@@ -1,0 +1,27 @@
+[package]
+name = "mf_tracker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Web server framework + file upload support
+axum = { version = "0.8", features = ["multipart"] }
+
+# Async runtime needed to run the Axum web server
+tokio = { version = "1", features = ["full"] }
+
+# Allows your frontend website to call this backend from another port/domain
+tower-http = { version = "0.6", features = ["cors"] }
+
+# SQLite database ("bundled" compiles SQLite directly into your app—no system install needed)
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Converts Rust structs to/from JSON
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Date handling (for NAV dates & transaction dates)
+chrono = { version = "0.4", features = ["serde"] }
+
+# Financial XIRR calculator
+xirr = "0.2"

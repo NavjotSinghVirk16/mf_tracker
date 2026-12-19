@@ -1,0 +1,14 @@
+# Compiled Rust build artifacts (can easily grow to 1–3 GB!)
+/target
+
+# Local SQLite database files & sensitive CAMS statements
+/data
+*.db
+*.db-wal
+*.db-shm
+*.pdf
+*.csv
+*.xlsx
+
+# Environment variables & secrets
+.env
