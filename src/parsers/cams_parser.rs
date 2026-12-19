@@ -140,6 +140,7 @@ fn parse_cams_text(text: &str) -> Result<Vec<Transaction>, String> {
             let amount = parse_cams_number(&caps[3]);
             let units = parse_cams_number(&caps[4]);
             let nav = parse_cams_number(&caps[5]);
+            let balance_units = Some(parse_cams_number(&caps[6]));
 
             // Convert "18-Nov-2024" -> "2024-11-18" (ISO format sorts properly in SQLite!)
             let iso_date = convert_cams_date(raw_date).unwrap_or_else(|| raw_date.to_string());
@@ -156,6 +157,7 @@ fn parse_cams_text(text: &str) -> Result<Vec<Transaction>, String> {
                 units,
                 nav,
                 amount,
+                balance_units,
             });
         }
     }

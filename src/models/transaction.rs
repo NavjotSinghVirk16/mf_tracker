@@ -11,4 +11,5 @@ pub struct Transaction {
     pub units: f64,
     pub nav: f64,
     pub amount: f64,
+    pub balance_units: Option<f64>,
 }

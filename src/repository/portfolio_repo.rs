@@ -232,6 +232,64 @@ pub fn import_cas_transactions(
     })
 }
 
+/// Represents a folio + scheme holding where `SUM(units)` differs from the CAS statement's
+/// printed `balance_units` (usually caused by a skipped PDF line such as a bonus/split or stamp duty).
+#[derive(Debug, Clone)]
+pub struct UnreconciledHolding {
+    pub folio_no: String,
+    pub isin: String,
+    pub fund_name: String,
+    pub calculated_units: f64,
+    pub cas_printed_balance: f64,
+}
+
+/// Compares calculated `SUM(units)` against the latest printed `balance_units` from the CAS PDF
+/// for every `(folio_id, isin)` holding. Returns an empty `Vec` if everything reconciles cleanly.
+pub fn find_unreconciled_holdings(conn: &Connection) -> Result<Vec<UnreconciledHolding>, String> {
+    let mut stmt = conn
+        .prepare(
+            "
+            SELECT
+                f.folio_no,
+                t.isin,
+                t.fund_name,
+                ROUND(SUM(t.units), 4) AS calculated_units,
+                ROUND((
+                    SELECT t2.balance_units
+                    FROM transactions t2
+                    WHERE t2.folio_id = t.folio_id AND t2.isin = t.isin
+                    ORDER BY t2.tx_date DESC, t2.id DESC
+                    LIMIT 1
+                ), 4) AS cas_printed_balance
+            FROM transactions t
+            JOIN folios f ON f.id = t.folio_id
+            GROUP BY t.folio_id, t.isin
+            HAVING cas_printed_balance IS NOT NULL
+               AND ABS(calculated_units - cas_printed_balance) > 0.001
+            ",
+        )
+        .map_err(|e| format!("Failed preparing reconciliation query: {}", e))?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(UnreconciledHolding {
+                folio_no: r.get(0)?,
+                isin: r.get(1)?,
+                fund_name: r.get(2)?,
+                calculated_units: r.get(3)?,
+                cas_printed_balance: r.get(4)?,
+            })
+        })
+        .map_err(|e| format!("Failed running reconciliation query: {}", e))?;
+
+    let mut mismatches = Vec::new();
+    for row in rows {
+        mismatches.push(row.map_err(|e| format!("Row read error: {}", e))?);
+    }
+    Ok(mismatches)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

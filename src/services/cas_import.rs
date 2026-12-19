@@ -1,10 +1,10 @@
-use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension};
+use std::collections::HashMap;
 
 use crate::models::transaction::Transaction;
 use crate::parsers::cams_parser::parse_cams_pdf;
 use crate::repository::portfolio_repo::{
-    import_cas_transactions, CasImportSummary, CasTransactionInput,
+    CasImportSummary, CasTransactionInput, import_cas_transactions,
 };
 
 /// Resolved AMFI scheme metadata looked up from `amfi_nav.db` via ISIN.
@@ -92,7 +92,7 @@ pub fn process_and_import_cams_pdf(
             units: tx.units,
             nav: tx.nav,
             amount: tx.amount,
-            balance_units: None,
+            balance_units: tx.balance_units,
         });
     }
 
@@ -148,21 +148,24 @@ fn infer_amc_from_fund_name(fund_name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use crate::repository::auth_repo::derive_sqlcipher_hex_key;
     use crate::repository::nav_repo;
     use crate::repository::portfolio_repo::init_user_portfolio_db;
+    use std::fs;
 
     #[test]
     fn test_end_to_end_cams_pdf_enrichment_and_import() {
         let Ok(pdf_bytes) = fs::read("data/sample_cams.pdf") else {
-            println!("Skipping test_end_to_end_cams_pdf_enrichment_and_import (data/sample_cams.pdf not found)");
+            println!(
+                "Skipping test_end_to_end_cams_pdf_enrichment_and_import (data/sample_cams.pdf not found)"
+            );
             return;
         };
 
         // 1. Open seed/local AMFI DB if present, or an in-memory DB with schema applied
         let nav_conn = if std::path::Path::new("seed_build/amfi_nav.db").exists() {
-            nav_repo::init_db("seed_build/amfi_nav.db").expect("Failed opening seed_build/amfi_nav.db")
+            nav_repo::init_db("seed_build/amfi_nav.db")
+                .expect("Failed opening seed_build/amfi_nav.db")
         } else {
             let c = Connection::open_in_memory().unwrap();
             c.execute_batch(include_str!(concat!(
@@ -180,31 +183,177 @@ mod tests {
         let mut port_conn = init_user_portfolio_db(&temp_port_db, &key).unwrap();
 
         // 3. First import of the CAMS PDF
-        let summary1 = process_and_import_cams_pdf(
-            &nav_conn,
-            &mut port_conn,
-            &pdf_bytes,
-            Some("N@v111111"),
-        )
-        .expect("First CAMS PDF import failed");
+        let summary1 =
+            process_and_import_cams_pdf(&nav_conn, &mut port_conn, &pdf_bytes, Some("N@v111111"))
+                .expect("First CAMS PDF import failed");
 
         println!("First import summary: {:?}", summary1);
         assert!(summary1.inserted_count > 0);
         assert_eq!(summary1.skipped_duplicates, 0);
 
         // 4. Second import of the SAME CAMS PDF -> 0 inserted, all skipped as duplicates
-        let summary2 = process_and_import_cams_pdf(
-            &nav_conn,
-            &mut port_conn,
-            &pdf_bytes,
-            Some("N@v111111"),
-        )
-        .expect("Second duplicate CAMS PDF import failed");
+        let summary2 =
+            process_and_import_cams_pdf(&nav_conn, &mut port_conn, &pdf_bytes, Some("N@v111111"))
+                .expect("Second duplicate CAMS PDF import failed");
 
         println!("Second import summary: {:?}", summary2);
         assert_eq!(summary2.inserted_count, 0);
         assert_eq!(summary2.skipped_duplicates, summary1.inserted_count);
 
         let _ = fs::remove_file(&temp_port_db);
+    }
+
+    /// Imports `data/sample_cams.pdf` into `./data/inspect_portfolio.db` (kept on disk so you can
+    /// inspect it), exports an unencrypted copy for VS Code's SQLite extension, and displays
+    /// sample rows from every table.
+    ///
+    /// Run with: `cargo test test_inspect_real_portfolio_db -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn test_inspect_real_portfolio_db() {
+        let pdf_bytes =
+            fs::read("data/sample_cams.pdf").expect("Could not find data/sample_cams.pdf");
+
+        let nav_conn = if std::path::Path::new("seed_build/amfi_nav.db").exists() {
+            nav_repo::init_db("seed_build/amfi_nav.db")
+                .expect("Failed opening seed_build/amfi_nav.db")
+        } else {
+            let c = Connection::open_in_memory().unwrap();
+            c.execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/001_schema.sql"
+            )))
+            .unwrap();
+            c
+        };
+
+        fs::create_dir_all("data").unwrap();
+        let db_path = std::path::PathBuf::from("data/inspect_portfolio.db");
+        let _ = fs::remove_file(&db_path);
+
+        let key = derive_sqlcipher_hex_key("navjot:InspectPass123", b"0123456789abcdef").unwrap();
+        let mut port_conn = init_user_portfolio_db(&db_path, &key).unwrap();
+
+        let summary =
+            process_and_import_cams_pdf(&nav_conn, &mut port_conn, &pdf_bytes, Some("N@v111111"))
+                .expect("CAMS PDF import failed");
+
+        // Export a temporary unencrypted copy so VS Code's SQLite extension can open it visually
+        let plain_path = std::path::PathBuf::from("data/inspect_portfolio_plain.db");
+        let _ = fs::remove_file(&plain_path);
+        port_conn
+            .execute_batch(&format!(
+                "ATTACH DATABASE '{}' AS plaintext KEY '';
+                 SELECT sqlcipher_export('plaintext');
+                 DETACH DATABASE plaintext;",
+                plain_path.display()
+            ))
+            .expect("Failed exporting plaintext SQLite copy for VS Code inspection");
+
+        println!("\n=== IMPORT SUMMARY ===");
+        println!("{:?}", summary);
+        println!("Encrypted DB Path: {}", db_path.display());
+        println!("Plaintext VS Code inspection DB: {}", plain_path.display());
+        println!("SQLCipher PRAGMA key: PRAGMA key = \"x'{}'\";", key);
+
+        // 1. Show `cas_imports`
+        println!("\n=== CAS_IMPORTS ===");
+        let mut stmt = port_conn
+            .prepare("SELECT id, statement_from, statement_to, inserted_count, skipped_count, imported_at FROM cas_imports")
+            .unwrap();
+        for row in stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
+            .unwrap()
+        {
+            println!("  {:?}", row.unwrap());
+        }
+
+        // 2. Show `folios`
+        let folio_count: i64 = port_conn
+            .query_row("SELECT COUNT(*) FROM folios", [], |r| r.get(0))
+            .unwrap();
+        println!(
+            "\n=== FOLIOS (total: {}, showing first 10) ===",
+            folio_count
+        );
+        let mut stmt = port_conn
+            .prepare("SELECT id, folio_no, amc_name, registrar FROM folios LIMIT 10")
+            .unwrap();
+        for row in stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .unwrap()
+        {
+            println!("  {:?}", row.unwrap());
+        }
+
+        // 3. Show `transactions` (first 10)
+        println!("\n=== TRANSACTIONS (earliest 10) ===");
+        let mut stmt = port_conn
+            .prepare(
+                "SELECT id, tx_date, isin, scheme_code, category, tx_type, units, nav, amount, fund_name
+                 FROM transactions ORDER BY tx_date ASC LIMIT 10",
+            )
+            .unwrap();
+        for row in stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, f64>(6)?,
+                    r.get::<_, f64>(7)?,
+                    r.get::<_, f64>(8)?,
+                    r.get::<_, String>(9)?,
+                ))
+            })
+            .unwrap()
+        {
+            println!("  {:?}", row.unwrap());
+        }
+
+        // 4. Check how many transactions matched an AMFI `scheme_code` vs unmatched
+        let matched: i64 = port_conn
+            .query_row(
+                "SELECT COUNT(*) FROM transactions WHERE scheme_code IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let unmatched: i64 = port_conn
+            .query_row(
+                "SELECT COUNT(*) FROM transactions WHERE scheme_code IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        println!(
+            "\n=== AMFI MATCH STATS ===\nMatched scheme_code: {}, Unmatched (merged/old ISINs): {}",
+            matched, unmatched
+        );
+        let mismatches = crate::repository::portfolio_repo::find_unreconciled_holdings(&port_conn)
+            .expect("Reconciliation check failed");
+        println!("\n=== RECONCILIATION MISMATCHES: {} ===", mismatches.len());
+        for m in &mismatches {
+            println!("  {:?}", m);
+        }
     }
 }
