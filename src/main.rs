@@ -3,6 +3,7 @@ mod api;
 mod models;
 mod services;
 mod repository;
+mod parsers;
 mod state;
 
 use std::env;
