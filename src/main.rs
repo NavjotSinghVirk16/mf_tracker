@@ -16,7 +16,7 @@ use tower_http::cors::{Any, CorsLayer};
 use crate::api::{
     auth_handler::{login, logout, me, register},
     cas_handler::upload_cas_pdf,
-    dashboard_handler::{get_dashboard, get_transactions},
+    dashboard_handler::{export_portfolio_xlsx, get_capital_gains, get_dashboard, get_transactions, get_portfolio_history},
 };
 use crate::config::AppConfig;
 use crate::repository::{auth_repo, nav_repo};
@@ -62,13 +62,16 @@ async fn main() {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
-        // Protected portfolio & CAMS CAS import endpoints
+        // Protected portfolio, CAMS CAS import & tax reporting endpoints
         .route("/api/dashboard", get(get_dashboard))
+        .route("/api/capital-gains", get(get_capital_gains))
+        .route("/api/transactions", get(get_transactions))
+        .route("/api/export/xlsx", get(export_portfolio_xlsx))
+        .route("/api/portfolio-history", get(get_portfolio_history))
         .route(
             "/api/cas/upload",
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF
         )
-        .route("/api/transactions", get(get_transactions))
         .with_state(shared_state)
         .layer(cors);
 

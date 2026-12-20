@@ -32,3 +32,6 @@ chrono = { version = "0.4", features = ["serde"] }
 xirr = "0.2"
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+
+# Excel (.xlsx) report generator (pure Rust, native formulas & formatting)
+rust_xlsxwriter = "0.84"
