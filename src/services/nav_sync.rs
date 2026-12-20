@@ -10,9 +10,9 @@ use crate::repository::nav_repo::{self, NavRecord, SchemeRecord};
 /// Dynamically resolved column indices parsed from AMFI's `Scheme Code;...` header row.
 ///
 /// - Maps known semantic fields (`scheme_code`, `scheme_name`, `isin_growth`, `isin_reinv`,
-///   `plan`, `option`, `nav`, `date`) to their exact column index at runtime.
-/// - Also preserves every raw header name (`headers: Vec<String>`) so each row can be
-///   serialized into a complete JSON object (`raw_json`) capturing all current and future columns.
+///   `plan`, `option`, `nav`, `repurchase_price`, `sale_price`, `date`) to their exact column index.
+/// - Preserves every raw header name (`headers: Vec<String>`) so each scheme row can be
+///   serialized into `schemes.raw_json` without bloating `nav_history`.
 #[derive(Debug, Clone, Default)]
 struct ColumnMap {
     headers: Vec<String>,
@@ -23,6 +23,8 @@ struct ColumnMap {
     plan: Option<usize>,
     option: Option<usize>,
     nav: Option<usize>,
+    repurchase_price: Option<usize>,
+    sale_price: Option<usize>,
     date: Option<usize>,
 }
 
@@ -53,6 +55,10 @@ impl ColumnMap {
                 map.option = Some(idx);
             } else if h.contains("net asset value") || h == "nav" {
                 map.nav = Some(idx);
+            } else if h.contains("repurchase price") || h == "repurchase" {
+                map.repurchase_price = Some(idx);
+            } else if h.contains("sale price") || h == "sale" {
+                map.sale_price = Some(idx);
             } else if h == "date" || h.contains("nav date") {
                 map.date = Some(idx);
             }
@@ -87,7 +93,7 @@ impl ColumnMap {
     }
 
     /// Serializes the entire row (every header -> value pair, plus contextual AMC & Category)
-    /// into a valid JSON object string without requiring extra external dependencies.
+    /// into a valid JSON object string for `schemes.raw_json`.
     fn row_to_json(&self, cols: &[&str], amc_name: &str, raw_category: &str) -> String {
         let mut json = String::from("{");
         let mut first = true;
@@ -153,8 +159,20 @@ fn escape_json_str(input: &str, out: &mut String) {
     }
 }
 
+/// Parses optional price strings (like Repurchase Price or Sale Price), mapping `"N.A."`,
+/// `"-"`, or blank strings to `None`.
+#[inline]
+fn parse_optional_price(raw: &str) -> Option<f64> {
+    let cleaned = clean_placeholder(raw);
+    if cleaned.is_empty() {
+        None
+    } else {
+        cleaned.parse::<f64>().ok()
+    }
+}
+
 /// Parses AMFI's semicolon-separated text format dynamically using the `Scheme Code;...`
-/// header row to determine column positions and serialize complete rows into `raw_json`.
+/// header row to populate `schemes` (with `raw_json`) and slim `nav_history` rows.
 pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
     let mut schemes = Vec::new();
     let mut navs = Vec::new();
@@ -170,13 +188,19 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
             continue;
         }
 
-        // Detect and parse the header row (`Scheme Code;...`) whenever it appears
-        if trimmed.contains(';') && trimmed.to_lowercase().starts_with("scheme code;") {
-            let parsed_map = ColumnMap::from_header(trimmed);
-            if parsed_map.is_valid() {
-                col_map = Some(parsed_map);
+        // Detect and parse the header row whenever it contains Scheme Code and NAV columns
+        if trimmed.contains(';') {
+            let lower = trimmed.to_lowercase();
+            if lower.contains("scheme code")
+                && (lower.contains("net asset value")
+                    || lower.split(';').any(|c| c.trim() == "nav"))
+            {
+                let parsed_map = ColumnMap::from_header(trimmed);
+                if parsed_map.is_valid() {
+                    col_map = Some(parsed_map);
+                }
+                continue;
             }
-            continue;
         }
 
         // Lines WITHOUT semicolons `;` are either Scheme Category headers or AMC Fund House names
@@ -206,6 +230,8 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
         let plan_raw = ColumnMap::get(&cols, active_map.plan);
         let option_raw = ColumnMap::get(&cols, active_map.option);
         let nav_str = ColumnMap::get(&cols, active_map.nav);
+        let repurchase_raw = ColumnMap::get(&cols, active_map.repurchase_price);
+        let sale_raw = ColumnMap::get(&cols, active_map.sale_price);
         let date_str = ColumnMap::get(&cols, active_map.date);
 
         // Parse numeric scheme code and NAV (automatically skips `"N.A."` or empty NAV rows)
@@ -227,6 +253,8 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
             continue;
         };
 
+        let repurchase_price = parse_optional_price(repurchase_raw);
+        let sale_price = parse_optional_price(sale_raw);
         let raw_json = active_map.row_to_json(&cols, &current_amc, &current_raw_cat);
 
         schemes.push((
@@ -239,9 +267,9 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
             current_amc.clone(),
             current_cat.clone(),
             current_raw_cat.clone(),
-            raw_json.clone(),
+            raw_json,
         ));
-        navs.push((scheme_code, iso_date, nav, raw_json));
+        navs.push((scheme_code, iso_date, nav, repurchase_price, sale_price));
     }
 
     (schemes, navs)
@@ -574,10 +602,12 @@ PPFAS Mutual Fund
         assert_eq!(navs[0].0, 122639);
         assert_eq!(navs[0].1, "2026-12-19");
         assert!((navs[0].2 - 88.42).abs() < f64::EPSILON);
+        assert_eq!(navs[0].3, None);
+        assert_eq!(navs[0].4, None);
     }
 
     #[test]
-    fn test_parse_history_8col_captures_repurchase_and_sale_in_raw_json() {
+    fn test_parse_history_8col_captures_repurchase_and_sale_prices() {
         let sample = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
 
@@ -593,9 +623,12 @@ PPFAS Mutual Fund
         assert_eq!(schemes[0].4, ""); // Historical report has no separate Plan column
         assert_eq!(schemes[0].5, ""); // Historical report has no separate Option column
 
-        // Repurchase Price and Sale Price are preserved in nav_history.raw_json
-        assert!(navs[0].3.contains(r#""Repurchase Price":"87.50""#));
-        assert!(navs[0].3.contains(r#""Sale Price":"88.42""#));
+        // Repurchase Price and Sale Price are extracted directly into NavRecord
+        assert_eq!(navs[0].0, 122639);
+        assert_eq!(navs[0].1, "2026-12-18");
+        assert!((navs[0].2 - 88.42).abs() < f64::EPSILON);
+        assert_eq!(navs[0].3, Some(87.50));
+        assert_eq!(navs[0].4, Some(88.42));
     }
 
     #[test]
@@ -684,6 +717,7 @@ HDFC Mutual Fund
 
         let _ = fs::remove_file(&temp_db_path);
     }
+
     /// Sample historical backfill test:
     /// 1. Tests a 1970 window (verifies 0 rows returned before AMFI's 2006 archive)
     /// 2. Fetches two 85-day windows starting 2006-04-01 into `./data/sample_history.db`

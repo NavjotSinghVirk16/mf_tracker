@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::{params, Connection, Result};
+use rusqlite::{Connection, Result, params};
 
 /// Tuple representing a parsed scheme row ready for upsert:
 /// `(scheme_code, isin_growth, isin_reinv, scheme_name, plan, option, amc_name, category, raw_category, raw_json)`
@@ -20,7 +20,7 @@ pub type SchemeRecord = (
 
 /// Tuple representing a parsed daily NAV data point ready for upsert:
 /// `(scheme_code, iso_date, nav_value, raw_json)`
-pub type NavRecord = (i64, String, f64, String);
+pub type NavRecord = (i64, String, f64, Option<f64>, Option<f64>);
 
 /// Domain model returned by scheme search queries.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +42,8 @@ pub struct Scheme {
 pub struct NavPoint {
     pub nav_date: String,
     pub nav: f64,
-    pub raw_json: String,
+    pub repurchase_price: Option<f64>,
+    pub sale_price: Option<f64>,
 }
 
 /// Opens (or creates) the SQLite database at `db_path`, applies WAL & concurrency PRAGMAs,
@@ -118,25 +119,24 @@ pub fn upsert_nav_batch(
         )?;
 
         for s in unique_schemes.values() {
-            upsert_scheme.execute(params![
-                s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7, s.8, s.9
-            ])?;
+            upsert_scheme.execute(params![s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7, s.8, s.9])?;
         }
     }
 
     {
         let mut upsert_nav = tx.prepare_cached(
             "
-            INSERT INTO nav_history (scheme_code, nav_date, nav, raw_json)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO nav_history (scheme_code, nav_date, nav, repurchase_price, sale_price)
+            VALUES (?1, ?2, ?3, ?4, ?5)
             ON CONFLICT(scheme_code, nav_date) DO UPDATE SET
-                nav      = excluded.nav,
-                raw_json = excluded.raw_json
+                nav              = excluded.nav,
+                repurchase_price = COALESCE(excluded.repurchase_price, nav_history.repurchase_price),
+                sale_price       = COALESCE(excluded.sale_price, nav_history.sale_price)
             ",
         )?;
 
         for n in navs {
-            upsert_nav.execute(params![n.0, n.1, n.2, n.3])?;
+            upsert_nav.execute(params![n.0, n.1, n.2, n.3, n.4])?;
         }
     }
 
@@ -154,7 +154,7 @@ pub fn get_scheme_nav_history(
 ) -> Result<Vec<NavPoint>> {
     let mut stmt = conn.prepare_cached(
         "
-        SELECT nav_date, nav, raw_json
+        SELECT nav_date, nav, repurchase_price, sale_price
         FROM nav_history
         WHERE scheme_code = ?1
           AND (?2 IS NULL OR nav_date >= ?2)
@@ -167,7 +167,8 @@ pub fn get_scheme_nav_history(
         Ok(NavPoint {
             nav_date: row.get(0)?,
             nav: row.get(1)?,
-            raw_json: row.get(2)?,
+            repurchase_price: row.get(2)?,
+            sale_price: row.get(3)?,
         })
     })?;
 
@@ -239,7 +240,8 @@ mod tests {
     fn test_upsert_preserves_plan_option_and_stores_raw_json() {
         let mut conn = setup_test_db();
 
-        let scheme_raw = r#"{"Scheme Code":"122639","Plan":"Direct Plan","Option":"Growth Option"}"#;
+        let scheme_raw =
+            r#"{"Scheme Code":"122639","Plan":"Direct Plan","Option":"Growth Option"}"#;
         let nav_raw = r#"{"Scheme Code":"122639","Net Asset Value":"96.44","Date":"18-Dec-2026"}"#;
 
         let schemes = vec![(
@@ -256,8 +258,14 @@ mod tests {
         )];
 
         let navs = vec![
-            (122639, "2026-12-17".to_string(), 96.10, nav_raw.to_string()),
-            (122639, "2026-12-18".to_string(), 96.44, nav_raw.to_string()),
+            (122639, "2026-12-17".to_string(), 96.10, None, None),
+            (
+                122639,
+                "2026-12-18".to_string(),
+                96.44,
+                Some(95.48),
+                Some(96.44),
+            ),
         ];
 
         upsert_nav_batch(&mut conn, &schemes, &navs).expect("Initial upsert failed");
@@ -285,12 +293,7 @@ mod tests {
             "".to_string(),
             "{}".to_string(),
         )];
-        let hist_nav = vec![(
-            122639,
-            "2026-12-16".to_string(),
-            95.80,
-            r#"{"Repurchase Price":"","Sale Price":""}"#.to_string(),
-        )];
+        let hist_nav = vec![(122639, "2026-12-16".to_string(), 95.80, Some(94.85), None)];
 
         upsert_nav_batch(&mut conn, &hist_scheme, &hist_nav).expect("Historical upsert failed");
 
@@ -300,13 +303,14 @@ mod tests {
         assert_eq!(after[0].option, "Growth Option");
         assert_eq!(after[0].raw_json, scheme_raw);
 
-        // Verify date-bounded NAV history query and raw_json retrieval
-        let bounded = get_scheme_nav_history(&conn, 122639, Some("2026-12-17"), Some("2026-12-18"))
-            .unwrap();
+        // Verify date-bounded NAV history query and repurchase/sale prices
+        let bounded =
+            get_scheme_nav_history(&conn, 122639, Some("2026-12-17"), Some("2026-12-18")).unwrap();
         assert_eq!(bounded.len(), 2);
         assert_eq!(bounded[0].nav_date, "2026-12-17");
         assert_eq!(bounded[1].nav_date, "2026-12-18");
-        assert_eq!(bounded[1].raw_json, nav_raw);
+        assert_eq!(bounded[1].repurchase_price, Some(95.48));
+        assert_eq!(bounded[1].sale_price, Some(96.44));
     }
 
     #[test]

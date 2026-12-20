@@ -26,15 +26,34 @@ CREATE INDEX IF NOT EXISTS idx_schemes_isin2    ON schemes(isin_reinv)  WHERE is
 
 -- Clustered WITHOUT ROWID table eliminates secondary index overhead and speeds up date-range scans
 CREATE TABLE IF NOT EXISTS nav_history (
-    scheme_code     INTEGER NOT NULL,
-    nav_date        TEXT NOT NULL,
-    nav             REAL NOT NULL,
-    raw_json        TEXT NOT NULL DEFAULT '{}',
+    scheme_code       INTEGER NOT NULL,
+    nav_date          TEXT NOT NULL,
+    nav               REAL NOT NULL,
+    repurchase_price  REAL,
+    sale_price        REAL,
     PRIMARY KEY (scheme_code, nav_date),
     FOREIGN KEY (scheme_code) REFERENCES schemes(scheme_code) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_nav_history_date ON nav_history(nav_date);
+
+-- Zero-storage convenience view for querying NAV history by ISIN or scheme details
+CREATE VIEW IF NOT EXISTS v_nav_by_isin AS
+SELECT
+    s.isin_growth AS isin,
+    s.isin_reinv,
+    s.scheme_code,
+    s.scheme_name,
+    s.plan,
+    s.option,
+    s.amc_name,
+    s.category,
+    h.nav_date,
+    h.nav,
+    h.repurchase_price,
+    h.sale_price
+FROM nav_history h
+JOIN schemes s ON s.scheme_code = h.scheme_code;
 
 CREATE TABLE IF NOT EXISTS sync_state (
     key             TEXT PRIMARY KEY,
