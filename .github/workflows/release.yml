@@ -18,8 +18,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install C build dependencies for SQLCipher & OpenSSL
-        run: apk add --no-cache build-base perl linux-headers musl-dev
+      - name: Install C build dependencies for SQLCipher, OpenSSL & aws-lc
+        run: |
+          apk add --no-cache build-base perl linux-headers musl-dev cmake
+          ln -sf /usr/bin/gcc /usr/bin/musl-gcc
 
       - name: Build native Alpine release binary
         run: cargo build --release
