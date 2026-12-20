@@ -9,6 +9,7 @@ mod state;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
+    response::Html,
     routing::{get, post},
 };
 
@@ -64,8 +65,15 @@ async fn main() {
     let static_service =
         ServeDir::new("static").not_found_service(ServeFile::new("static/index.html"));
 
+    const INDEX_HTML: &str = include_str!("../static/index.html");
+
+    async fn serve_index() -> Html<&'static str> {
+        Html(INDEX_HTML)
+    }
+
     // 7. Build Axum router
     let app = Router::new()
+        .route("/", get(serve_index))
         .route("/api/health", get(|| async { "OK" }))
         // Authentication & session endpoints
         .route("/api/auth/register", post(register))
@@ -83,7 +91,7 @@ async fn main() {
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF
         )
         .with_state(shared_state)
-        .fallback_service(static_service)
+         .fallback(get(serve_index))
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);
