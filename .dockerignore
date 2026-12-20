@@ -1,3 +1,11 @@
-target/
-data/
-seed_build/
+# Ignore everything by default
+*
+
+# Allow ONLY the compiled release binary
+!target
+target/*
+!target/x86_64-unknown-linux-musl
+target/x86_64-unknown-linux-musl/*
+!target/x86_64-unknown-linux-musl/release
+target/x86_64-unknown-linux-musl/release/*
+!target/x86_64-unknown-linux-musl/release/mf_tracker

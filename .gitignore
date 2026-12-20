@@ -3,6 +3,7 @@
 
 # Local SQLite database files & sensitive CAMS statements
 /data
+/testing
 *.db
 *.db-wal
 *.db-shm
@@ -14,4 +15,4 @@
 .env
 
 # Heavy Seed Builds
-seed_build/
+/seed_build

@@ -21,11 +21,14 @@ pub struct CasTransactionInput {
     pub fund_name: String,
     pub category: String,
     pub tx_date: String,       // YYYY-MM-DD
-    pub tx_type: String,       // e.g. PURCHASE, SIP, REDEMPTION, SWITCH_IN, SWITCH_OUT, STAMP_DUTY
+    pub tx_type: String,       // e.g. PURCHASE, SIP, REDEMPTION, SWITCH_IN, SWITCH_OUT
     pub description: String,
     pub units: f64,
     pub nav: f64,
-    pub amount: f64,
+    pub gross_amount: f64,
+    pub stamp_duty: f64,
+    pub stt: f64,
+    pub net_amount: f64,
     pub balance_units: Option<f64>,
 }
 
@@ -71,21 +74,17 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(
 }
 
 /// Computes a deterministic SHA-256 fingerprint for a transaction.
-///
-/// Why `same_day_occurrence` is included:
-/// - If a user uploads overlapping CAS PDFs (e.g., Oct–Dec 2026 first, then Apr 2018–Dec 2026 later),
-///   identical transactions produce the exact same fingerprint (`#0`) and are skipped via `INSERT OR IGNORE`.
-/// - If a single CAS PDF legitimately contains two identical SIP tranches on the exact same day,
-///   they receive `#0` and `#1` within that statement and are both preserved.
 pub fn compute_tx_fingerprint(tx: &CasTransactionInput, same_day_occurrence: usize) -> String {
     let canonical = format!(
-        "{}|{}|{}|{}|{:.4}|{:.2}#{}",
+        "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}#{}",
         tx.folio_no.trim().to_uppercase(),
         tx.isin.trim().to_uppercase(),
         tx.tx_date.trim(),
         tx.tx_type.trim().to_uppercase(),
         tx.units,
-        tx.amount,
+        tx.gross_amount,
+        tx.stamp_duty,
+        tx.stt,
         same_day_occurrence
     );
 
@@ -95,7 +94,6 @@ pub fn compute_tx_fingerprint(tx: &CasTransactionInput, same_day_occurrence: usi
 }
 
 /// Ingests a batch of parsed CAS transactions idempotently inside a single SQLite transaction.
-/// Works regardless of the chronological order in which CAS statements are uploaded.
 pub fn import_cas_transactions(
     conn: &mut Connection,
     statement_from: &str,
@@ -114,7 +112,6 @@ pub fn import_cas_transactions(
     let mut inserted_count = 0usize;
     let mut skipped_duplicates = 0usize;
 
-    // Track occurrence count per (folio, isin, date, type, units, amount) within this CAS statement
     let mut occurrence_tracker: HashMap<String, usize> = HashMap::new();
 
     {
@@ -142,9 +139,11 @@ pub fn import_cas_transactions(
                 "
                 INSERT OR IGNORE INTO transactions (
                     folio_id, isin, scheme_code, fund_name, category,
-                    tx_date, tx_type, description, units, nav, amount, balance_units, tx_fingerprint
+                    tx_date, tx_type, description, units, nav,
+                    gross_amount, stamp_duty, stt, net_amount,
+                    balance_units, tx_fingerprint
                 )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                 ",
             )
             .map_err(|e| e.to_string())?;
@@ -169,13 +168,15 @@ pub fn import_cas_transactions(
                 .map_err(|e| format!("Failed fetching folio_id: {}", e))?;
 
             let base_key = format!(
-                "{}|{}|{}|{}|{:.4}|{:.2}",
+                "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}",
                 folio_clean.to_uppercase(),
                 item.isin.trim().to_uppercase(),
                 item.tx_date.trim(),
                 item.tx_type.trim().to_uppercase(),
                 item.units,
-                item.amount
+                item.gross_amount,
+                item.stamp_duty,
+                item.stt
             );
             let occ_idx = occurrence_tracker.entry(base_key).or_insert(0);
             let fingerprint = compute_tx_fingerprint(item, *occ_idx);
@@ -193,7 +194,10 @@ pub fn import_cas_transactions(
                     item.description.trim(),
                     item.units,
                     item.nav,
-                    item.amount,
+                    item.gross_amount,
+                    item.stamp_duty,
+                    item.stt,
+                    item.net_amount,
                     item.balance_units,
                     fingerprint,
                 ])
@@ -233,7 +237,7 @@ pub fn import_cas_transactions(
 }
 
 /// Represents a folio + scheme holding where `SUM(units)` differs from the CAS statement's
-/// printed `balance_units` (usually caused by a skipped PDF line such as a bonus/split or stamp duty).
+/// printed `balance_units`.
 #[derive(Debug, Clone)]
 pub struct UnreconciledHolding {
     pub folio_no: String,
@@ -244,7 +248,7 @@ pub struct UnreconciledHolding {
 }
 
 /// Compares calculated `SUM(units)` against the latest printed `balance_units` from the CAS PDF
-/// for every `(folio_id, isin)` holding. Returns an empty `Vec` if everything reconciles cleanly.
+/// for every `(folio_id, isin)` holding.
 pub fn find_unreconciled_holdings(conn: &Connection) -> Result<Vec<UnreconciledHolding>, String> {
     let mut stmt = conn
         .prepare(
@@ -289,13 +293,101 @@ pub fn find_unreconciled_holdings(conn: &Connection) -> Result<Vec<UnreconciledH
     Ok(mismatches)
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TransactionRow {
+    pub id: i64,
+    pub folio_no: String,
+    pub amc_name: String,
+    pub isin: String,
+    pub scheme_code: Option<i64>,
+    pub fund_name: String,
+    pub category: String,
+    pub tx_date: String,
+    pub tx_type: String,
+    pub description: String,
+    pub units: f64,
+    pub nav: f64,
+    pub gross_amount: f64,
+    pub stamp_duty: f64,
+    pub stt: f64,
+    pub net_amount: f64,
+    pub balance_units: Option<f64>,
+}
+
+/// Queries user transactions with flexible period (`days`), date range (`from`/`to`),
+/// and optional `isin` or `folio` filters, ordered newest first.
+pub fn query_transactions(
+    conn: &Connection,
+    days: Option<i64>,
+    from_date: Option<&str>,
+    to_date: Option<&str>,
+    isin: Option<&str>,
+    folio: Option<&str>,
+) -> Result<Vec<TransactionRow>, String> {
+    let day_modifier = match days {
+        Some(d) if d > 0 => Some(format!("-{} days", d)),
+        _ => None,
+    };
+
+    let mut stmt = conn
+        .prepare(
+            "
+            SELECT
+                t.id, f.folio_no, f.amc_name, t.isin, t.scheme_code,
+                t.fund_name, t.category, t.tx_date, t.tx_type, t.description,
+                t.units, t.nav, t.gross_amount, t.stamp_duty, t.stt, t.net_amount,
+                t.balance_units
+            FROM transactions t
+            JOIN folios f ON f.id = t.folio_id
+            WHERE (?1 IS NULL OR t.tx_date >= date('now', ?1))
+              AND (?2 IS NULL OR t.tx_date >= ?2)
+              AND (?3 IS NULL OR t.tx_date <= ?3)
+              AND (?4 IS NULL OR t.isin = UPPER(TRIM(?4)))
+              AND (?5 IS NULL OR f.folio_no = TRIM(?5))
+            ORDER BY t.tx_date DESC, t.id DESC
+            ",
+        )
+        .map_err(|e| format!("Failed preparing transactions query: {}", e))?;
+
+    let rows = stmt
+        .query_map(
+            params![day_modifier, from_date, to_date, isin, folio],
+            |r| {
+                Ok(TransactionRow {
+                    id: r.get(0)?,
+                    folio_no: r.get(1)?,
+                    amc_name: r.get(2)?,
+                    isin: r.get(3)?,
+                    scheme_code: r.get(4)?,
+                    fund_name: r.get(5)?,
+                    category: r.get(6)?,
+                    tx_date: r.get(7)?,
+                    tx_type: r.get(8)?,
+                    description: r.get(9)?,
+                    units: r.get(10)?,
+                    nav: r.get(11)?,
+                    gross_amount: r.get(12)?,
+                    stamp_duty: r.get(13)?,
+                    stt: r.get(14)?,
+                    net_amount: r.get(15)?,
+                    balance_units: r.get(16)?,
+                })
+            },
+        )
+        .map_err(|e| format!("Failed executing transactions query: {}", e))?;
+
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed reading transaction row: {}", e))
+}
+
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::repository::auth_repo::derive_sqlcipher_hex_key;
 
-    fn sample_tx(date: &str, tx_type: &str, units: f64, nav: f64, amount: f64) -> CasTransactionInput {
+    fn sample_sip(date: &str, units: f64, nav: f64, gross: f64, stamp_duty: f64) -> CasTransactionInput {
+        let net = ((gross - stamp_duty) * 100.0).round() / 100.0;
         CasTransactionInput {
             folio_no: "10293847/56".to_string(),
             amc_name: "PPFAS Mutual Fund".to_string(),
@@ -308,28 +400,57 @@ mod tests {
             fund_name: "Parag Parikh Flexi Cap Fund - Direct Plan - Growth".to_string(),
             category: "Equity".to_string(),
             tx_date: date.to_string(),
-            tx_type: tx_type.to_string(),
+            tx_type: "SIP".to_string(),
             description: "Systematic Investment".to_string(),
             units,
             nav,
-            amount,
+            gross_amount: gross,
+            stamp_duty,
+            stt: 0.0,
+            net_amount: net,
+            balance_units: None,
+        }
+    }
+
+    fn sample_redemption(date: &str, units: f64, nav: f64, gross: f64, stt: f64) -> CasTransactionInput {
+        let net = -(((gross.abs() - stt) * 100.0).round() / 100.0);
+        CasTransactionInput {
+            folio_no: "10293847/56".to_string(),
+            amc_name: "PPFAS Mutual Fund".to_string(),
+            registrar: "CAMS".to_string(),
+            investor_name: "Navjot".to_string(),
+            pan: "ABCDE1234F".to_string(),
+            kyc_status: "KYC OK".to_string(),
+            isin: "INF879O01027".to_string(),
+            scheme_code: Some(122639),
+            fund_name: "Parag Parikh Flexi Cap Fund - Direct Plan - Growth".to_string(),
+            category: "Equity".to_string(),
+            tx_date: date.to_string(),
+            tx_type: "Redemption".to_string(),
+            description: "Redemption".to_string(),
+            units,
+            nav,
+            gross_amount: gross,
+            stamp_duty: 0.0,
+            stt,
+            net_amount: net,
             balance_units: None,
         }
     }
 
     #[test]
-    fn test_out_of_order_overlapping_cas_imports_and_encryption() {
-        let db_path = std::env::temp_dir().join("test_encrypted_portfolio.db");
+    fn test_out_of_order_overlapping_cas_imports_with_fees_and_encryption() {
+        let db_path = std::env::temp_dir().join("test_encrypted_portfolio_fees.db");
         let _ = fs::remove_file(&db_path);
 
         let key = derive_sqlcipher_hex_key("navjot:SecretPass123", b"0123456789abcdef").unwrap();
         let mut conn = init_user_portfolio_db(&db_path, &key)
             .expect("Failed to initialize encrypted user portfolio DB");
 
-        // Step 1: User FIRST uploads a recent CAS covering Oct 2026 - Nov 2026 (2 transactions)
+        // Step 1: User FIRST uploads a recent CAS covering Oct 2026 - Nov 2026
         let recent_cas = vec![
-            sample_tx("2026-10-05", "SIP", 52.1104, 95.95, 5000.00),
-            sample_tx("2026-11-05", "SIP", 51.8403, 96.45, 5000.00),
+            sample_sip("2026-10-05", 52.1078, 95.95, 5000.00, 0.25),
+            sample_sip("2026-11-05", 51.8377, 96.45, 5000.00, 0.25),
         ];
         let summary1 = import_cas_transactions(
             &mut conn,
@@ -344,13 +465,13 @@ mod tests {
         assert_eq!(summary1.skipped_duplicates, 0);
 
         // Step 2: User LATER uploads a full historical CAS covering Aug 2026 - Dec 2026
-        // Contains 2 older transactions (Aug, Sep), the 2 overlapping ones (Oct, Nov), and 1 newer one (Dec)
+        // Includes 2 older SIPs, 2 overlapping SIPs, and 1 Redemption with STT
         let full_cas = vec![
-            sample_tx("2026-08-05", "SIP", 54.0541, 92.50, 5000.00),
-            sample_tx("2026-09-05", "SIP", 53.1915, 94.00, 5000.00),
-            sample_tx("2026-10-05", "SIP", 52.1104, 95.95, 5000.00), // duplicate
-            sample_tx("2026-11-05", "SIP", 51.8403, 96.45, 5000.00), // duplicate
-            sample_tx("2026-12-05", "SIP", 51.5464, 97.00, 5000.00), // new
+            sample_sip("2026-08-05", 54.0514, 92.50, 5000.00, 0.25),
+            sample_sip("2026-09-05", 53.1888, 94.00, 5000.00, 0.25),
+            sample_sip("2026-10-05", 52.1078, 95.95, 5000.00, 0.25), // duplicate
+            sample_sip("2026-11-05", 51.8377, 96.45, 5000.00, 0.25), // duplicate
+            sample_redemption("2026-12-05", -20.6186, 97.00, -2000.00, 0.02), // new redemption with STT
         ];
         let summary2 = import_cas_transactions(
             &mut conn,
@@ -365,11 +486,22 @@ mod tests {
         assert_eq!(summary2.inserted_count, 3, "Should insert Aug, Sep, and Dec transactions");
         assert_eq!(summary2.skipped_duplicates, 2, "Should skip Oct and Nov duplicates");
 
-        // Verify total rows in DB = 5 (no duplicates, ordered cleanly by date)
-        let total_rows: i64 = conn
-            .query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(total_rows, 5);
+        // Verify stored gross, stamp_duty, stt, and net amounts via query_transactions
+        let rows = query_transactions(&conn, None, None, None, Some("INF879O01027"), None)
+            .expect("Failed querying transactions");
+        assert_eq!(rows.len(), 5);
+
+        // Newest row first (2026-12-05 Redemption)
+        assert_eq!(rows[0].tx_date, "2026-12-05");
+        assert!((rows[0].gross_amount - (-2000.00)).abs() < 1e-6);
+        assert!((rows[0].stt - 0.02).abs() < 1e-6);
+        assert!((rows[0].net_amount - (-1999.98)).abs() < 1e-6);
+
+        // Earliest row last (2026-08-05 SIP)
+        assert_eq!(rows[4].tx_date, "2026-08-05");
+        assert!((rows[4].gross_amount - 5000.00).abs() < 1e-6);
+        assert!((rows[4].stamp_duty - 0.25).abs() < 1e-6);
+        assert!((rows[4].net_amount - 4999.75).abs() < 1e-6);
 
         drop(conn);
 

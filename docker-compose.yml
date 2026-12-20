@@ -1,13 +1,36 @@
+name: mf_tracker
+
+x-logging: &syslog
+  driver: syslog
+  options:
+    syslog-address: "unixgram:///dev/log"
+    syslog-format: "rfc3164"
+    syslog-facility: "local0"
+    tag: "{{.Name}}"
+    cache-disabled: "true"
+
 services:
   mf_tracker:
-    build: .
-    container_name: mf_tracker
+    build:
+      context: .
+      dockerfile: Dockerfile
     restart: unless-stopped
-    environment:
-      - DATA_DIR=/data
-      - PORT=8080
-      - TZ=Asia/Kolkata
+    logging: *syslog
     ports:
-      - "8080:8080"
+      - "8077:8077"
+    environment:
+      - TZ=Asia/Kolkata
+      - DATA_DIR=/data
+      - PORT=8077
+      - ADMIN_USER=${ADMIN_USER:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
     volumes:
-      - ./data:/data
+      # Mount your local host directory directly to `/data` (holds `amfi_nav.db`, `auth.db`, and `users/`)
+      - /media/intD/Coding/mf_tracker/data:/data
+    networks:
+      - virk
+
+networks:
+  virk:
+    external: true
+    name: virk
