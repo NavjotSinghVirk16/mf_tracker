@@ -12,9 +12,9 @@ ARG VERSION=latest
 WORKDIR /app
 
 RUN if [ "$VERSION" = "latest" ]; then \
-      URL="https://github.com{GITHUB_REPO}/releases/latest/download/mf_tracker-linux-musl"; \
+      URL="https://github.com/${GITHUB_REPO}/releases/latest/download/mf_tracker-linux-musl"; \
     else \
-      URL="https://github.com{GITHUB_REPO}/releases/download/${VERSION}/mf_tracker-linux-musl"; \
+      URL="https://github.com/${GITHUB_REPO}/releases/download/${VERSION}/mf_tracker-linux-musl"; \
     fi && \
     curl -fL "$URL" -o /app/mf_tracker && \
     chmod +x /app/mf_tracker
