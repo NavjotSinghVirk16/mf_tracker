@@ -244,3 +244,138 @@ pub async fn me(auth: AuthenticatedUser) -> Json<serde_json::Value> {
         "user_id": auth.user_id
     }))
 }
+
+#[derive(Serialize)]
+pub struct FullUserProfileResponse {
+    pub profile: auth_repo::UserProfile,
+    pub portfolio_stats: portfolio_repo::PortfolioAccountStats,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateProfileRequest {
+    pub display_name: String,
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// `GET /api/auth/profile`
+pub async fn get_profile(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<FullUserProfileResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let portfolio_db = auth.portfolio_db.clone();
+    let user_id = auth.user_id.clone();
+
+    let resp = tokio::task::spawn_blocking(move || -> Result<FullUserProfileResponse, String> {
+        let profile = {
+            let conn = auth_db
+                .lock()
+                .map_err(|_| "Auth database lock poisoned".to_string())?;
+            auth_repo::get_user_profile(&conn, &user_id)?
+        };
+        let portfolio_stats = {
+            let pconn = portfolio_db
+                .lock()
+                .map_err(|_| "Portfolio database lock poisoned".to_string())?;
+            portfolio_repo::get_portfolio_account_stats(&pconn)?
+        };
+        Ok(FullUserProfileResponse {
+            profile,
+            portfolio_stats,
+        })
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Profile worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(resp))
+}
+
+/// `POST /api/auth/profile`
+pub async fn update_profile(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<UpdateProfileRequest>,
+) -> Result<Json<auth_repo::UserProfile>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let user_id = auth.user_id.clone();
+
+    let updated = tokio::task::spawn_blocking(move || -> Result<auth_repo::UserProfile, String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        auth_repo::update_user_profile(&conn, &user_id, &payload.display_name, &payload.email)
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Profile update worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(updated))
+}
+
+/// `POST /api/auth/change-password`
+/// Re-encrypts `users/portfolio_<user_id>.db` via SQLCipher `PRAGMA rekey` and updates `auth.db`.
+pub async fn change_password(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<ChangePasswordRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let portfolio_db = auth.portfolio_db.clone();
+    let user_id = auth.user_id.clone();
+    let current_password = payload.current_password;
+    let new_password = payload.new_password;
+
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let auth_conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        let port_conn = portfolio_db
+            .lock()
+            .map_err(|_| "Portfolio database lock poisoned".to_string())?;
+
+        auth_repo::change_user_password_and_rekey(
+            &auth_conn,
+            &port_conn,
+            &user_id,
+            &current_password,
+            &new_password,
+        )
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Password change worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    state.revoke_other_sessions(&auth.user_id, &auth.token);
+
+    Ok(Json(serde_json::json!({
+        "message": "Vault password updated and SQLCipher portfolio database re-encrypted"
+    })))
+}

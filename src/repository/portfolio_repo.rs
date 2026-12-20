@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 
 use crate::repository::auth_repo::open_encrypted_db;
@@ -20,8 +20,8 @@ pub struct CasTransactionInput {
     pub scheme_code: Option<i64>,
     pub fund_name: String,
     pub category: String,
-    pub tx_date: String,       // YYYY-MM-DD
-    pub tx_type: String,       // e.g. PURCHASE, SIP, REDEMPTION, SWITCH_IN, SWITCH_OUT
+    pub tx_date: String, // YYYY-MM-DD
+    pub tx_type: String, // e.g. PURCHASE, SIP, REDEMPTION, SWITCH_IN, SWITCH_OUT
     pub description: String,
     pub units: f64,
     pub nav: f64,
@@ -380,13 +380,86 @@ pub fn query_transactions(
         .map_err(|e| format!("Failed reading transaction row: {}", e))
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FolioSummaryDto {
+    pub folio_no: String,
+    pub amc_name: String,
+    pub investor_name: String,
+    pub pan: String,
+    pub kyc_status: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PortfolioAccountStats {
+    pub total_folios: usize,
+    pub total_transactions: usize,
+    pub total_cas_imports: usize,
+    pub last_imported_at: Option<String>,
+    pub folios: Vec<FolioSummaryDto>,
+}
+
+pub fn get_portfolio_account_stats(conn: &Connection) -> Result<PortfolioAccountStats, String> {
+    let total_transactions: usize = conn
+        .query_row("SELECT COUNT(*) FROM transactions", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap_or(0) as usize;
+
+    let total_cas_imports: usize = conn
+        .query_row("SELECT COUNT(*) FROM cas_imports", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap_or(0) as usize;
+
+    let last_imported_at: Option<String> = conn
+        .query_row(
+            "SELECT imported_at FROM cas_imports ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT folio_no, amc_name, investor_name, pan, kyc_status FROM folios ORDER BY amc_name ASC, folio_no ASC",
+        )
+        .map_err(|e| format!("Failed preparing folios query: {}", e))?;
+
+    let folios: Vec<FolioSummaryDto> = stmt
+        .query_map([], |r| {
+            Ok(FolioSummaryDto {
+                folio_no: r.get(0)?,
+                amc_name: r.get(1)?,
+                investor_name: r.get(2)?,
+                pan: r.get(3)?,
+                kyc_status: r.get(4)?,
+            })
+        })
+        .map_err(|e| format!("Failed reading folios: {}", e))?
+        .filter_map(Result::ok)
+        .collect();
+
+    Ok(PortfolioAccountStats {
+        total_folios: folios.len(),
+        total_transactions,
+        total_cas_imports,
+        last_imported_at,
+        folios,
+    })
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::repository::auth_repo::derive_sqlcipher_hex_key;
 
-    fn sample_sip(date: &str, units: f64, nav: f64, gross: f64, stamp_duty: f64) -> CasTransactionInput {
+    fn sample_sip(
+        date: &str,
+        units: f64,
+        nav: f64,
+        gross: f64,
+        stamp_duty: f64,
+    ) -> CasTransactionInput {
         let net = ((gross - stamp_duty) * 100.0).round() / 100.0;
         CasTransactionInput {
             folio_no: "10293847/56".to_string(),
@@ -412,7 +485,13 @@ mod tests {
         }
     }
 
-    fn sample_redemption(date: &str, units: f64, nav: f64, gross: f64, stt: f64) -> CasTransactionInput {
+    fn sample_redemption(
+        date: &str,
+        units: f64,
+        nav: f64,
+        gross: f64,
+        stt: f64,
+    ) -> CasTransactionInput {
         let net = -(((gross.abs() - stt) * 100.0).round() / 100.0);
         CasTransactionInput {
             folio_no: "10293847/56".to_string(),
@@ -483,8 +562,14 @@ mod tests {
         .expect("Second overlapping historical CAS import failed");
 
         assert_eq!(summary2.total_parsed, 5);
-        assert_eq!(summary2.inserted_count, 3, "Should insert Aug, Sep, and Dec transactions");
-        assert_eq!(summary2.skipped_duplicates, 2, "Should skip Oct and Nov duplicates");
+        assert_eq!(
+            summary2.inserted_count, 3,
+            "Should insert Aug, Sep, and Dec transactions"
+        );
+        assert_eq!(
+            summary2.skipped_duplicates, 2,
+            "Should skip Oct and Nov duplicates"
+        );
 
         // Verify stored gross, stamp_duty, stt, and net amounts via query_transactions
         let rows = query_transactions(&conn, None, None, None, Some("INF879O01027"), None)
@@ -506,7 +591,8 @@ mod tests {
         drop(conn);
 
         // Step 3: Verify SQLCipher encryption blocks access with a wrong password key
-        let wrong_key = derive_sqlcipher_hex_key("navjot:WrongPassword", b"0123456789abcdef").unwrap();
+        let wrong_key =
+            derive_sqlcipher_hex_key("navjot:WrongPassword", b"0123456789abcdef").unwrap();
         assert!(
             init_user_portfolio_db(&db_path, &wrong_key).is_err(),
             "Opening portfolio DB with wrong user password must fail"

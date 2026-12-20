@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::api::{
-    auth_handler::{login, logout, me, register},
+    auth_handler::{change_password, get_profile, login, logout, me, register, update_profile},
     cas_handler::upload_cas_pdf,
     dashboard_handler::{
         export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
@@ -86,6 +86,8 @@ async fn main() {
         .route("/api/transactions", get(get_transactions))
         .route("/api/export/xlsx", get(export_portfolio_xlsx))
         .route("/api/portfolio-history", get(get_portfolio_history))
+        .route("/api/auth/profile", get(get_profile).post(update_profile))
+        .route("/api/auth/change-password", post(change_password))
         .route(
             "/api/cas/upload",
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF

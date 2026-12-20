@@ -3,6 +3,8 @@
 
 CREATE TABLE IF NOT EXISTS users (
     user_id         TEXT PRIMARY KEY,
+    display_name    TEXT NOT NULL DEFAULT '',
+    email           TEXT NOT NULL DEFAULT '',
     password_hash   TEXT NOT NULL,
     db_salt_hex     TEXT NOT NULL,
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),

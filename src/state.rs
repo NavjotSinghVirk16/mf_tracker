@@ -73,4 +73,12 @@ impl AppState {
             map.remove(token);
         }
     }
+
+    /// Revokes all active sessions for `user_id` except `keep_token`
+    /// (used when changing password so old sessions cannot hold stale state).
+    pub fn revoke_other_sessions(&self, user_id: &str, keep_token: &str) {
+        if let Ok(mut map) = self.sessions.write() {
+            map.retain(|tok, entry| entry.user_id != user_id || tok == keep_token);
+        }
+    }
 }

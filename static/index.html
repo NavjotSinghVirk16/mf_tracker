@@ -77,6 +77,8 @@
                 <button onclick="switchTab('import')" data-tab="import"
                     class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">CAS
                     Import</button>
+                <button onclick="switchTab('account')" data-tab="account"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Account</button>
             </nav>
 
             <!-- Actions -->
@@ -195,7 +197,7 @@
 
         <!-- TAB 2: ANALYTICS COMBO CHART + SLICE & DICE -->
         <section id="section-chart" class="hidden space-y-4">
-            <div class="bg-card border border-border rounded-2xl p-4 space-y-4">
+            <div class="bg-card border border-border rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h2 class="text-base font-bold">Performance & Daily P&L Ledger</h2>
@@ -253,7 +255,7 @@
                     </div>
                 </div>
 
-                <!-- Multi-Fund Slice & Dice Chip Bar -->
+                <!-- Multi-Fund Slice & Dice Chip Bar (Wrapped cleanly on mobile & desktop) -->
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
                         <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching
@@ -261,7 +263,7 @@
                         <button onclick="clearSelectedChartFunds()"
                             class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
                     </div>
-                    <div id="chartFundChips" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+                    <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
                 </div>
 
                 <!-- Chart Summary Strip -->
@@ -369,11 +371,89 @@
             </div>
         </section>
 
+        <!-- TAB 5: ACCOUNT & VAULT SETTINGS -->
+        <section id="section-account" class="hidden max-w-3xl mx-auto space-y-4">
+            <!-- User Profile Card -->
+            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-bold">User Profile & Vault Details</h2>
+                        <p id="accMetaDates" class="text-[11px] text-slate-400 mt-0.5"></p>
+                    </div>
+                    <span id="accUserIdBadge"
+                        class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold"></span>
+                </div>
+
+                <form onsubmit="handleSaveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                        <label class="block text-slate-400 mb-1">Display Name</label>
+                        <input id="accDisplayName" type="text" placeholder="Your full name"
+                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Email Address</label>
+                        <input id="accEmail" type="email" placeholder="you@example.com"
+                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
+                        <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
+                        <button type="submit"
+                            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
+                            Save Profile
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Change SQLCipher Vault Password Card -->
+            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                <div>
+                    <h3 class="text-base font-bold">Change Vault Password</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in
+                        place using a new Argon2id salt.</p>
+                </div>
+
+                <form onsubmit="handleChangePassword(event)" class="space-y-3 text-xs">
+                    <div>
+                        <label class="block text-slate-400 mb-1">Current Password</label>
+                        <input id="pwCurrent" type="password" required
+                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-slate-400 mb-1">New Password (min 8 chars)</label>
+                            <input id="pwNew" type="password" required minlength="8"
+                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">Confirm New Password</label>
+                            <input id="pwConfirm" type="password" required minlength="8"
+                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        </div>
+                    </div>
+                    <div id="pwStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
+                    <div class="flex justify-end">
+                        <button type="submit" id="pwSubmitBtn"
+                            class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
+                            Update Password & Re-Encrypt DB
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Vault Statistics & Linked Folios -->
+            <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+                <h3 class="text-sm font-bold">Vault Summary & Linked Folios</h3>
+                <div id="accStatsGrid" class="grid grid-cols-3 gap-2.5 text-xs"></div>
+                <div id="accFoliosList" class="space-y-2 pt-2"></div>
+            </div>
+        </section>
+
     </main>
 
     <!-- MOBILE BOTTOM NAVIGATION BAR -->
     <nav id="mobileNav"
-        class="hidden md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur border-t border-border grid grid-cols-4 py-2">
+        class="hidden md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur border-t border-border grid grid-cols-5 py-2">
         <button onclick="switchTab('overview')" data-tab="overview"
             class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400">
             <span>Overview</span>
@@ -389,6 +469,10 @@
         <button onclick="switchTab('import')" data-tab="import"
             class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
             <span>Import</span>
+        </button>
+        <button onclick="switchTab('account')" data-tab="account"
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
+            <span>Account</span>
         </button>
     </nav>
 
@@ -479,7 +563,7 @@
         }
 
         function switchTab(tab) {
-            ['overview', 'chart', 'tax', 'import'].forEach(t => {
+            ['overview', 'chart', 'tax', 'import', 'account'].forEach(t => {
                 document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
             });
             document.querySelectorAll('.nav-btn').forEach(b => {
@@ -498,6 +582,8 @@
                 setTimeout(() => chartInstance && chartInstance.resize(), 80);
             } else if (tab === 'tax') {
                 loadCapitalGains();
+            } else if (tab === 'account') {
+                loadAccountProfile();
             }
         }
 
@@ -669,7 +755,7 @@
             pnlEl.className = `font-bold ${signClass(data.summary.ending_profit_loss)}`;
             document.getElementById('chXirr').textContent = `${data.summary.ending_xirr.toFixed(2)}%`;
 
-            // Render Multi-Fund Filter Chips
+            // Render Multi-Fund Filter Chips (wrapped neatly inside container)
             const uniqueFunds = new Map();
             data.available_funds.forEach(f => {
                 if (!uniqueFunds.has(f.isin)) uniqueFunds.set(f.isin, f);
@@ -679,7 +765,8 @@
                 const active = selectedIsins.has(f.isin);
                 const shortName = f.fund_name.split('-')[0].trim();
                 return `<button onclick="toggleChartFund('${f.isin}')"
-          class="shrink-0 px-2.5 py-1 rounded-full text-[11px] border transition ${active
+          title="${f.fund_name}"
+          class="max-w-full truncate px-2.5 py-1 rounded-full text-[11px] border transition ${active
                         ? 'bg-blue-600/25 border-blue-500 text-blue-300 font-semibold'
                         : 'bg-bg border-border text-slate-400 hover:text-white'
                     }">${shortName}</button>`;
@@ -857,6 +944,103 @@
         <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt STCG</span><b class="${signClass(s.debt_stcg)}">${fmtINR(s.debt_stcg)}</b></div>
         <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt LTCG</span><b class="${signClass(s.debt_ltcg)}">${fmtINR(s.debt_ltcg)}</b></div>
       `;
+        }
+
+        // =========================================================================
+        // ACCOUNT PROFILE & VAULT PASSWORD CHANGE
+        // =========================================================================
+        async function loadAccountProfile() {
+            const res = await apiFetch('/api/auth/profile');
+            if (!res.ok) return;
+            const data = await res.json();
+            const p = data.profile;
+            const st = data.portfolio_stats;
+
+            document.getElementById('accUserIdBadge').textContent = `@${p.user_id}`;
+            document.getElementById('accDisplayName').value = p.display_name || '';
+            document.getElementById('accEmail').value = p.email || '';
+            document.getElementById('accMetaDates').textContent = `Created: ${p.created_at} • Updated: ${p.updated_at}`;
+
+            document.getElementById('accStatsGrid').innerHTML = `
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Folios</span><b>${st.total_folios}</b></div>
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Transactions</span><b>${st.total_transactions}</b></div>
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">CAS Imports</span><b>${st.total_cas_imports}</b></div>
+      `;
+
+            document.getElementById('accFoliosList').innerHTML = st.folios.map(f => `
+        <div class="bg-bg border border-border rounded-xl p-3 text-xs flex items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold">${f.amc_name || 'AMC'} — Folio ${f.folio_no}</div>
+            <div class="text-[11px] text-slate-400">${f.investor_name || 'Investor'} ${f.pan ? `• PAN: ${f.pan}` : ''}</div>
+          </div>
+          ${f.kyc_status ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px]">${f.kyc_status}</span>` : ''}
+        </div>
+      `).join('');
+        }
+
+        async function handleSaveProfile(e) {
+            e.preventDefault();
+            const msg = document.getElementById('accProfileMsg');
+            msg.textContent = 'Saving...';
+            const display_name = document.getElementById('accDisplayName').value;
+            const email = document.getElementById('accEmail').value;
+
+            const res = await apiFetch('/api/auth/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ display_name, email })
+            });
+            const data = await res.json();
+            if (res.ok) {
+                msg.className = 'text-xs text-emerald-400';
+                msg.textContent = 'Profile saved.';
+            } else {
+                msg.className = 'text-xs text-red-400';
+                msg.textContent = data.error || 'Failed saving profile';
+            }
+        }
+
+        async function handleChangePassword(e) {
+            e.preventDefault();
+            const msg = document.getElementById('pwStatusMsg');
+            const btn = document.getElementById('pwSubmitBtn');
+            const current_password = document.getElementById('pwCurrent').value;
+            const new_password = document.getElementById('pwNew').value;
+            const confirm = document.getElementById('pwConfirm').value;
+
+            msg.classList.add('hidden');
+            if (new_password !== confirm) {
+                msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+                msg.textContent = 'New password and confirmation do not match.';
+                msg.classList.remove('hidden');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Re-Encrypting Vault...';
+            try {
+                const res = await apiFetch('/api/auth/change-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ current_password, new_password })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Password change failed');
+
+                msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                msg.textContent = data.message;
+                msg.classList.remove('hidden');
+                document.getElementById('pwCurrent').value = '';
+                document.getElementById('pwNew').value = '';
+                document.getElementById('pwConfirm').value = '';
+            } catch (err) {
+                msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+                msg.textContent = err.message;
+                msg.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Update Password & Re-Encrypt DB';
+            }
         }
 
         // =========================================================================
