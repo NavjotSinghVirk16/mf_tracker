@@ -17,9 +17,9 @@ A lightweight, encrypted Indian mutual fund portfolio tracker built in Rust with
 ```bash
 mkdir -p mf_tracker && cd mf_tracker
 
-curl -fsSL https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/Dockerfile -o Dockerfile
-curl -fsSL https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/sample.env -o .env
+curl -fssL https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/Dockerfile -o Dockerfile
+curl -fssL https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/docker-compose.yml -o docker-compose.yml
+curl -fssL https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/sample.env -o .env
 ```
 
 ### Option B: Download Setup Files Using `wget`
@@ -27,9 +27,9 @@ curl -fsSL https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/sample.env 
 ```bash
 mkdir -p mf_tracker && cd mf_tracker
 
-wget -qO Dockerfile https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/Dockerfile 
-wget -qO docker-compose.yml https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/docker-compose.yml
-wget -qO .env https://github.com/NavjotSinghVirk16/mf_tracker/blob/main/sample.env
+wget -qO Dockerfile https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/Dockerfile 
+wget -qO docker-compose.yml https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/docker-compose.yml
+wget -qO .env https://raw.githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/sample.env
 ```
 
 ---
