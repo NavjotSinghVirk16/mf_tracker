@@ -3,7 +3,7 @@ name: Build & Publish Release Binary
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
       - name: Install build dependencies & Rust toolchain
         run: |
           apk add --no-cache curl build-base perl linux-headers ca-certificates
-          curl --proto '=https' --tlsv1.2 -sSf https://rustup.rs | sh -s -- -y --default-toolchain stable
+          curl -sSf https://rustup.rs | sh -s -- -y --default-toolchain stable
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
 
       - name: Build native Alpine release binary
