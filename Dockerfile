@@ -1,23 +1,25 @@
 FROM alpine:3.21
 
+RUN apk add --no-cache ca-certificates curl poppler-utils tzdata
+
+ENV TZ=Asia/Kolkata
+ENV DATA_DIR=/data
+ENV PORT=8077
+
+ARG GITHUB_REPO=NavjotSinghVirk16/mf_tracker
+ARG VERSION=latest
+
 WORKDIR /app
 
-# Runtime dependencies:
-# - poppler-utils: `pdftotext` for unlocking/parsing CAMS CAS PDFs
-# - ca-certificates: HTTPS calls to AMFI feeds
-# - tzdata: ensures `TZ=Asia/Kolkata` triggers the 11:15 PM IST nightly sync
-# - sqlite: CLI tool for inspecting DBs if needed
-RUN apk add --no-cache poppler-utils ca-certificates tzdata sqlite
+RUN if [ "$VERSION" = "latest" ]; then \
+      URL="https://github.com{GITHUB_REPO}/releases/latest/download/mf_tracker-linux-musl"; \
+    else \
+      URL="https://github.com{GITHUB_REPO}/releases/download/${VERSION}/mf_tracker-linux-musl"; \
+    fi && \
+    curl -fL "$URL" -o /app/mf_tracker && \
+    chmod +x /app/mf_tracker
 
-# Copy the pre-compiled release binary from your host workspace
-COPY target/x86_64-unknown-linux-musl/release/mf_tracker /usr/local/bin/mf_tracker
-
-ENV DATA_DIR=/data \
-    PORT=8080 \
-    TZ=Asia/Kolkata
-
-RUN mkdir -p /data
-
+VOLUME ["/data"]
 EXPOSE 8077
 
-CMD ["mf_tracker"]
+CMD ["/app/mf_tracker"]
