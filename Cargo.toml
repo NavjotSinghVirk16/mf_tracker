@@ -11,10 +11,12 @@ axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
 
 # Allows your frontend website to call this backend from another port/domain
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
 
 # SQLite database ("bundled" compiles SQLite directly into your app—no system install needed)
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.32", features = [
+    "bundled-sqlcipher-vendored-openssl",
+] }
 argon2 = "0.5"
 sha2 = "0.10"
 rand = "0.8"
@@ -31,7 +33,9 @@ chrono = { version = "0.4", features = ["serde"] }
 # Financial XIRR calculator
 xirr = "0.2"
 regex = "1.13.2"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "rustls",
+] }
 
 # Excel (.xlsx) report generator (pure Rust, native formulas & formatting)
 rust_xlsxwriter = "0.84"

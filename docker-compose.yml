@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     logging: *syslog
     ports:
-      - "8077:8077"
+      - "0.0.0.0:8077:8077"
     environment:
       - TZ=Asia/Kolkata
       - DATA_DIR=/data

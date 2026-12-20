@@ -11,12 +11,19 @@ use axum::{
     extract::DefaultBodyLimit,
     routing::{get, post},
 };
-use tower_http::cors::{Any, CorsLayer};
+
+use tower_http::{
+    cors::{Any, CorsLayer},
+    services::{ServeDir, ServeFile},
+};
 
 use crate::api::{
     auth_handler::{login, logout, me, register},
     cas_handler::upload_cas_pdf,
-    dashboard_handler::{export_portfolio_xlsx, get_capital_gains, get_dashboard, get_transactions, get_portfolio_history},
+    dashboard_handler::{
+        export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
+        get_transactions,
+    },
 };
 use crate::config::AppConfig;
 use crate::repository::{auth_repo, nav_repo};
@@ -54,6 +61,9 @@ async fn main() {
         .allow_methods(Any)
         .allow_headers(Any);
 
+    let static_service =
+        ServeDir::new("static").not_found_service(ServeFile::new("static/index.html"));
+
     // 7. Build Axum router
     let app = Router::new()
         .route("/api/health", get(|| async { "OK" }))
@@ -73,6 +83,7 @@ async fn main() {
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF
         )
         .with_state(shared_state)
+        .fallback_service(static_service)
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);

@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>MF Tracker — Encrypted Portfolio & Tax Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        bg: '#0f1117',
+                        card: '#181b23',
+                        cardHover: '#1f232e',
+                        border: '#2a2f3d',
+                        accent: '#3b82f6',
+                        gold: '#facc15',
+                        gain: '#4ade80',
+                        loss: '#f87171',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0f1117;
+            color: #e6e9ef;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .tab-active {
+            color: #60a5fa;
+            border-color: #60a5fa;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen pb-20 md:pb-8">
+
+    <!-- Top App Bar -->
+    <header class="sticky top-0 z-30 bg-card/95 backdrop-blur border-b border-border px-4 py-3">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <div
+                    class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white text-sm">
+                    MF</div>
+                <div>
+                    <h1 class="text-sm sm:text-base font-bold leading-tight">MF Tracker</h1>
+                    <p id="headerStatus" class="text-[11px] text-emerald-400 hidden">Encrypted Vault Unlocked</p>
+                </div>
+            </div>
+
+            <!-- Desktop Navigation -->
+            <nav id="desktopNav" class="hidden md:flex items-center gap-1 bg-bg p-1 rounded-xl border border-border">
+                <button onclick="switchTab('overview')" data-tab="overview"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400">Overview</button>
+                <button onclick="switchTab('chart')" data-tab="chart"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Analytics
+                    Chart</button>
+                <button onclick="switchTab('tax')" data-tab="tax"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Tax &
+                    Harvest</button>
+                <button onclick="switchTab('import')" data-tab="import"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">CAS
+                    Import</button>
+            </nav>
+
+            <!-- Actions -->
+            <div id="headerActions" class="hidden flex items-center gap-2">
+                <button onclick="exportExcel()" id="btnExportXlsx"
+                    class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 text-xs font-semibold flex items-center gap-1.5">
+                    <span>Export .XLSX</span>
+                </button>
+                <button onclick="logout()"
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-border">
+                    Lock
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- AUTH VIEW -->
+    <main id="authView" class="max-w-md mx-auto px-4 pt-10">
+        <div class="bg-card border border-border rounded-2xl p-6 shadow-xl">
+            <div class="mb-5">
+                <h2 class="text-xl font-bold">Portfolio Vault</h2>
+                <p class="text-xs text-slate-400 mt-1">Your SQLCipher database is encrypted with your password.</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1 bg-bg p-1 rounded-xl border border-border mb-5">
+                <button id="tabLoginMode" onclick="setAuthMode('login')"
+                    class="py-2 text-xs font-semibold rounded-lg bg-card text-white">Unlock Vault</button>
+                <button id="tabRegisterMode" onclick="setAuthMode('register')"
+                    class="py-2 text-xs font-semibold rounded-lg text-slate-400">Create Vault</button>
+            </div>
+
+            <form id="authForm" onsubmit="handleAuth(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">User ID</label>
+                    <input id="authUser" type="text" required autocomplete="username" placeholder="e.g. navjot"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Vault Password</label>
+                    <input id="authPass" type="password" required minlength="8" autocomplete="current-password"
+                        placeholder="Min 8 characters"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div id="authError"
+                    class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2.5"></div>
+                <button type="submit" id="authSubmitBtn"
+                    class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white transition">
+                    Unlock Portfolio
+                </button>
+            </form>
+        </div>
+    </main>
+
+    <!-- APP VIEW -->
+    <main id="appView" class="hidden max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-5">
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="section-overview" class="space-y-5">
+            <!-- KPI Grid -->
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div class="bg-card border border-border rounded-2xl p-3.5">
+                    <div class="text-[11px] text-slate-400">Current Value</div>
+                    <div id="kpiCurrent" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+                    <div id="kpiToday" class="text-xs mt-1 text-slate-400">1D: ₹0 (0.00%)</div>
+                </div>
+                <div class="bg-card border border-border rounded-2xl p-3.5">
+                    <div class="text-[11px] text-slate-400">Net Invested</div>
+                    <div id="kpiInvested" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+                    <div id="kpiActiveCount" class="text-xs mt-1 text-slate-400">0 Active Funds</div>
+                </div>
+                <div class="bg-card border border-border rounded-2xl p-3.5">
+                    <div class="text-[11px] text-slate-400">Unrealised Gain</div>
+                    <div id="kpiUnrealised" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+                    <div id="kpiUnrealisedPct" class="text-xs mt-1 text-slate-400">0.00%</div>
+                </div>
+                <div class="bg-card border border-border rounded-2xl p-3.5">
+                    <div class="text-[11px] text-slate-400">Total Gain (Inc. Realised)</div>
+                    <div id="kpiTotalGain" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+                    <div id="kpiRealised" class="text-xs mt-1 text-slate-400">Realised: ₹0</div>
+                </div>
+                <div
+                    class="col-span-2 lg:col-span-1 bg-card border border-border rounded-2xl p-3.5 flex lg:block items-center justify-between">
+                    <div>
+                        <div class="text-[11px] text-slate-400">Portfolio XIRR</div>
+                        <div id="kpiXirr" class="text-lg sm:text-xl font-bold text-blue-400 mt-1">0.00%</div>
+                    </div>
+                    <div class="text-[11px] text-slate-400 lg:mt-1">Annualised Return</div>
+                </div>
+            </div>
+
+            <!-- Category Allocation Strip -->
+            <div class="bg-card border border-border rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-2.5">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Category Allocation</h3>
+                    <span id="allocTotalLabel" class="text-xs text-slate-400"></span>
+                </div>
+                <div id="allocBar" class="w-full h-3 rounded-full bg-bg overflow-hidden flex gap-0.5"></div>
+                <div id="allocLegend" class="flex flex-wrap gap-3 mt-3 text-xs"></div>
+            </div>
+
+            <!-- Holdings Filter & Toggle -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 bg-card border border-border p-1 rounded-xl">
+                    <button onclick="setHoldingsFilter('active')" id="btnShowActive"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">Active</button>
+                    <button onclick="setHoldingsFilter('exited')" id="btnShowExited"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400">Exited</button>
+                </div>
+                <input id="holdingSearch" oninput="renderHoldings()" type="text" placeholder="Search fund or folio..."
+                    class="w-full sm:w-64 px-3 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+            </div>
+
+            <!-- Holdings List (Cards on Mobile, Table on Desktop) -->
+            <div id="holdingsContainer" class="space-y-2.5"></div>
+        </section>
+
+        <!-- TAB 2: ANALYTICS COMBO CHART + SLICE & DICE -->
+        <section id="section-chart" class="hidden space-y-4">
+            <div class="bg-card border border-border rounded-2xl p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-bold">Performance & Daily P&L Ledger</h2>
+                        <p class="text-xs text-slate-400">Invested vs. Market Value with daily P&L delta bars</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="chartUpdateBadge"
+                            class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-medium">
+                            All Fund Values Updated
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Timeline Presets & Interval -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                        class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-bg p-1 rounded-xl border border-border">
+                        <button onclick="setChartPeriod('1M')" data-period="1M"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1M</button>
+                        <button onclick="setChartPeriod('3M')" data-period="3M"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3M</button>
+                        <button onclick="setChartPeriod('6M')" data-period="6M"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">6M</button>
+                        <button onclick="setChartPeriod('YTD')" data-period="YTD"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">YTD</button>
+                        <button onclick="setChartPeriod('1Y')" data-period="1Y"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1Y</button>
+                        <button onclick="setChartPeriod('3Y')" data-period="3Y"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3Y</button>
+                        <button onclick="setChartPeriod('ALL')" data-period="ALL"
+                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white">ALL</button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <select id="chartInterval" onchange="loadChartData()"
+                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                        </select>
+                        <select id="chartCategory" onchange="onChartFilterChange()"
+                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                            <option value="">All Categories</option>
+                            <option value="Equity">Equity</option>
+                            <option value="Debt">Debt</option>
+                            <option value="Hybrid">Hybrid</option>
+                            <option value="Other">Other</option>
+                        </select>
+                        <select id="chartStatus" onchange="onChartFilterChange()"
+                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                            <option value="">Active + Exited</option>
+                            <option value="true">Active Only</option>
+                            <option value="false">Exited Only</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Multi-Fund Slice & Dice Chip Bar -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching
+                            funds):</span>
+                        <button onclick="clearSelectedChartFunds()"
+                            class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
+                    </div>
+                    <div id="chartFundChips" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+                </div>
+
+                <!-- Chart Summary Strip -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-bg/80 border border-border rounded-xl p-3 text-xs">
+                    <div>
+                        <span class="text-slate-400 block text-[11px]">Window Invested</span>
+                        <span id="chInvested" class="font-bold text-blue-400">₹0</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block text-[11px]">Window Value</span>
+                        <span id="chValue" class="font-bold text-yellow-400">₹0</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block text-[11px]">Window P&L</span>
+                        <span id="chPnl" class="font-bold">₹0</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block text-[11px]">Window XIRR</span>
+                        <span id="chXirr" class="font-bold text-slate-200">0.00%</span>
+                    </div>
+                </div>
+
+                <!-- ECharts Container -->
+                <div id="performanceChart" class="w-full h-[380px] sm:h-[460px]"></div>
+            </div>
+        </section>
+
+        <!-- TAB 3: CAPITAL GAINS & TAX HARVESTING -->
+        <section id="section-tax" class="hidden space-y-4">
+            <div class="bg-card border border-border rounded-2xl p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-bold">Section 112A Tax Harvesting</h2>
+                        <p class="text-xs text-slate-400">FIFO-safe Equity LTCG candidates (>12 months) up to annual
+                            limit</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="taxFySelect" onchange="loadCapitalGains()"
+                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"></select>
+                        <input id="taxLimitInput" type="number" value="125000" step="25000"
+                            onchange="loadCapitalGains()"
+                            class="w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"
+                            title="Annual LTCG Exemption Limit (INR)" />
+                    </div>
+                </div>
+
+                <!-- Tax Harvest KPIs -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="bg-bg border border-border rounded-xl p-3">
+                        <div class="text-[11px] text-slate-400">Eligible Unrealised LTCG</div>
+                        <div id="thEligible" class="text-base font-bold text-emerald-400 mt-0.5">₹0</div>
+                    </div>
+                    <div class="bg-bg border border-border rounded-xl p-3">
+                        <div class="text-[11px] text-slate-400">Remaining Headroom</div>
+                        <div id="thHeadroom" class="text-base font-bold text-blue-400 mt-0.5">₹0</div>
+                    </div>
+                    <div class="bg-bg border border-border rounded-xl p-3">
+                        <div class="text-[11px] text-slate-400">Recommended Harvest</div>
+                        <div id="thRecommended" class="text-base font-bold text-yellow-400 mt-0.5">₹0</div>
+                    </div>
+                    <div class="bg-bg border border-border rounded-xl p-3">
+                        <div class="text-[11px] text-slate-400">Redemption Value</div>
+                        <div id="thRedeemVal" class="text-base font-bold mt-0.5">₹0</div>
+                    </div>
+                </div>
+
+                <!-- Harvest Candidates -->
+                <div id="harvestCandidates" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Realised Capital Gains Breakdown -->
+            <div class="bg-card border border-border rounded-2xl p-4 space-y-3">
+                <h3 class="text-sm font-bold">Realised Capital Gains Summary</h3>
+                <div id="cgSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"></div>
+            </div>
+        </section>
+
+        <!-- TAB 4: CAMS / KFINTECH CAS PDF IMPORT -->
+        <section id="section-import" class="hidden max-w-xl mx-auto">
+            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                <div>
+                    <h2 class="text-base font-bold">Import CAMS / KFintech CAS PDF</h2>
+                    <p class="text-xs text-slate-400 mt-1">Idempotent SHA-256 deduplication—safe to upload overlapping
+                        or historical statements in any order.</p>
+                </div>
+
+                <form onsubmit="handleCasUpload(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">CAS PDF File</label>
+                        <input id="casFileInput" type="file" accept="application/pdf" required
+                            class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 bg-bg border border-border rounded-xl p-1.5" />
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">PDF Password (if encrypted)</label>
+                        <input id="casPdfPass" type="password" placeholder="e.g. PAN + DOB"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <button type="submit" id="casUploadBtn"
+                        class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white">
+                        Upload & Reconcile CAS
+                    </button>
+                </form>
+
+                <div id="casUploadResult" class="hidden rounded-xl p-3.5 text-xs border"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MOBILE BOTTOM NAVIGATION BAR -->
+    <nav id="mobileNav"
+        class="hidden md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur border-t border-border grid grid-cols-4 py-2">
+        <button onclick="switchTab('overview')" data-tab="overview"
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400">
+            <span>Overview</span>
+        </button>
+        <button onclick="switchTab('chart')" data-tab="chart"
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
+            <span>Chart</span>
+        </button>
+        <button onclick="switchTab('tax')" data-tab="tax"
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
+            <span>Tax</span>
+        </button>
+        <button onclick="switchTab('import')" data-tab="import"
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
+            <span>Import</span>
+        </button>
+    </nav>
+
+    <script>
+        let authMode = 'login';
+        let token = localStorage.getItem('mf_token') || '';
+        let dashboardData = null;
+        let holdingsFilter = 'active';
+        let chartInstance = null;
+        let chartPeriod = 'ALL';
+        let selectedIsins = new Set();
+
+        const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+        const inrCompact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 2 });
+
+        function fmtINR(v) { return inrFmt.format(v || 0); }
+        function signClass(v) { return v > 0 ? 'text-gain' : (v < 0 ? 'text-loss' : 'text-slate-300'); }
+
+        async function apiFetch(url, options = {}) {
+            const headers = options.headers || {};
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const res = await fetch(url, { ...options, headers });
+            if (res.status === 401) {
+                logout();
+                throw new Error('Session expired');
+            }
+            return res;
+        }
+
+        function setAuthMode(mode) {
+            authMode = mode;
+            document.getElementById('tabLoginMode').className = mode === 'login'
+                ? 'py-2 text-xs font-semibold rounded-lg bg-card text-white'
+                : 'py-2 text-xs font-semibold rounded-lg text-slate-400';
+            document.getElementById('tabRegisterMode').className = mode === 'register'
+                ? 'py-2 text-xs font-semibold rounded-lg bg-card text-white'
+                : 'py-2 text-xs font-semibold rounded-lg text-slate-400';
+            document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Unlock Portfolio' : 'Create Encrypted Vault';
+        }
+
+        async function handleAuth(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('authError');
+            errBox.classList.add('hidden');
+            const user_id = document.getElementById('authUser').value.trim();
+            const password = document.getElementById('authPass').value;
+            const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+
+            try {
+                const res = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id, password })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Authentication failed');
+                token = data.token;
+                localStorage.setItem('mf_token', token);
+                enterApp();
+            } catch (err) {
+                errBox.textContent = err.message;
+                errBox.classList.remove('hidden');
+            }
+        }
+
+        async function logout() {
+            if (token) {
+                fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => { });
+            }
+            token = '';
+            localStorage.removeItem('mf_token');
+            document.getElementById('appView').classList.add('hidden');
+            document.getElementById('desktopNav').classList.add('hidden');
+            document.getElementById('mobileNav').classList.add('hidden');
+            document.getElementById('headerActions').classList.add('hidden');
+            document.getElementById('headerStatus').classList.add('hidden');
+            document.getElementById('authView').classList.remove('hidden');
+        }
+
+        async function enterApp() {
+            document.getElementById('authView').classList.add('hidden');
+            document.getElementById('appView').classList.remove('hidden');
+            document.getElementById('desktopNav').classList.remove('hidden');
+            document.getElementById('mobileNav').classList.remove('hidden');
+            document.getElementById('headerActions').classList.remove('hidden');
+            document.getElementById('headerStatus').classList.remove('hidden');
+            await loadDashboard();
+        }
+
+        function switchTab(tab) {
+            ['overview', 'chart', 'tax', 'import'].forEach(t => {
+                document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
+            });
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.className = b.dataset.tab === tab
+                    ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400'
+                    : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white';
+            });
+            document.querySelectorAll('.mnav-btn').forEach(b => {
+                b.className = b.dataset.tab === tab
+                    ? 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400'
+                    : 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400';
+            });
+
+            if (tab === 'chart') {
+                loadChartData();
+                setTimeout(() => chartInstance && chartInstance.resize(), 80);
+            } else if (tab === 'tax') {
+                loadCapitalGains();
+            }
+        }
+
+        async function loadDashboard() {
+            const res = await apiFetch('/api/dashboard');
+            dashboardData = await res.json();
+
+            document.getElementById('kpiCurrent').textContent = fmtINR(dashboardData.overall_current_value);
+            document.getElementById('kpiInvested').textContent = fmtINR(dashboardData.overall_invested);
+            document.getElementById('kpiActiveCount').textContent = `${dashboardData.funds.length} Active Funds`;
+
+            const todayPct = dashboardData.overall_current_value > 0
+                ? (dashboardData.overall_todays_gain / dashboardData.overall_current_value) * 100
+                : 0;
+            const todayEl = document.getElementById('kpiToday');
+            todayEl.textContent = `1D: ${fmtINR(dashboardData.overall_todays_gain)} (${todayPct.toFixed(2)}%)`;
+            todayEl.className = `text-xs mt-1 ${signClass(dashboardData.overall_todays_gain)}`;
+
+            const unEl = document.getElementById('kpiUnrealised');
+            unEl.textContent = fmtINR(dashboardData.overall_unrealised_gain);
+            unEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_unrealised_gain)}`;
+            const unPct = dashboardData.overall_invested > 0
+                ? (dashboardData.overall_unrealised_gain / dashboardData.overall_invested) * 100
+                : 0;
+            document.getElementById('kpiUnrealisedPct').textContent = `${unPct.toFixed(2)}%`;
+
+            const totEl = document.getElementById('kpiTotalGain');
+            totEl.textContent = fmtINR(dashboardData.overall_gain);
+            totEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_gain)}`;
+            document.getElementById('kpiRealised').textContent = `Realised: ${fmtINR(dashboardData.overall_realised_gain)}`;
+
+            const xirrEl = document.getElementById('kpiXirr');
+            xirrEl.textContent = `${dashboardData.overall_xirr.toFixed(2)}%`;
+            xirrEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_xirr)}`;
+
+            renderAllocation(dashboardData.funds, dashboardData.overall_current_value);
+            renderHoldings();
+        }
+
+        function renderAllocation(funds, totalVal) {
+            const totals = {};
+            funds.forEach(f => {
+                totals[f.category] = (totals[f.category] || 0) + f.current_value;
+            });
+            const colors = { Equity: '#3b82f6', Debt: '#10b981', Hybrid: '#f59e0b', Other: '#8b5cf6' };
+            const bar = document.getElementById('allocBar');
+            const legend = document.getElementById('allocLegend');
+            bar.innerHTML = '';
+            legend.innerHTML = '';
+
+            Object.entries(totals).sort((a, b) => b[1] - a[1]).forEach(([cat, val]) => {
+                const pct = totalVal > 0 ? (val / totalVal) * 100 : 0;
+                const col = colors[cat] || '#64748b';
+                bar.innerHTML += `<div style="width:${pct}%;background:${col}" title="${cat}: ${pct.toFixed(1)}%"></div>`;
+                legend.innerHTML += `<div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${col}"></span><span>${cat}: <b>${pct.toFixed(1)}%</b> (${inrCompact.format(val)})</span></div>`;
+            });
+        }
+
+        function setHoldingsFilter(mode) {
+            holdingsFilter = mode;
+            document.getElementById('btnShowActive').className = mode === 'active'
+                ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white'
+                : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400';
+            document.getElementById('btnShowExited').className = mode === 'exited'
+                ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white'
+                : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400';
+            renderHoldings();
+        }
+
+        function renderHoldings() {
+            if (!dashboardData) return;
+            const q = document.getElementById('holdingSearch').value.toLowerCase();
+            const list = (holdingsFilter === 'active' ? dashboardData.funds : dashboardData.exited_funds)
+                .filter(f => f.fund_name.toLowerCase().includes(q) || f.folio.toLowerCase().includes(q) || f.isin.toLowerCase().includes(q));
+
+            const container = document.getElementById('holdingsContainer');
+            if (list.length === 0) {
+                container.innerHTML = `<div class="bg-card border border-border rounded-2xl p-6 text-center text-xs text-slate-400">No holdings found. Upload a CAMS/KFintech CAS PDF in the Import tab.</div>`;
+                return;
+            }
+
+            container.innerHTML = list.map(f => `
+        <div class="bg-card hover:bg-cardHover border border-border rounded-2xl p-4 transition">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-sm font-semibold leading-snug">${f.fund_name}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${f.folio} • ${f.category} • ${f.isin}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">
+              XIRR ${f.xirr.toFixed(1)}%
+            </span>
+          </div>
+
+          <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-3 pt-3 border-t border-border/70 text-xs">
+            <div>
+              <span class="text-[10px] text-slate-400 block">${f.is_active ? 'Current Value' : 'Realised Gain'}</span>
+              <span class="font-bold">${fmtINR(f.is_active ? f.current_value : f.realised_gain)}</span>
+            </div>
+            <div>
+              <span class="text-[10px] text-slate-400 block">${f.is_active ? 'Invested' : 'Units'}</span>
+              <span class="font-medium">${f.is_active ? fmtINR(f.amount_invested) : '0.000'}</span>
+            </div>
+            <div>
+              <span class="text-[10px] text-slate-400 block">Unrealised P&L</span>
+              <span class="font-bold ${signClass(f.unrealised_gain)}">${fmtINR(f.unrealised_gain)} (${f.unrealised_gain_pct.toFixed(1)}%)</span>
+            </div>
+            <div class="hidden sm:block">
+              <span class="text-[10px] text-slate-400 block">1D Change</span>
+              <span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)}</span>
+            </div>
+            <div class="hidden sm:block">
+              <span class="text-[10px] text-slate-400 block">Active Units</span>
+              <span class="font-medium">${f.active_units.toFixed(3)}</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+        }
+
+        // =========================================================================
+        // INTERACTIVE ECHARTS DUAL-AXIS COMBO CHART + QUARTER SLICER
+        // =========================================================================
+        function setChartPeriod(p) {
+            chartPeriod = p;
+            document.querySelectorAll('.period-btn').forEach(b => {
+                b.className = b.dataset.period === p
+                    ? 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white'
+                    : 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400';
+            });
+            loadChartData();
+        }
+
+        function onChartFilterChange() {
+            selectedIsins.clear();
+            loadChartData();
+        }
+
+        function toggleChartFund(isin) {
+            if (selectedIsins.has(isin)) selectedIsins.delete(isin);
+            else selectedIsins.add(isin);
+            loadChartData();
+        }
+
+        function clearSelectedChartFunds() {
+            selectedIsins.clear();
+            loadChartData();
+        }
+
+        async function loadChartData() {
+            const params = new URLSearchParams();
+            if (chartPeriod && chartPeriod !== 'ALL') params.set('period', chartPeriod);
+            const interval = document.getElementById('chartInterval').value;
+            if (interval) params.set('interval', interval);
+            const cat = document.getElementById('chartCategory').value;
+            if (cat) params.set('category', cat);
+            const activeOnly = document.getElementById('chartStatus').value;
+            if (activeOnly) params.set('active_only', activeOnly);
+            if (selectedIsins.size > 0) params.set('isin', Array.from(selectedIsins).join(','));
+
+            const res = await apiFetch(`/api/portfolio-history?${params.toString()}`);
+            if (!res.ok) return;
+            const data = await res.json();
+
+            document.getElementById('chartUpdateBadge').textContent = data.summary.update_status;
+            document.getElementById('chInvested').textContent = fmtINR(data.summary.ending_invested);
+            document.getElementById('chValue').textContent = fmtINR(data.summary.ending_value);
+            const pnlEl = document.getElementById('chPnl');
+            pnlEl.textContent = `${fmtINR(data.summary.ending_profit_loss)} (${data.summary.ending_absolute_gain_pct.toFixed(1)}%)`;
+            pnlEl.className = `font-bold ${signClass(data.summary.ending_profit_loss)}`;
+            document.getElementById('chXirr').textContent = `${data.summary.ending_xirr.toFixed(2)}%`;
+
+            // Render Multi-Fund Filter Chips
+            const uniqueFunds = new Map();
+            data.available_funds.forEach(f => {
+                if (!uniqueFunds.has(f.isin)) uniqueFunds.set(f.isin, f);
+            });
+            const chipsEl = document.getElementById('chartFundChips');
+            chipsEl.innerHTML = Array.from(uniqueFunds.values()).map(f => {
+                const active = selectedIsins.has(f.isin);
+                const shortName = f.fund_name.split('-')[0].trim();
+                return `<button onclick="toggleChartFund('${f.isin}')"
+          class="shrink-0 px-2.5 py-1 rounded-full text-[11px] border transition ${active
+                        ? 'bg-blue-600/25 border-blue-500 text-blue-300 font-semibold'
+                        : 'bg-bg border-border text-slate-400 hover:text-white'
+                    }">${shortName}</button>`;
+            }).join('');
+
+            renderComboChart(data.series);
+        }
+
+        function renderComboChart(series) {
+            const dom = document.getElementById('performanceChart');
+            if (!chartInstance) {
+                chartInstance = echarts.init(dom, 'dark');
+                window.addEventListener('resize', () => chartInstance && chartInstance.resize());
+            }
+
+            const dates = series.map(p => `${p.date} (${p.quarter})`);
+            const shortDates = series.map(p => p.date);
+            const invested = series.map(p => p.invested_amount);
+            const values = series.map(p => p.current_value);
+            const dailyChg = series.map(p => ({
+                value: p.daily_change,
+                itemStyle: { color: p.daily_change >= 0 ? '#4ade80' : '#f87171' }
+            }));
+
+            chartInstance.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: { type: 'cross' },
+                    backgroundColor: '#181b23',
+                    borderColor: '#2a2f3d',
+                    textStyle: { color: '#e6e9ef', fontSize: 12 },
+                    formatter: function (params) {
+                        const idx = params[0].dataIndex;
+                        const pt = series[idx];
+                        return `
+              <div style="font-weight:700;margin-bottom:4px">${pt.date} <span style="color:#94a3b8">(${pt.quarter})</span></div>
+              <div>Current Value: <b style="color:#facc15">${fmtINR(pt.current_value)}</b></div>
+              <div>Invested: <b style="color:#60a5fa">${fmtINR(pt.invested_amount)}</b></div>
+              <div>Profit / Loss: <b style="color:${pt.profit_loss >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.profit_loss)} (${pt.absolute_gain_pct.toFixed(1)}%)</b></div>
+              <div>Period Change: <b style="color:${pt.daily_change >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.daily_change)}</b></div>
+              <div>Rolling XIRR: <b>${pt.xirr.toFixed(2)}%</b></div>
+            `;
+                    }
+                },
+                legend: {
+                    top: 0,
+                    textStyle: { color: '#cbd5e1', fontSize: 11 },
+                    data: ['Daily Change', 'Invested Amount', 'Current Value']
+                },
+                grid: { left: 54, right: 56, top: 38, bottom: 72 },
+                xAxis: {
+                    type: 'category',
+                    data: shortDates,
+                    axisLabel: { color: '#94a3b8', fontSize: 10 }
+                },
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: 'Daily Δ',
+                        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
+                        axisLabel: {
+                            color: '#94a3b8',
+                            fontSize: 10,
+                            formatter: v => inrCompact.format(v)
+                        },
+                        splitLine: { lineStyle: { color: '#262b38' } }
+                    },
+                    {
+                        type: 'value',
+                        name: 'Portfolio',
+                        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
+                        axisLabel: {
+                            color: '#94a3b8',
+                            fontSize: 10,
+                            formatter: v => inrCompact.format(v)
+                        },
+                        splitLine: { show: false }
+                    }
+                ],
+                dataZoom: [
+                    { type: 'inside', start: 0, end: 100 },
+                    {
+                        type: 'slider',
+                        height: 28,
+                        bottom: 8,
+                        borderColor: '#2a2f3d',
+                        fillerColor: 'rgba(59,130,246,0.22)',
+                        textStyle: { color: '#94a3b8', fontSize: 10 },
+                        labelFormatter: idx => dates[idx] || ''
+                    }
+                ],
+                series: [
+                    {
+                        name: 'Daily Change',
+                        type: 'bar',
+                        yAxisIndex: 0,
+                        data: dailyChg,
+                        barMaxWidth: 8
+                    },
+                    {
+                        name: 'Invested Amount',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: invested,
+                        showSymbol: false,
+                        lineStyle: { width: 2, color: '#3b82f6' },
+                        itemStyle: { color: '#3b82f6' }
+                    },
+                    {
+                        name: 'Current Value',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: values,
+                        showSymbol: false,
+                        lineStyle: { width: 2.5, color: '#facc15' },
+                        itemStyle: { color: '#facc15' }
+                    }
+                ]
+            }, true);
+        }
+
+        // =========================================================================
+        // CAPITAL GAINS & SECTION 112A TAX HARVESTING
+        // =========================================================================
+        async function loadCapitalGains() {
+            const fySelect = document.getElementById('taxFySelect');
+            const limit = document.getElementById('taxLimitInput').value || 125000;
+            const params = new URLSearchParams({ limit });
+            if (fySelect.value) params.set('fy', fySelect.value);
+
+            const res = await apiFetch(`/api/capital-gains?${params.toString()}`);
+            if (!res.ok) return;
+            const data = await res.json();
+
+            if (fySelect.options.length === 0) {
+                fySelect.innerHTML = `<option value="">All FYs</option>` +
+                    data.available_financial_years.map(fy => `<option value="${fy}">FY ${fy}</option>`).join('');
+            }
+
+            const th = data.tax_harvesting;
+            document.getElementById('thEligible').textContent = fmtINR(th.total_eligible_unrealised_ltcg);
+            document.getElementById('thHeadroom').textContent = fmtINR(th.remaining_exemption_headroom);
+            document.getElementById('thRecommended').textContent = fmtINR(th.recommended_harvest_gain);
+            document.getElementById('thRedeemVal').textContent = fmtINR(th.recommended_redemption_amount);
+
+            const candEl = document.getElementById('harvestCandidates');
+            if (th.candidates.length === 0) {
+                candEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-4 text-xs text-slate-400">No FIFO-safe LTCG harvest candidates available right now.</div>`;
+            } else {
+                candEl.innerHTML = th.candidates.map(c => `
+          <div class="bg-bg border border-border rounded-xl p-3.5 text-xs space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="font-semibold text-slate-100">${c.fund_name}</div>
+                <div class="text-[11px] text-slate-400">Folio: ${c.folio} • Bought ${c.purchase_date} (${c.holding_days}d)</div>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">
+                +${fmtINR(c.estimated_ltcg_harvested)} LTCG
+              </span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-border/60">
+              <div><span class="text-slate-400 block text-[10px]">Redeem Units</span><b>${c.suggested_redeem_units.toFixed(4)}</b> ${c.is_partial_lot ? '(Partial)' : ''}</div>
+              <div><span class="text-slate-400 block text-[10px]">Redeem Value</span><b>${fmtINR(c.redemption_value_of_suggested)}</b></div>
+              <div><span class="text-slate-400 block text-[10px]">Cost Basis</span><b>${fmtINR(c.cost_basis_of_suggested)}</b></div>
+            </div>
+          </div>
+        `).join('');
+            }
+
+            const s = data.summary;
+            document.getElementById('cgSummaryGrid').innerHTML = `
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity STCG</span><b class="${signClass(s.equity_stcg)}">${fmtINR(s.equity_stcg)}</b></div>
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity LTCG</span><b class="${signClass(s.equity_ltcg)}">${fmtINR(s.equity_ltcg)}</b></div>
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt STCG</span><b class="${signClass(s.debt_stcg)}">${fmtINR(s.debt_stcg)}</b></div>
+        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt LTCG</span><b class="${signClass(s.debt_ltcg)}">${fmtINR(s.debt_ltcg)}</b></div>
+      `;
+        }
+
+        // =========================================================================
+        // EXCEL DOWNLOAD & CAS PDF UPLOAD
+        // =========================================================================
+        async function exportExcel() {
+            const btn = document.getElementById('btnExportXlsx');
+            btn.textContent = 'Generating...';
+            try {
+                const res = await apiFetch('/api/export/xlsx');
+                if (!res.ok) throw new Error('Export failed');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `mf_portfolio_ledger_${new Date().toISOString().slice(0, 10)}.xlsx`;
+                a.click();
+                URL.revokeObjectURL(url);
+            } finally {
+                btn.innerHTML = '<span>Export .XLSX</span>';
+            }
+        }
+
+        async function handleCasUpload(e) {
+            e.preventDefault();
+            const btn = document.getElementById('casUploadBtn');
+            const resBox = document.getElementById('casUploadResult');
+            const fileInput = document.getElementById('casFileInput');
+            if (!fileInput.files.length) return;
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            const pwd = document.getElementById('casPdfPass').value.trim();
+            if (pwd) formData.append('password', pwd);
+
+            btn.disabled = true;
+            btn.textContent = 'Parsing & Importing...';
+            resBox.classList.add('hidden');
+
+            try {
+                const res = await apiFetch('/api/cas/upload', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'CAS upload failed');
+
+                resBox.className = 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+                resBox.innerHTML = `<b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).`;
+                resBox.classList.remove('hidden');
+                await loadDashboard();
+            } catch (err) {
+                resBox.className = 'rounded-xl p-3.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+                resBox.textContent = err.message;
+                resBox.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Upload & Reconcile CAS';
+            }
+        }
+
+        // Boot: verify existing session token
+        (async function init() {
+            if (!token) return;
+            try {
+                const res = await apiFetch('/api/auth/me');
+                if (res.ok) enterApp();
+                else logout();
+            } catch {
+                logout();
+            }
+        })();
+    </script>
+</body>
+
+</html>
