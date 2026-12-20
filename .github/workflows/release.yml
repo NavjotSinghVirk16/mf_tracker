@@ -16,11 +16,13 @@ jobs:
       image: alpine:3.21
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Install Rust & build dependencies
+      - name: Install build dependencies & Rust toolchain
         run: |
-          apk add --no-cache cargo rust build-base perl linux-headers
+          apk add --no-cache curl build-base perl linux-headers ca-certificates
+          curl --proto '=https' --tlsv1.2 -sSf https://rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
 
       - name: Build native Alpine release binary
         run: cargo build --release
