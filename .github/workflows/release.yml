@@ -13,17 +13,13 @@ jobs:
   build-alpine:
     runs-on: ubuntu-latest
     container:
-      image: alpine:3.21
+      image: rust:1.86-alpine3.21
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install build dependencies & Rust toolchain
-        run: |
-          apk add --no-cache curl build-base perl linux-headers ca-certificates
-          curl -fsSL https://rustup.rs -o /tmp/rustup-init
-          sh /tmp/rustup-init -y --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+      - name: Install C build dependencies for SQLCipher & OpenSSL
+        run: apk add --no-cache build-base perl linux-headers musl-dev
 
       - name: Build native Alpine release binary
         run: cargo build --release
