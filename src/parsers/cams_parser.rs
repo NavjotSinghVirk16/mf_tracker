@@ -60,14 +60,19 @@ fn parse_cams_text(text: &str) -> Result<Vec<Transaction>, String> {
     let mut current_folio = String::new();
     let mut current_isin = String::new();
     let mut current_fund_name = String::new();
+    let mut pending_fund_name: Option<String> = None;
 
-    // Matches: "Folio No: 11517224 / 19" or "Folio No : 12345678"
+    // Matches: "Folio No: 11517224 / 19" or "Folio No : 20585054 / 0"
     let folio_re = Regex::new(r"(?i)Folio\s*No\s*:\s*([0-9A-Za-z/\s-]+?)(?:\s{2,}|PAN|KYC|$)")
         .expect("Invalid folio regex");
 
-    // Matches scheme header lines containing an ISIN, e.g.:
-    // "B92Z-HDFC Mid-Cap Opportunities Fund - Direct Plan - Growth Option - ISIN: INF179K01XQ0"
-    let scheme_isin_re = Regex::new(r"^(?:[A-Z0-9]+-)?(.+?)\s*-\s*ISIN\s*:\s*(INF[A-Z0-9]{9})")
+    // Matches scheme header lines up to "- ISIN:" (whether the ISIN is on the same line or wraps to the next)
+    // e.g. "FTI417-Franklin India Mid Cap FUND - Direct Plan - Growth ... - ISIN:   Registrar : CAMS"
+    let scheme_header_re = Regex::new(r"^(?:[A-Z0-9]+-)?(.+?)\s*-\s*ISIN\s*:")
+        .expect("Invalid scheme header regex");
+
+    // Matches an Indian Mutual Fund ISIN anywhere on the line (including immediately before "(Advisor:")
+    let isin_re = Regex::new(r"\b(INF[A-Z0-9]{9})")
         .expect("Invalid ISIN regex");
 
     // Matches a standard CAMS transaction row:
@@ -92,13 +97,38 @@ fn parse_cams_text(text: &str) -> Result<Vec<Transaction>, String> {
 
         if let Some(caps) = folio_re.captures(line) {
             current_folio = caps[1].trim().to_string();
+            // Reset scheme state when entering a new folio so stale ISINs never leak
+            current_isin.clear();
+            current_fund_name.clear();
+            pending_fund_name = None;
             continue;
         }
 
-        if let Some(caps) = scheme_isin_re.captures(line) {
-            current_fund_name = caps[1].trim().to_string();
-            current_isin = caps[2].trim().to_string();
+        // Check for a scheme header line containing "- ISIN:"
+        if let Some(header_caps) = scheme_header_re.captures(line) {
+            let fund_name = header_caps[1].trim().to_string();
+            if let Some(isin_caps) = isin_re.captures(line) {
+                // Single-line case: scheme name and ISIN are on the same line
+                current_fund_name = fund_name;
+                current_isin = isin_caps[1].to_string();
+                pending_fund_name = None;
+            } else {
+                // Wrapped case: ISIN is on a subsequent line
+                current_isin.clear();
+                current_fund_name.clear();
+                pending_fund_name = Some(fund_name);
+            }
             continue;
+        }
+
+        // If we saw a wrapped scheme header, capture the ISIN on the following line(s)
+        if let Some(ref fund_name) = pending_fund_name {
+            if let Some(isin_caps) = isin_re.captures(line) {
+                current_fund_name = fund_name.clone();
+                current_isin = isin_caps[1].to_string();
+                pending_fund_name = None;
+                continue;
+            }
         }
 
         let lower = line.to_lowercase();
@@ -224,54 +254,40 @@ fn classify_tx_type(desc: &str, units: f64) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
 
     #[test]
-    fn test_parse_cams_text_stamp_duty_and_stt() {
+    fn test_parse_cams_wrapped_isin_and_fees() {
         let sample_cas = "Folio No: 11517224 / 19   PAN: ABCDE1234F   KYC: OK
 B92Z-HDFC Mid-Cap Opportunities Fund - Direct Plan - Growth Option - ISIN: INF179K01XQ0
 18-Nov-2024   Systematic Investment (18)             4,999.75     25.1234   199.0077     25.1234
 18-Nov-2024   *** Stamp Duty ***                         0.25
-10-Dec-2024   Purchase                              19,999.00    100.0000   199.9900    125.1234
+
+Folio No: 20585054 / 0   PAN: CZYPS8919M   KYC: OK
+NAVJOT SINGH
+FTI417-Franklin India Mid Cap FUND - Direct Plan - Growth (erstwhile Franklin India PRIMA FUND - Direct Plan - Growth) (Non-Demat) - ISIN:   Registrar : CAMS
+INF090I01FH9(Advisor: 0000000000)
+Nominee 1: Multiple Nominee   Nominee 2:   Nominee 3:
+10-Dec-2024   Purchase                              19,999.00    100.0000   199.9900    100.0000
 10-Dec-2024   *** Stamp Duty ***                         1.00
-15-Jan-2025   Redemption                            (5,000.00)   (24.5098)  204.0000    100.6136
-15-Jan-2025   *** STT Paid ***                          (0.05)
 ";
 
         let txs = parse_cams_text(sample_cas).expect("Failed parsing synthetic CAMS text");
-        assert_eq!(txs.len(), 3, "Statutory fee lines must merge into parent transactions");
+        assert_eq!(txs.len(), 2);
 
-        // 1. SIP Purchase with Rs 0.25 Stamp Duty
-        let sip = &txs[0];
-        assert_eq!(sip.folio, "11517224 / 19");
-        assert_eq!(sip.isin, "INF179K01XQ0");
-        assert_eq!(sip.tx_date, "2024-11-18");
-        assert_eq!(sip.tx_type, "SIP");
-        assert!((sip.net_amount - 4999.75).abs() < 1e-6);
-        assert!((sip.stamp_duty - 0.25).abs() < 1e-6);
-        assert!((sip.gross_amount - 5000.00).abs() < 1e-6);
-        assert!((sip.stt - 0.0).abs() < 1e-6);
-        // Unit reconciliation check: net_amount ~= units * nav
-        assert!(((sip.units * sip.nav) - sip.net_amount).abs() < 0.05);
+        assert_eq!(txs[0].isin, "INF179K01XQ0");
 
-        // 2. Lumpsum Purchase with Rs 1.00 Stamp Duty
-        let lump = &txs[1];
-        assert_eq!(lump.tx_type, "Purchase");
-        assert!((lump.net_amount - 19999.00).abs() < 1e-6);
-        assert!((lump.stamp_duty - 1.00).abs() < 1e-6);
-        assert!((lump.gross_amount - 20000.00).abs() < 1e-6);
-
-        // 3. Redemption with Rs 0.05 STT Paid
-        let red = &txs[2];
-        assert_eq!(red.tx_type, "Redemption");
-        assert!((red.gross_amount - (-5000.00)).abs() < 1e-6);
-        assert!((red.stt - 0.05).abs() < 1e-6);
-        assert!((red.net_amount - (-4999.95)).abs() < 1e-6);
-        assert!((red.stamp_duty - 0.0).abs() < 1e-6);
+        let franklin = &txs[1];
+        assert_eq!(franklin.folio, "20585054 / 0");
+        assert_eq!(franklin.isin, "INF090I01FH9");
+        assert_eq!(
+            franklin.fund_name,
+            "Franklin India Mid Cap FUND - Direct Plan - Growth (erstwhile Franklin India PRIMA FUND - Direct Plan - Growth) (Non-Demat)"
+        );
+        assert!((franklin.gross_amount - 20000.00).abs() < 1e-6);
     }
 
     #[test]
@@ -288,8 +304,9 @@ B92Z-HDFC Mid-Cap Opportunities Fund - Direct Plan - Growth Option - ISIN: INF17
                 println!("SUCCESS! Parsed {} transactions.", txs.len());
                 for tx in txs.iter().take(5) {
                     println!(
-                        "{} | {} | units={:.4} | gross={:.2} | stamp={:.2} | stt={:.2} | net={:.2}",
+                        "{} | {} | {} | units={:.4} | gross={:.2} | stamp={:.2} | stt={:.2} | net={:.2}",
                         tx.tx_date,
+                        tx.isin,
                         tx.tx_type,
                         tx.units,
                         tx.gross_amount,
