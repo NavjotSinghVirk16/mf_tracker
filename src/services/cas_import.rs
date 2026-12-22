@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 
-use crate::parsers::cams_adapter::parse_cams_pdf;
+use crate::parsers::casparser_adapter::parse_cas_pdf;
 use crate::repository::portfolio_repo::{
     CasImportSummary, CasTransactionInput, import_cas_transactions,
 };
@@ -20,23 +20,24 @@ pub fn process_and_import_cams_pdf(
     pdf_bytes: &[u8],
     pdf_password: Option<&str>,
 ) -> Result<CasImportSummary, String> {
-    let parsed_txs = parse_cams_pdf(pdf_bytes, pdf_password)?;
+    let parsed_stmt = parse_cas_pdf(pdf_bytes, pdf_password)?;
 
-    if parsed_txs.is_empty() {
+    if parsed_stmt.transactions.is_empty() {
         return Err("No mutual fund transactions were found in the uploaded CAS PDF".to_string());
     }
 
     let mut isin_cache: HashMap<String, Option<ResolvedScheme>> = HashMap::new();
-    let mut enriched_inputs: Vec<CasTransactionInput> = Vec::with_capacity(parsed_txs.len());
+    let mut enriched_inputs: Vec<CasTransactionInput> =
+        Vec::with_capacity(parsed_stmt.transactions.len());
 
-    let mut min_date = parsed_txs[0].tx_date.clone();
-    let mut max_date = parsed_txs[0].tx_date.clone();
+    let mut min_date = parsed_stmt.statement_from.clone();
+    let mut max_date = parsed_stmt.statement_to.clone();
 
-    for tx in &parsed_txs {
-        if tx.tx_date < min_date {
+    for mut tx in parsed_stmt.transactions {
+        if min_date.is_empty() || tx.tx_date < min_date {
             min_date = tx.tx_date.clone();
         }
-        if tx.tx_date > max_date {
+        if max_date.is_empty() || tx.tx_date > max_date {
             max_date = tx.tx_date.clone();
         }
 
@@ -45,47 +46,23 @@ pub fn process_and_import_cams_pdf(
             .entry(isin_clean.clone())
             .or_insert_with(|| lookup_scheme_by_isin(nav_conn, &isin_clean));
 
-        let (scheme_code, amc_name, category, fund_name) = match resolved {
-            Some(meta) => (
-                Some(meta.scheme_code),
-                meta.amc_name.clone(),
-                meta.category.clone(),
-                if tx.fund_name.trim().is_empty() {
-                    meta.canonical_name.clone()
-                } else {
-                    tx.fund_name.trim().to_string()
-                },
-            ),
-            None => (
-                None,
-                infer_amc_from_fund_name(&tx.fund_name),
-                "Other".to_string(),
-                tx.fund_name.trim().to_string(),
-            ),
-        };
+        if let Some(meta) = resolved {
+            tx.scheme_code = Some(meta.scheme_code);
+            if tx.amc_name.trim().is_empty() {
+                tx.amc_name = meta.amc_name.clone();
+            }
+            if !meta.category.trim().is_empty() && meta.category != "Other" {
+                tx.category = meta.category.clone();
+            }
+            if tx.fund_name.trim().is_empty() {
+                tx.fund_name = meta.canonical_name.clone();
+            }
+        } else if tx.amc_name.trim().is_empty() {
+            tx.amc_name = infer_amc_from_fund_name(&tx.fund_name);
+        }
 
-        enriched_inputs.push(CasTransactionInput {
-            folio_no: tx.folio.clone(),
-            amc_name,
-            registrar: "CAMS/KFINTECH".to_string(),
-            investor_name: String::new(),
-            pan: String::new(),
-            kyc_status: String::new(),
-            isin: isin_clean,
-            scheme_code,
-            fund_name,
-            category,
-            tx_date: tx.tx_date.clone(),
-            tx_type: tx.tx_type.clone(),
-            description: tx.description.clone(),
-            units: tx.units,
-            nav: tx.nav,
-            gross_amount: tx.gross_amount,
-            stamp_duty: tx.stamp_duty,
-            stt: tx.stt,
-            net_amount: tx.net_amount,
-            balance_units: tx.balance_units,
-        });
+        tx.isin = isin_clean;
+        enriched_inputs.push(tx);
     }
 
     import_cas_transactions(
@@ -108,6 +85,13 @@ fn lookup_scheme_by_isin(nav_conn: &Connection, isin: &str) -> Option<ResolvedSc
             SELECT scheme_code, amc_name, category, scheme_name
             FROM schemes
             WHERE isin_growth = ?1 OR isin_reinv = ?1
+            ORDER BY
+                CASE status
+                    WHEN 'active' THEN 0
+                    WHEN 'reactivated' THEN 1
+                    ELSE 2
+                END ASC,
+                updated_at DESC
             LIMIT 1
             ",
             [isin],

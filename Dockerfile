@@ -4,23 +4,26 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Asia/Kolkata
 ENV DATA_DIR=/data
 ENV PORT=8077
-ENV LD_LIBRARY_PATH=/app
+ENV CASPARSER_BIN=/opt/casparser/bin/casparser
 
 ARG GITHUB_REPO=NavjotSinghVirk16/mf_tracker
 ARG VERSION=latest
 
 WORKDIR /app
 
-# Install runtime dependencies, fetch PDFium + mf_tracker release/pre-release binary, then purge curl & jq
+# Install runtime dependencies, Python venv + casparser, fetch mf_tracker release/pre-release binary, then purge build/download tools
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         tzdata \
         libstdc++6 \
+        python3 \
+        python3-venv \
         curl \
         jq \
-    && curl -fsSL https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-linux-x64.tgz \
-        | tar -xz -C /app --strip-components=1 lib/libpdfium.so \
+    && python3 -m venv /opt/casparser \
+    && /opt/casparser/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/casparser/bin/pip install --no-cache-dir casparser \
     && if [ "$VERSION" = "latest" ]; then \
         URL=$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=5" \
             | jq -r '[.[] | select(.draft == false)][0].assets[] | select(.name == "mf_tracker-linux-gnu") | .browser_download_url'); \

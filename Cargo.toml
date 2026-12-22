@@ -40,5 +40,4 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 # Excel (.xlsx) report generator (pure Rust, native formulas & formatting)
 rust_xlsxwriter = "0.84"
 rust_decimal = "1.43.0"
-pdfium-render = "0.9.8"
 chrono-tz = "0.10.4"

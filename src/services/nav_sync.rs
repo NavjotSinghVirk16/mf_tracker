@@ -955,7 +955,7 @@ mod tests {
 
         assert_eq!(
             compute_auto_sweep_start_date(None, today),
-            NaiveDate::from_ymd_opt(2015, 1, 1).unwrap()
+            NaiveDate::parse_from_str(DEFAULT_SEED_DATE, "%Y-%m-%d").unwrap()
         );
 
         let recent_max = Some(NaiveDate::from_ymd_opt(2026, 12, 19).unwrap());
