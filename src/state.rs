@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::Connection;
 
+use crate::services::nav_sync::SyncCoordinator;
+
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60); // 12 hours
 
 #[derive(Clone)]
@@ -20,6 +22,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub nav_db: Arc<Mutex<Connection>>,
     pub auth_db: Arc<Mutex<Connection>>,
+    pub sync_coordinator: SyncCoordinator,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -27,10 +30,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(data_dir: PathBuf, nav_db: Connection, auth_db: Connection) -> Self {
+        let nav_arc = Arc::new(Mutex::new(nav_db));
+        let sync_coordinator = SyncCoordinator::new(nav_arc.clone());
+
         Self {
             data_dir,
-            nav_db: Arc::new(Mutex::new(nav_db)),
+            nav_db: nav_arc,
             auth_db: Arc::new(Mutex::new(auth_db)),
+            sync_coordinator,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -80,5 +87,38 @@ impl AppState {
         if let Ok(mut map) = self.sessions.write() {
             map.retain(|tok, entry| entry.user_id != user_id || tok == keep_token);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repository::{auth_repo, nav_repo};
+
+    #[test]
+    fn test_app_state_shares_nav_db_with_sync_coordinator_and_manages_sessions() {
+        let nav_conn = Connection::open_in_memory().unwrap();
+        nav_conn
+            .execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/001_schema.sql"
+            )))
+            .unwrap();
+        nav_repo::ensure_scheme_lifecycle_columns(&nav_conn).unwrap();
+
+        let auth_conn = Connection::open_in_memory().unwrap();
+        let state = AppState::new(PathBuf::from("/tmp/mf_test"), nav_conn, auth_conn);
+
+        assert!(Arc::ptr_eq(&state.nav_db, &state.sync_coordinator.nav_db));
+
+        let port_conn = Connection::open_in_memory().unwrap();
+        let token = state.create_session("navjot".to_string(), port_conn);
+        assert_eq!(token.len(), 64);
+
+        let (uid, _) = state.get_session(&token).expect("Session should exist");
+        assert_eq!(uid, "navjot");
+
+        state.remove_session(&token);
+        assert!(state.get_session(&token).is_none());
     }
 }

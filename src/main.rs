@@ -13,10 +13,7 @@ use axum::{
     routing::{get, post},
 };
 
-use tower_http::{
-    cors::{Any, CorsLayer},
-    services::{ServeDir, ServeFile},
-};
+use tower_http::cors::{Any, CorsLayer};
 
 use crate::api::{
     auth_handler::{change_password, get_profile, login, logout, me, register, update_profile},
@@ -25,6 +22,7 @@ use crate::api::{
         export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
         get_transactions,
     },
+    sync_handler::{get_sync_health, trigger_backfill},
 };
 use crate::config::AppConfig;
 use crate::repository::{auth_repo, nav_repo};
@@ -48,12 +46,12 @@ async fn main() {
         auth_repo::init_auth_db(&cfg.auth_db_path, &cfg.admin_user, &cfg.admin_password)
             .expect("Failed to unlock/initialize encrypted auth.db");
 
-    // 4. Build shared `AppState` (per-user portfolio DBs are unlocked on login/register)
+    // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
     let shared_state = AppState::new(cfg.data_dir.clone(), nav_conn, auth_conn);
 
-    // 5. Spawn background AMFI sync worker (startup sync + historical backfill + 11:15 PM IST nightly sync)
+    // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)
     tokio::spawn(nav_sync::start_background_sync_worker(
-        shared_state.nav_db.clone(),
+        shared_state.sync_coordinator.clone(),
     ));
 
     // 6. Configure CORS
@@ -61,9 +59,6 @@ async fn main() {
         .allow_origin(Any)
         .allow_methods(Any)
         .allow_headers(Any);
-
-    let static_service =
-        ServeDir::new("static").not_found_service(ServeFile::new("static/index.html"));
 
     const INDEX_HTML: &str = include_str!("../static/index.html");
 
@@ -75,6 +70,9 @@ async fn main() {
     let app = Router::new()
         .route("/", get(serve_index))
         .route("/api/health", get(|| async { "OK" }))
+        // AMFI NAV sync health diagnostics & manual/date-specific backfill endpoints
+        .route("/api/health/sync", get(get_sync_health))
+        .route("/api/sync/backfill", post(trigger_backfill))
         // Authentication & session endpoints
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
@@ -93,7 +91,7 @@ async fn main() {
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF
         )
         .with_state(shared_state)
-         .fallback(get(serve_index))
+        .fallback(get(serve_index))
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);

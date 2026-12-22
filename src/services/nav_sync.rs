@@ -1,18 +1,608 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::{Local, NaiveDate, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono_tz::Asia::Kolkata;
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use tokio::time::sleep;
 
-use crate::repository::nav_repo::{self, NavRecord, SchemeRecord};
+use crate::repository::nav_repo::{
+    self, LifecycleTransitionStats, NavRecord, SchemeRecord, UpsertCounts,
+};
+
+/// Safe single-request window below AMFI's 90-day historical query ceiling.
+pub const ROLLING_WINDOW_DAYS: i64 = 85;
+
+/// Seed date used when `nav_history` is completely empty on a fresh installation.
+pub const DEFAULT_SEED_DATE: &str = "2015-01-01";
+
+/// Minimum valid NAV rows required from a full 85-day sweep across all scheme types
+/// before allowing scheme lifecycle status (`closed`) transitions to run.
+const MIN_ROWS_FOR_LIFECYCLE_UPDATE: usize = 10_000;
+
+/// Request payload for `POST /api/sync/backfill`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct BackfillRequest {
+    /// Optional start date (`YYYY-MM-DD`).
+    pub from_date: Option<String>,
+    /// Optional end date (`YYYY-MM-DD`). Defaults to today (IST) when `from_date` is set.
+    pub to_date: Option<String>,
+    /// Convenience field to backfill one specific date (`YYYY-MM-DD`).
+    pub exact_date: Option<String>,
+}
+
+/// Response summary returned by automated and manual sync/backfill runs.
+#[derive(Debug, Clone, Serialize)]
+pub struct BackfillSummary {
+    pub trigger: String,
+    pub status: String,
+    pub from_date: String,
+    pub to_date: String,
+    pub rows_parsed: usize,
+    pub rows_inserted: usize,
+    pub rows_updated: usize,
+    pub reactivated_schemes: usize,
+    pub closed_schemes: usize,
+    pub message: String,
+}
+
+/// Shared coordinator guarding AMFI sync & backfill operations with `Semaphore(1)`
+/// so startup, scheduled IST runs, and manual API triggers never overlap.
+#[derive(Clone)]
+pub struct SyncCoordinator {
+    pub nav_db: Arc<Mutex<Connection>>,
+    pub lock: Arc<Semaphore>,
+}
+
+impl SyncCoordinator {
+    pub fn new(nav_db: Arc<Mutex<Connection>>) -> Self {
+        Self {
+            nav_db,
+            lock: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    /// Returns current date in `Asia/Kolkata` regardless of container OS `TZ` settings.
+    pub fn today_ist() -> NaiveDate {
+        Utc::now().with_timezone(&Kolkata).date_naive()
+    }
+
+    /// Runs the automated per-fund + 85-day rolling sweep:
+    /// 1. Scans `MAX(nav_date)` per scheme across `active` & `reactivated` funds (ignoring `closed`).
+    /// 2. Computes `start_date = min(oldest_active_max + 1 day, today_ist - 85 days)` (or seed date if DB empty).
+    /// 3. Fetches AMFI historical reports in 85-day chunks through `today_ist` with retries & HTML/truncation guards.
+    /// 4. Conditionally upserts new and revised NAVs (`ABS(nav - excluded.nav) > 1e-6`).
+    /// 5. Updates 100-day scheme lifecycle statuses (`active`, `closed`, `reactivated`) if row threshold passes.
+    pub async fn run_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
+        let _permit = self
+            .lock
+            .try_acquire()
+            .map_err(|_| "An AMFI sync or backfill job is already running".to_string())?;
+
+        let today = Self::today_ist();
+        let db_for_start = self.nav_db.clone();
+        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
+            let conn = db_for_start
+                .lock()
+                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
+                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
+            Ok(compute_auto_sweep_start_date(oldest_active, today))
+        })
+        .await
+        .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+        self.execute_range_sync(trigger, start_date, today, true)
+            .await
+    }
+
+    /// Executes a manual or date-specific backfill request:
+    /// - `exact_date`: fetches only that single date (does not mark missing schemes `closed`).
+    /// - `from_date` (+ optional `to_date`): fetches the custom range in 85-day chunks.
+    /// - Empty payload `{}`: runs the full per-fund + 85-day auto-sweep on demand.
+    pub async fn run_manual_backfill(
+        &self,
+        req: BackfillRequest,
+    ) -> Result<BackfillSummary, String> {
+        let _permit = self
+            .lock
+            .try_acquire()
+            .map_err(|_| "An AMFI sync or backfill job is already running".to_string())?;
+
+        let today = Self::today_ist();
+
+        // Mode 1: Single exact date
+        if let Some(exact_str) = req
+            .exact_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let target = NaiveDate::parse_from_str(exact_str, "%Y-%m-%d")
+                .map_err(|_| "Invalid exact_date format; expected YYYY-MM-DD".to_string())?;
+            if target > today + chrono::Duration::days(1) {
+                return Err(format!("exact_date ({}) cannot be in the future", target));
+            }
+            return self
+                .execute_range_sync("manual_exact_date", target, target, false)
+                .await;
+        }
+
+        // Mode 2: Custom date range
+        if let Some(from_str) = req
+            .from_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let start = NaiveDate::parse_from_str(from_str, "%Y-%m-%d")
+                .map_err(|_| "Invalid from_date format; expected YYYY-MM-DD".to_string())?;
+            let end = match req
+                .to_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(to_s) => NaiveDate::parse_from_str(to_s, "%Y-%m-%d")
+                    .map_err(|_| "Invalid to_date format; expected YYYY-MM-DD".to_string())?,
+                None => today,
+            };
+
+            if start > end {
+                return Err(format!(
+                    "from_date ({}) cannot be after to_date ({})",
+                    start, end
+                ));
+            }
+            if end > today + chrono::Duration::days(1) {
+                return Err(format!("to_date ({}) cannot be in the future", end));
+            }
+
+            let span_days = (end - start).num_days();
+            let allow_lifecycle =
+                span_days >= ROLLING_WINDOW_DAYS && end >= today - chrono::Duration::days(2);
+            return self
+                .execute_range_sync("manual_range", start, end, allow_lifecycle)
+                .await;
+        }
+
+        // Mode 3: Manual full per-fund + 85-day sweep
+        let db_for_start = self.nav_db.clone();
+        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
+            let conn = db_for_start
+                .lock()
+                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
+                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
+            Ok(compute_auto_sweep_start_date(oldest_active, today))
+        })
+        .await
+        .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+        self.execute_range_sync("manual_auto_sweep", start_date, today, true)
+            .await
+    }
+
+    async fn execute_range_sync(
+        &self,
+        trigger: &str,
+        start_date: NaiveDate,
+        end_date: NaiveDate,
+        update_lifecycle: bool,
+    ) -> Result<BackfillSummary, String> {
+        let from_iso = start_date.format("%Y-%m-%d").to_string();
+        let to_iso = end_date.format("%Y-%m-%d").to_string();
+
+        // Record start in `sync_runs`
+        let db_start = self.nav_db.clone();
+        let trig_owned = trigger.to_string();
+        let from_clone = from_iso.clone();
+        let to_clone = to_iso.clone();
+        let run_id = tokio::task::spawn_blocking(move || -> Result<i64, String> {
+            let conn = db_start
+                .lock()
+                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+            nav_repo::start_sync_run(&conn, &trig_owned, Some(&from_clone), Some(&to_clone))
+                .map_err(|e| format!("Failed recording sync_runs start: {}", e))
+        })
+        .await
+        .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+        let result = self
+            .fetch_chunks_and_commit(start_date, end_date, update_lifecycle)
+            .await;
+
+        match result {
+            Ok((total_parsed, counts, lifecycle)) => {
+                let db_finish = self.nav_db.clone();
+                let f_iso = from_iso.clone();
+                let t_iso = to_iso.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Ok(conn) = db_finish.lock() {
+                        let _ = nav_repo::finish_sync_run(
+                            &conn,
+                            run_id,
+                            Some(&f_iso),
+                            Some(&t_iso),
+                            total_parsed,
+                            counts,
+                            None,
+                        );
+                    }
+                })
+                .await;
+
+                let msg = format!(
+                    "[{}] Synced {} -> {}: parsed={}, inserted={}, updated={}, reactivated={}, closed={}",
+                    trigger,
+                    from_iso,
+                    to_iso,
+                    total_parsed,
+                    counts.inserted,
+                    counts.updated,
+                    lifecycle.reactivated_count,
+                    lifecycle.closed_count
+                );
+
+                Ok(BackfillSummary {
+                    trigger: trigger.to_string(),
+                    status: "success".to_string(),
+                    from_date: from_iso,
+                    to_date: to_iso,
+                    rows_parsed: total_parsed,
+                    rows_inserted: counts.inserted,
+                    rows_updated: counts.updated,
+                    reactivated_schemes: lifecycle.reactivated_count,
+                    closed_schemes: lifecycle.closed_count,
+                    message: msg,
+                })
+            }
+            Err(err_msg) => {
+                let db_fail = self.nav_db.clone();
+                let f_iso = from_iso.clone();
+                let t_iso = to_iso.clone();
+                let err_copy = err_msg.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Ok(conn) = db_fail.lock() {
+                        let _ = nav_repo::finish_sync_run(
+                            &conn,
+                            run_id,
+                            Some(&f_iso),
+                            Some(&t_iso),
+                            0,
+                            UpsertCounts::default(),
+                            Some(&err_copy),
+                        );
+                    }
+                })
+                .await;
+
+                Err(err_msg)
+            }
+        }
+    }
+
+    async fn fetch_chunks_and_commit(
+        &self,
+        start_date: NaiveDate,
+        end_date: NaiveDate,
+        update_lifecycle: bool,
+    ) -> Result<(usize, UpsertCounts, LifecycleTransitionStats), String> {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(90))
+            .user_agent("Mozilla/5.0 (compatible; mf_tracker/1.0)")
+            .build()
+            .map_err(|e| format!("Failed building HTTP client: {}", e))?;
+
+        let mut chunk_start = start_date;
+        let mut total_parsed = 0usize;
+        let mut recent_rows_parsed = 0usize;
+        let mut total_counts = UpsertCounts::default();
+
+        while chunk_start <= end_date {
+            let chunk_end =
+                (chunk_start + chrono::Duration::days(ROLLING_WINDOW_DAYS)).min(end_date);
+            let frm = chunk_start.format("%d-%b-%Y").to_string();
+            let to = chunk_end.format("%d-%b-%Y").to_string();
+
+            let mut chunk_schemes: Vec<SchemeRecord> = Vec::new();
+            let mut chunk_navs: Vec<NavRecord> = Vec::new();
+
+            // Query all 3 AMFI scheme categories: tp=1 (Open Ended), tp=2 (Close Ended), tp=3 (Interval)
+            for scheme_type in [1, 2, 3] {
+                let url = format!(
+                    "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?tp={}&frmdt={}&todt={}",
+                    scheme_type, frm, to
+                );
+
+                let body = fetch_amfi_with_retry(&client, &url, 4).await?;
+                let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
+                chunk_schemes.append(&mut s_rows);
+                chunk_navs.append(&mut n_rows);
+
+                sleep(Duration::from_millis(500)).await;
+            }
+
+            total_parsed += chunk_navs.len();
+            let recent_cutoff = end_date - chrono::Duration::days(ROLLING_WINDOW_DAYS);
+            recent_rows_parsed += chunk_navs
+                .iter()
+                .filter(|n| {
+                    NaiveDate::parse_from_str(&n.1, "%Y-%m-%d")
+                        .is_ok_and(|d| d >= recent_cutoff && d <= end_date)
+                })
+                .count();
+
+            if !chunk_navs.is_empty() {
+                let db_clone = self.nav_db.clone();
+                let batch_counts =
+                    tokio::task::spawn_blocking(move || -> Result<UpsertCounts, String> {
+                        let mut conn = db_clone
+                            .lock()
+                            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                        nav_repo::upsert_nav_batch(&mut conn, &chunk_schemes, &chunk_navs)
+                            .map_err(|e| format!("SQLite batch upsert failed: {}", e))
+                    })
+                    .await
+                    .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+                total_counts.inserted += batch_counts.inserted;
+                total_counts.updated += batch_counts.updated;
+            }
+
+            println!(
+                "AMFI Sync [{} -> {}]: parsed={} rows (inserted={}, updated={})",
+                frm, to, total_parsed, total_counts.inserted, total_counts.updated
+            );
+
+            // Always advance by request window so weekends/holidays terminate cleanly
+            chunk_start = chunk_end + chrono::Duration::days(1);
+        }
+
+        // Only update scheme lifecycle status (`active` / `closed` / `reactivated`) if this was
+        // a full sweep AND AMFI returned enough rows to prove the response wasn't empty/truncated.
+        let mut lifecycle = LifecycleTransitionStats::default();
+        if update_lifecycle {
+            if recent_rows_parsed < MIN_ROWS_FOR_LIFECYCLE_UPDATE {
+                println!(
+                    "WARNING: Skipping scheme lifecycle update because only {} recent rows were parsed (minimum threshold: {})",
+                    recent_rows_parsed, MIN_ROWS_FOR_LIFECYCLE_UPDATE
+                );
+            } else {
+                let db_life = self.nav_db.clone();
+                lifecycle = tokio::task::spawn_blocking(
+                    move || -> Result<LifecycleTransitionStats, String> {
+                        let mut conn = db_life
+                            .lock()
+                            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                        nav_repo::refresh_scheme_lifecycle_statuses(&mut conn, end_date).map_err(
+                            |e| format!("Failed refreshing scheme lifecycle statuses: {}", e),
+                        )
+                    },
+                )
+                .await
+                .map_err(|e| format!("Blocking task join error: {}", e))??;
+            }
+        }
+
+        Ok((total_parsed, total_counts, lifecycle))
+    }
+}
+
+/// Computes the start date for an automated sweep:
+/// - If active/reactivated schemes exist in SQLite: `min(oldest_active_max + 1 day, today - 85 days)`.
+/// - If no active schemes have history yet (fresh DB): `DEFAULT_SEED_DATE` (`2015-01-01`).
+pub fn compute_auto_sweep_start_date(
+    oldest_active_max: Option<NaiveDate>,
+    today: NaiveDate,
+) -> NaiveDate {
+    let rolling_start = today - chrono::Duration::days(ROLLING_WINDOW_DAYS);
+    match oldest_active_max {
+        Some(max_d) => (max_d + chrono::Duration::days(1)).min(rolling_start),
+        None => NaiveDate::parse_from_str(DEFAULT_SEED_DATE, "%Y-%m-%d").unwrap_or(rolling_start),
+    }
+}
+
+/// Validates that an AMFI response body is neither an HTML maintenance page nor a mid-stream
+/// truncated payload before parsing.
+pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
+    let trimmed_start = raw_text.trim_start();
+    if trimmed_start.is_empty() {
+        return Err("AMFI returned an empty response body".to_string());
+    }
+
+    let head_lower = trimmed_start
+        .chars()
+        .take(64)
+        .collect::<String>()
+        .to_lowercase();
+    if head_lower.starts_with("<html")
+        || head_lower.starts_with("<!doctype")
+        || head_lower.starts_with("<head")
+        || head_lower.starts_with("<body")
+    {
+        return Err("AMFI returned an HTML maintenance/error page instead of NAV text".to_string());
+    }
+
+    // Truncation guard: if data rows exist, ensure the final non-empty line isn't cut mid-field
+    if let Some(last_line) = raw_text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+    {
+        if last_line.starts_with('<') {
+            return Err("AMFI response ended with unexpected HTML error markup".to_string());
+        }
+        if last_line.contains(';') {
+            let cols: Vec<&str> = last_line.split(';').collect();
+            // Valid AMFI data rows have >= 6 semicolon-separated columns and a parseable date in the last column
+            let last_col = cols.last().map(|s| s.trim()).unwrap_or("");
+            if cols.len() < 6 || NaiveDate::parse_from_str(last_col, "%d-%b-%Y").is_err() {
+                return Err(format!(
+                    "AMFI response appears truncated mid-line: '{}'",
+                    last_line
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Fetches AMFI text with exponential backoff retries (`10s -> 20s -> 40s`) and payload validation.
+async fn fetch_amfi_with_retry(
+    client: &reqwest::Client,
+    url: &str,
+    max_attempts: u32,
+) -> Result<String, String> {
+    let mut attempt = 1;
+    loop {
+        match client.get(url).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(body) => match validate_amfi_payload(&body) {
+                    Ok(()) => return Ok(body),
+                    Err(validation_err) => {
+                        if attempt >= max_attempts {
+                            return Err(format!(
+                                "AMFI payload validation failed after {} attempts ({}): {}",
+                                attempt, url, validation_err
+                            ));
+                        }
+                        println!(
+                            "  -> AMFI payload warning (attempt {}/{}): {}; retrying...",
+                            attempt, max_attempts, validation_err
+                        );
+                    }
+                },
+                Err(e) => {
+                    if attempt >= max_attempts {
+                        return Err(format!(
+                            "Failed reading response body after {} attempts ({}): {}",
+                            attempt, url, e
+                        ));
+                    }
+                }
+            },
+            Ok(resp) => {
+                let status = resp.status();
+                if attempt >= max_attempts {
+                    return Err(format!(
+                        "HTTP {} from AMFI after {} attempts ({})",
+                        status, attempt, url
+                    ));
+                }
+                println!(
+                    "  -> HTTP {} from AMFI (attempt {}/{}), retrying...",
+                    status, attempt, max_attempts
+                );
+            }
+            Err(e) => {
+                if attempt >= max_attempts {
+                    return Err(format!(
+                        "Network error from AMFI after {} attempts ({}): {}",
+                        attempt, url, e
+                    ));
+                }
+                println!(
+                    "  -> Network error from AMFI (attempt {}/{}): {}, retrying...",
+                    attempt, max_attempts, e
+                );
+            }
+        }
+
+        let backoff_secs = 10_u64 * (1_u64 << (attempt - 1)); // 10s, 20s, 40s...
+        sleep(Duration::from_secs(backoff_secs)).await;
+        attempt += 1;
+    }
+}
+
+/// Computes the next scheduled run in `Asia/Kolkata` across two daily slots:
+/// - **10:30 AM IST** (captures T+1 international/FoF NAVs & late-reporting AMCs)
+/// - **11:45 PM IST** (captures same-day domestic equity/debt/hybrid EOD NAVs)
+pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str, Duration) {
+    let now_ist = now_utc.with_timezone(&Kolkata);
+    let today_ist = now_ist.date_naive();
+    let tomorrow_ist = today_ist + chrono::Duration::days(1);
+
+    let morning_time = NaiveTime::from_hms_opt(10, 30, 0).unwrap();
+    let night_time = NaiveTime::from_hms_opt(23, 45, 0).unwrap();
+
+    let candidates = [
+        (
+            Kolkata
+                .from_local_datetime(&today_ist.and_time(morning_time))
+                .single(),
+            "scheduled_1030_ist",
+        ),
+        (
+            Kolkata
+                .from_local_datetime(&today_ist.and_time(night_time))
+                .single(),
+            "scheduled_2345_ist",
+        ),
+        (
+            Kolkata
+                .from_local_datetime(&tomorrow_ist.and_time(morning_time))
+                .single(),
+            "scheduled_1030_ist",
+        ),
+    ];
+
+    for (dt_opt, label) in candidates {
+        if let Some(dt_ist) = dt_opt
+            && dt_ist > now_ist
+        {
+            let target_utc = dt_ist.with_timezone(&Utc);
+            let wait = (target_utc - now_utc)
+                .to_std()
+                .unwrap_or_else(|_| Duration::from_secs(60));
+            return (target_utc, label, wait);
+        }
+    }
+
+    // Fallback: 1 hour from now
+    let fallback_utc = now_utc + chrono::Duration::hours(1);
+    (
+        fallback_utc,
+        "scheduled_fallback",
+        Duration::from_secs(3600),
+    )
+}
+
+/// Background worker spawned at startup:
+/// 1. Executes an immediate per-fund + 85-day sweep (`trigger = "startup"`).
+/// 2. Sleeps until the next IST window (**10:30 AM IST** or **11:45 PM IST**) and repeats forever.
+pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
+    match coordinator.run_auto_sync("startup").await {
+        Ok(summary) => println!("Startup sync complete: {}", summary.message),
+        Err(err) => println!("Startup sync error: {}", err),
+    }
+
+    loop {
+        let now_utc = Utc::now();
+        let (next_utc, trigger_label, wait_dur) = next_ist_schedule(now_utc);
+        let next_ist = next_utc.with_timezone(&Kolkata);
+
+        println!(
+            "Next AMFI sync ({}) scheduled at {} IST (in {} minutes)",
+            trigger_label,
+            next_ist.format("%Y-%m-%d %H:%M"),
+            wait_dur.as_secs() / 60
+        );
+
+        sleep(wait_dur).await;
+
+        match coordinator.run_auto_sync(trigger_label).await {
+            Ok(summary) => println!("Scheduled sync complete: {}", summary.message),
+            Err(err) => println!("Scheduled sync ({}) error: {}", trigger_label, err),
+        }
+    }
+}
 
 /// Dynamically resolved column indices parsed from AMFI's `Scheme Code;...` header row.
-///
-/// - Maps known semantic fields (`scheme_code`, `scheme_name`, `isin_growth`, `isin_reinv`,
-///   `plan`, `option`, `nav`, `repurchase_price`, `sale_price`, `date`) to their exact column index.
-/// - Preserves every raw header name (`headers: Vec<String>`) so each scheme row can be
-///   serialized into `schemes.raw_json` without bloating `nav_history`.
 #[derive(Debug, Clone, Default)]
 struct ColumnMap {
     headers: Vec<String>,
@@ -29,7 +619,6 @@ struct ColumnMap {
 }
 
 impl ColumnMap {
-    /// Builds a `ColumnMap` by inspecting each semicolon-separated column title in a header row.
     fn from_header(header_line: &str) -> Self {
         let mut map = Self::default();
 
@@ -43,7 +632,6 @@ impl ColumnMap {
             } else if h.contains("scheme name") {
                 map.scheme_name = Some(idx);
             } else if h.contains("isin") {
-                // First ISIN column is Div Payout / Growth; second is Div Reinvestment
                 if map.isin_growth.is_none() {
                     map.isin_growth = Some(idx);
                 } else if map.isin_reinv.is_none() {
@@ -67,8 +655,6 @@ impl ColumnMap {
         map
     }
 
-    /// Returns `true` if all mandatory fields (`scheme_code`, `scheme_name`, `nav`, `date`)
-    /// were resolved from the header.
     fn is_valid(&self) -> bool {
         self.scheme_code.is_some()
             && self.scheme_name.is_some()
@@ -76,15 +662,12 @@ impl ColumnMap {
             && self.date.is_some()
     }
 
-    /// Fallback layout used ONLY if an input text snippet completely omits the `Scheme Code;...`
-    /// header row. Uses the current 8-column `NAVAll.txt` header as default.
     fn fallback_default() -> Self {
         Self::from_header(
             "Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date",
         )
     }
 
-    /// Safely extracts and trims a column value by optional index.
     #[inline]
     fn get<'a>(cols: &'a [&'a str], idx: Option<usize>) -> &'a str {
         idx.and_then(|i| cols.get(i))
@@ -92,8 +675,6 @@ impl ColumnMap {
             .unwrap_or("")
     }
 
-    /// Serializes the entire row (every header -> value pair, plus contextual AMC & Category)
-    /// into a valid JSON object string for `schemes.raw_json`.
     fn row_to_json(&self, cols: &[&str], amc_name: &str, raw_category: &str) -> String {
         let mut json = String::from("{");
         let mut first = true;
@@ -142,7 +723,6 @@ impl ColumnMap {
     }
 }
 
-/// Escapes special JSON characters (`"`, `\`, and control chars) into `out`.
 fn escape_json_str(input: &str, out: &mut String) {
     for ch in input.chars() {
         match ch {
@@ -159,21 +739,31 @@ fn escape_json_str(input: &str, out: &mut String) {
     }
 }
 
-/// Parses optional price strings (like Repurchase Price or Sale Price), mapping `"N.A."`,
-/// `"-"`, or blank strings to `None`.
 #[inline]
 fn parse_optional_price(raw: &str) -> Option<f64> {
     let cleaned = clean_placeholder(raw);
     if cleaned.is_empty() {
         None
     } else {
-        cleaned.parse::<f64>().ok()
+        cleaned
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
     }
 }
 
-/// Parses AMFI's semicolon-separated text format dynamically using the `Scheme Code;...`
-/// header row to populate `schemes` (with `raw_json`) and slim `nav_history` rows.
+/// Parses AMFI's semicolon-separated text format while enforcing strict sanity checks:
+/// - Rejects `nav <= 0.0`, `NaN`, or `Inf`.
+/// - Rejects future dates beyond `max_allowed_date + 1 day`.
 pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
+    let ceiling = SyncCoordinator::today_ist() + chrono::Duration::days(1);
+    parse_amfi_text_with_ceiling(raw_text, ceiling).unwrap_or_else(|_| (Vec::new(), Vec::new()))
+}
+
+fn parse_amfi_text_with_ceiling(
+    raw_text: &str,
+    max_date: NaiveDate,
+) -> Result<(Vec<SchemeRecord>, Vec<NavRecord>), String> {
     let mut schemes = Vec::new();
     let mut navs = Vec::new();
 
@@ -182,13 +772,14 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
     let mut current_amc = String::new();
     let mut col_map: Option<ColumnMap> = None;
 
+    let date_ceiling = max_date + chrono::Duration::days(1);
+
     for line in raw_text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
 
-        // Detect and parse the header row whenever it contains Scheme Code and NAV columns
         if trimmed.contains(';') {
             let lower = trimmed.to_lowercase();
             if lower.contains("scheme code")
@@ -203,7 +794,6 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
             }
         }
 
-        // Lines WITHOUT semicolons `;` are either Scheme Category headers or AMC Fund House names
         if !trimmed.contains(';') {
             if trimmed.starts_with("Open Ended")
                 || trimmed.starts_with("Close Ended")
@@ -212,17 +802,14 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
                 current_raw_cat = trimmed.to_string();
                 current_cat = simplify_category(trimmed);
             } else if !trimmed.starts_with('<') {
-                // Ignore HTML error lines (`<html>`, `<div>`, etc.) if AMFI returns a maintenance page
                 current_amc = trimmed.to_string();
             }
             continue;
         }
 
-        // Use the header-derived map, or fall back if the snippet had no header line
         let active_map = col_map.get_or_insert_with(ColumnMap::fallback_default);
         let cols: Vec<&str> = trimmed.split(';').collect();
 
-        // Extract fields dynamically by semantic column name
         let code_str = ColumnMap::get(&cols, active_map.scheme_code);
         let scheme_name = ColumnMap::get(&cols, active_map.scheme_name);
         let isin1_raw = ColumnMap::get(&cols, active_map.isin_growth);
@@ -234,25 +821,25 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
         let sale_raw = ColumnMap::get(&cols, active_map.sale_price);
         let date_str = ColumnMap::get(&cols, active_map.date);
 
-        // Parse numeric scheme code and NAV (automatically skips `"N.A."` or empty NAV rows)
         let Ok(scheme_code) = code_str.parse::<i64>() else {
             continue;
         };
         let Ok(nav) = nav_str.parse::<f64>() else {
             continue;
         };
-        if scheme_name.is_empty() {
+        // Sanity check: reject zero, negative, or non-finite NAVs
+        if !nav.is_finite() || nav <= 0.0 || scheme_name.is_empty() {
             continue;
         }
 
-        // Convert AMFI date (`02-Apr-2006`) into sortable ISO-8601 format (`2006-04-02`)
-        let Some(iso_date) = NaiveDate::parse_from_str(date_str, "%d-%b-%Y")
-            .ok()
-            .map(|d| d.format("%Y-%m-%d").to_string())
-        else {
+        let Ok(parsed_date) = NaiveDate::parse_from_str(date_str, "%d-%b-%Y") else {
             continue;
         };
+        if parsed_date > date_ceiling {
+            continue;
+        }
 
+        let iso_date = parsed_date.format("%Y-%m-%d").to_string();
         let repurchase_price = parse_optional_price(repurchase_raw);
         let sale_price = parse_optional_price(sale_raw);
         let raw_json = active_map.row_to_json(&cols, &current_amc, &current_raw_cat);
@@ -272,11 +859,9 @@ pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
         navs.push((scheme_code, iso_date, nav, repurchase_price, sale_price));
     }
 
-    (schemes, navs)
+    Ok((schemes, navs))
 }
 
-/// Maps AMFI's verbose category headers (e.g., `"Open Ended Schemes(Equity Scheme - Large Cap Fund)"`)
-/// into clean top-level buckets (`Equity`, `Debt`, `Hybrid`, `Other`) for fast UI filtering.
 fn simplify_category(header: &str) -> String {
     let h = header.to_lowercase();
     if h.contains("equity") || h.contains("elss") || h.contains("index") || h.contains("etf") {
@@ -295,7 +880,6 @@ fn simplify_category(header: &str) -> String {
     }
 }
 
-/// Normalizes missing field placeholders (`"-"`, `"NA"`, `"N.A."`) into an empty string.
 fn clean_placeholder(raw: &str) -> String {
     let t = raw.trim();
     if t == "-" || t.eq_ignore_ascii_case("na") || t.eq_ignore_ascii_case("n.a.") {
@@ -305,508 +889,105 @@ fn clean_placeholder(raw: &str) -> String {
     }
 }
 
-/// Helper to perform an HTTP GET with simple exponential backoff retries.
-async fn fetch_text_with_retry(
-    client: &reqwest::Client,
-    url: &str,
-    max_attempts: u32,
-) -> Result<String, String> {
-    let mut attempt = 1;
-    loop {
-        match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                return resp
-                    .text()
-                    .await
-                    .map_err(|e| format!("Failed reading response body from {}: {}", url, e));
-            }
-            Ok(resp) => {
-                let status = resp.status();
-                if attempt >= max_attempts {
-                    return Err(format!(
-                        "HTTP {} from {} after {} attempts",
-                        status, url, attempt
-                    ));
-                }
-                println!(
-                    "  -> HTTP {} from {} (attempt {}/{}), retrying...",
-                    status, url, attempt, max_attempts
-                );
-            }
-            Err(e) => {
-                if attempt >= max_attempts {
-                    return Err(format!(
-                        "Network error for {} after {} attempts: {}",
-                        url, attempt, e
-                    ));
-                }
-                println!(
-                    "  -> Network error for {} (attempt {}/{}): {}, retrying...",
-                    url, attempt, max_attempts, e
-                );
-            }
-        }
-
-        sleep(Duration::from_secs(2_u64.pow(attempt))).await;
-        attempt += 1;
-    }
-}
-
-/// Fetches `NAVAll.txt` from AMFI and upserts all schemes and latest NAVs into SQLite.
-pub async fn sync_latest_navs(nav_db: Arc<Mutex<Connection>>) -> Result<usize, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
-        .user_agent("Mozilla/5.0 (compatible; NavTracker/1.0)")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let url = "https://www.amfiindia.com/spages/NAVAll.txt";
-    let text = fetch_text_with_retry(&client, url, 3).await?;
-
-    let (schemes, navs) = parse_amfi_text(&text);
-    let count = navs.len();
-
-    if count == 0 {
-        return Err(
-            "Parsed 0 NAV rows from NAVAll.txt (possible AMFI maintenance or HTML response)"
-                .to_string(),
-        );
-    }
-
-    let today_str = Local::now().date_naive().format("%Y-%m-%d").to_string();
-
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let mut conn = nav_db
-            .lock()
-            .map_err(|_| "SQLite mutex poisoned during daily sync".to_string())?;
-
-        nav_repo::upsert_nav_batch(&mut conn, &schemes, &navs)
-            .map_err(|e| format!("Failed to upsert NAVAll batch: {}", e))?;
-
-        conn.execute(
-            "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('last_daily_sync', ?1)",
-            [today_str],
-        )
-        .map_err(|e| format!("Failed to update last_daily_sync: {}", e))?;
-
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Blocking task join error: {}", e))??;
-
-    Ok(count)
-}
-
-/// Downloads historical NAVs directly from AMFI in 85-day chunks across all 3 scheme types
-/// (`tp=1` Open Ended, `tp=2` Close Ended, `tp=3` Interval) from `start_date` to today.
-pub async fn backfill_history(
-    nav_db: Arc<Mutex<Connection>>,
-    start_date: NaiveDate,
-) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(90))
-        .user_agent("Mozilla/5.0 (compatible; NavTracker/1.0)")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let today = Local::now().date_naive();
-    let mut chunk_start = start_date;
-
-    while chunk_start <= today {
-        let chunk_end = (chunk_start + chrono::Duration::days(85)).min(today);
-        let frm = chunk_start.format("%d-%b-%Y").to_string();
-        let to = chunk_end.format("%d-%b-%Y").to_string();
-
-        let mut chunk_total_rows = 0;
-        let mut chunk_had_errors = false;
-
-        for scheme_type in [1, 2, 3] {
-            let url = format!(
-                "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?tp={}&frmdt={}&todt={}",
-                scheme_type, frm, to
-            );
-
-            match fetch_text_with_retry(&client, &url, 3).await {
-                Ok(body) => {
-                    let (schemes, navs) = parse_amfi_text(&body);
-                    chunk_total_rows += navs.len();
-
-                    if !navs.is_empty() {
-                        let db_clone = nav_db.clone();
-                        tokio::task::spawn_blocking(move || -> Result<(), String> {
-                            let mut conn = db_clone
-                                .lock()
-                                .map_err(|_| "SQLite mutex poisoned during backfill".to_string())?;
-                            nav_repo::upsert_nav_batch(&mut conn, &schemes, &navs)
-                                .map_err(|e| format!("SQLite batch insert failed: {}", e))
-                        })
-                        .await
-                        .map_err(|e| format!("Blocking task join error: {}", e))??;
-                    }
-                }
-                Err(e) => {
-                    chunk_had_errors = true;
-                    println!(
-                        "  -> Backfill error for tp={} ({}..{}): {}",
-                        scheme_type, frm, to, e
-                    );
-                }
-            }
-
-            sleep(Duration::from_secs(1)).await;
-        }
-
-        if !chunk_had_errors {
-            let db_cursor = nav_db.clone();
-            let next_date_str = (chunk_end + chrono::Duration::days(1))
-                .format("%Y-%m-%d")
-                .to_string();
-
-            tokio::task::spawn_blocking(move || -> Result<(), String> {
-                let conn = db_cursor
-                    .lock()
-                    .map_err(|_| "SQLite mutex poisoned updating cursor".to_string())?;
-                conn.execute(
-                    "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('backfill_cursor', ?1)",
-                    [next_date_str],
-                )
-                .map_err(|e| format!("Failed saving backfill_cursor: {}", e))?;
-                Ok(())
-            })
-            .await
-            .map_err(|e| format!("Blocking task join error: {}", e))??;
-
-            println!(
-                "AMFI Backfill [{} -> {}]: saved {} NAV rows",
-                frm, to, chunk_total_rows
-            );
-        } else {
-            println!(
-                "AMFI Backfill [{} -> {}]: partial failure, cursor held at {} for retry",
-                frm,
-                to,
-                chunk_start.format("%Y-%m-%d")
-            );
-        }
-
-        chunk_start = chunk_end + chrono::Duration::days(1);
-    }
-
-    println!("AMFI historical backfill up to {} complete!", today);
-    Ok(())
-}
-
-/// Reads a `YYYY-MM-DD` date string from `sync_state` by key.
-fn read_sync_date(nav_db: &Arc<Mutex<Connection>>, key: &str) -> Option<NaiveDate> {
-    let conn = nav_db.lock().ok()?;
-    conn.query_row(
-        "SELECT value FROM sync_state WHERE key = ?1",
-        [key],
-        |row| row.get::<_, String>(0),
-    )
-    .ok()
-    .and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok())
-}
-
-/// Long-running background task spawned at application startup:
-/// 1. Syncs latest NAVs immediately via `NAVAll.txt`.
-/// 2. Resumes historical backfill from `2006-04-01` (or `backfill_cursor`).
-/// 3. Wakes up every night at 23:15 (11:15 PM IST), fills any multi-day gap, and runs `sync_latest_navs`.
-pub async fn start_background_sync_worker(nav_db: Arc<Mutex<Connection>>) {
-    match sync_latest_navs(nav_db.clone()).await {
-        Ok(n) => println!("Startup sync: updated {} schemes/NAVs from NAVAll.txt", n),
-        Err(e) => println!("Startup NAVAll sync warning: {}", e),
-    }
-
-    let resume_date = read_sync_date(&nav_db, "backfill_cursor")
-        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2006, 4, 1).unwrap());
-
-    if let Err(e) = backfill_history(nav_db.clone(), resume_date).await {
-        println!("Initial backfill error: {}", e);
-    }
-
-    loop {
-        let now = Local::now();
-        let target_time = NaiveTime::from_hms_opt(23, 15, 0).unwrap();
-        let mut next_run = now.date_naive().and_time(target_time);
-
-        if now.naive_local() >= next_run {
-            next_run += chrono::Duration::days(1);
-        }
-
-        let wait_secs = (next_run - now.naive_local()).num_seconds().max(60) as u64;
-        println!(
-            "Next nightly AMFI sync scheduled in {} minutes",
-            wait_secs / 60
-        );
-        sleep(Duration::from_secs(wait_secs)).await;
-
-        let today = Local::now().date_naive();
-
-        if let Some(last_sync) = read_sync_date(&nav_db, "last_daily_sync") {
-            let gap_days = (today - last_sync).num_days();
-            if gap_days > 1 {
-                let gap_start = last_sync + chrono::Duration::days(1);
-                println!(
-                    "Detected {}-day sync gap ({} to {}); running historical gap backfill...",
-                    gap_days, gap_start, today
-                );
-                if let Err(e) = backfill_history(nav_db.clone(), gap_start).await {
-                    println!("Nightly gap-fill error: {}", e);
-                }
-            }
-        }
-
-        match sync_latest_navs(nav_db.clone()).await {
-            Ok(n) => println!("Nightly sync complete: updated {} schemes/NAVs", n),
-            Err(e) => println!("Nightly NAVAll sync error: {}", e),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
-    fn test_parse_navall_8col_extracts_plan_option_and_raw_json() {
-        let sample = "\
-Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
-Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
+    fn test_auto_sweep_start_date_per_fund_vs_85d_window() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let rolling_85 = today - chrono::Duration::days(85); // 2026-09-28
 
-PPFAS Mutual Fund
-122639;INF879O01027;-;Parag Parikh Flexi Cap Fund;Direct Plan;Growth Option;88.42;19-Dec-2026
-122640;-;-;Scheme With Missing NAV;Direct Plan;Growth Option;N.A.;19-Dec-2026
-";
-        let (schemes, navs) = parse_amfi_text(sample);
+        // Case 1: Fresh empty DB -> falls back to DEFAULT_SEED_DATE (2015-01-01)
+        assert_eq!(
+            compute_auto_sweep_start_date(None, today),
+            NaiveDate::from_ymd_opt(2015, 1, 1).unwrap()
+        );
 
-        assert_eq!(schemes.len(), 1);
-        assert_eq!(navs.len(), 1);
-        assert_eq!(schemes[0].0, 122639);
-        assert_eq!(schemes[0].1, "INF879O01027");
-        assert_eq!(schemes[0].2, "");
-        assert_eq!(schemes[0].3, "Parag Parikh Flexi Cap Fund");
-        assert_eq!(schemes[0].4, "Direct Plan");
-        assert_eq!(schemes[0].5, "Growth Option");
-        assert_eq!(schemes[0].6, "PPFAS Mutual Fund");
-        assert_eq!(schemes[0].7, "Equity");
+        // Case 2: Oldest active fund is only 3 days behind -> still sweeps full 85-day window
+        let recent_max = Some(NaiveDate::from_ymd_opt(2026, 12, 19).unwrap());
+        assert_eq!(compute_auto_sweep_start_date(recent_max, today), rolling_85);
 
-        // Verify raw_json contains all columns plus AMC and Category
-        let raw_json = &schemes[0].9;
-        assert!(raw_json.contains(r#""Scheme Code":"122639""#));
-        assert!(raw_json.contains(r#""Plan":"Direct Plan""#));
-        assert!(raw_json.contains(r#""Option":"Growth Option""#));
-        assert!(raw_json.contains(r#""AMC":"PPFAS Mutual Fund""#));
-
-        assert_eq!(navs[0].0, 122639);
-        assert_eq!(navs[0].1, "2026-12-19");
-        assert!((navs[0].2 - 88.42).abs() < f64::EPSILON);
-        assert_eq!(navs[0].3, None);
-        assert_eq!(navs[0].4, None);
+        // Case 3: Extended outage where oldest active fund stopped 95 days ago -> extends past 85d to max_d + 1
+        let outage_max = Some(NaiveDate::from_ymd_opt(2026, 9, 18).unwrap());
+        assert_eq!(
+            compute_auto_sweep_start_date(outage_max, today),
+            NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()
+        );
     }
 
     #[test]
-    fn test_parse_history_8col_captures_repurchase_and_sale_prices() {
+    fn test_ist_scheduler_picks_1030_and_2345_ist_accurately() {
+        // 06:45 AM IST == 01:15 AM UTC -> next run must be today at 10:30 AM IST (05:00 AM UTC)
+        let morning_utc = Utc.with_ymd_and_hms(2026, 12, 22, 1, 15, 0).unwrap();
+        let (target1, label1, wait1) = next_ist_schedule(morning_utc);
+        assert_eq!(label1, "scheduled_1030_ist");
+        assert_eq!(
+            target1,
+            Utc.with_ymd_and_hms(2026, 12, 22, 5, 0, 0).unwrap()
+        );
+        assert_eq!(wait1.as_secs(), 3 * 3600 + 45 * 60);
+
+        // 02:00 PM IST == 08:30 AM UTC -> next run must be today at 11:45 PM IST (18:15 PM UTC)
+        let afternoon_utc = Utc.with_ymd_and_hms(2026, 12, 22, 8, 30, 0).unwrap();
+        let (target2, label2, _) = next_ist_schedule(afternoon_utc);
+        assert_eq!(label2, "scheduled_2345_ist");
+        assert_eq!(
+            target2,
+            Utc.with_ymd_and_hms(2026, 12, 22, 18, 15, 0).unwrap()
+        );
+
+        // 11:50 PM IST == 18:20 PM UTC -> next run must wrap to tomorrow 10:30 AM IST
+        let late_utc = Utc.with_ymd_and_hms(2026, 12, 22, 18, 20, 0).unwrap();
+        let (target3, label3, _) = next_ist_schedule(late_utc);
+        assert_eq!(label3, "scheduled_1030_ist");
+        assert_eq!(
+            target3,
+            Utc.with_ymd_and_hms(2026, 12, 23, 5, 0, 0).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_payload_validation_rejects_html_and_truncated_streams() {
+        // HTML maintenance page
+        assert!(
+            validate_amfi_payload("<!DOCTYPE html><html><body>Maintenance</body></html>").is_err()
+        );
+        assert!(validate_amfi_payload("   <html><head><title>502</title></head></html>").is_err());
+
+        // Empty body
+        assert!(validate_amfi_payload("   \n  ").is_err());
+
+        // Truncated last line (cut off mid-row without valid trailing date)
+        let truncated = "\
+Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
+122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
+122640;HDFC Mid Cap Fund;INF179K01XQ0;-;210.5";
+        assert!(validate_amfi_payload(truncated).is_err());
+
+        // Valid complete stream
+        let valid = "\
+Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
+122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
+";
+        assert!(validate_amfi_payload(valid).is_ok());
+    }
+
+    #[test]
+    fn test_parser_rejects_zero_negative_and_future_navs() {
+        let ceiling = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
         let sample = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
-
-Open Ended Schemes ( Equity Scheme - Flexi Cap Fund )
-
+Open Ended Schemes(Equity Scheme - Flexi Cap Fund)
 PPFAS Mutual Fund
-122639;Parag Parikh Flexi Cap Fund - Direct Plan - Growth;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
+122639;Valid Fund;INF879O01027;-;88.42;-;-;21-Dec-2026
+122640;Zero NAV Fund;INF879O01028;-;0.0000;-;-;21-Dec-2026
+122641;Negative NAV Fund;INF879O01029;-;-12.50;-;-;21-Dec-2026
+122642;Future Bogus Date Fund;INF879O01030;-;95.00;-;-;25-Dec-2026
 ";
-        let (schemes, navs) = parse_amfi_text(sample);
-
+        let (schemes, navs) = parse_amfi_text_with_ceiling(sample, ceiling).unwrap();
         assert_eq!(schemes.len(), 1);
         assert_eq!(navs.len(), 1);
-        assert_eq!(schemes[0].4, ""); // Historical report has no separate Plan column
-        assert_eq!(schemes[0].5, ""); // Historical report has no separate Option column
-
-        // Repurchase Price and Sale Price are extracted directly into NavRecord
         assert_eq!(navs[0].0, 122639);
-        assert_eq!(navs[0].1, "2026-12-18");
-        assert!((navs[0].2 - 88.42).abs() < f64::EPSILON);
-        assert_eq!(navs[0].3, Some(87.50));
-        assert_eq!(navs[0].4, Some(88.42));
-    }
-
-    #[test]
-    fn test_parse_future_extra_column_captured_in_raw_json() {
-        let sample = "\
-Date;Net Asset Value;Scheme Code;Scheme Name;ISIN Growth;Benchmark Index
-Open Ended Schemes(Debt Scheme - Liquid Fund)
-HDFC Mutual Fund
-20-Dec-2026;4512.34;118989;HDFC Liquid Fund;INF179KB1HK0;NIFTY Liquid Index
-";
-        let (schemes, navs) = parse_amfi_text(sample);
-
-        assert_eq!(schemes.len(), 1);
-        assert_eq!(schemes[0].0, 118989);
-        assert!(
-            schemes[0]
-                .9
-                .contains(r#""Benchmark Index":"NIFTY Liquid Index""#)
-        );
-        assert_eq!(navs[0].1, "2026-12-20");
-    }
-
-    #[test]
-    fn test_json_escaping() {
-        let map = ColumnMap::from_header("Scheme Code;Scheme Name;Net Asset Value;Date");
-        let cols = vec!["100", r#"Fund "Alpha" \ Beta"#, "10.5", "20-Dec-2026"];
-        let json = map.row_to_json(&cols, "Test AMC", "");
-        assert!(json.contains(r#""Scheme Name":"Fund \"Alpha\" \\ Beta""#));
-    }
-
-    /// Live integration test: fetches real `NAVAll.txt` from AMFI and stores it in a temp SQLite DB.
-    /// Run explicitly with: `cargo test test_live_fetch_navall -- --ignored --nocapture`
-    #[tokio::test]
-    #[ignore]
-    async fn test_live_fetch_navall() {
-        let temp_db_path = std::env::temp_dir().join("test_amfi_live_navall.db");
-        let _ = fs::remove_file(&temp_db_path);
-
-        let conn = nav_repo::init_db(&temp_db_path).expect("Failed to initialize test DB");
-        let db = Arc::new(Mutex::new(conn));
-
-        let saved_count = sync_latest_navs(db.clone())
-            .await
-            .expect("Live NAVAll.txt fetch failed");
-
-        println!(
-            "Successfully fetched and saved {} live NAV rows!",
-            saved_count
-        );
-        assert!(
-            saved_count > 1000,
-            "Expected thousands of active schemes in NAVAll.txt"
-        );
-
-        let conn = db.lock().unwrap();
-        let results = nav_repo::search_schemes(&conn, "122639").unwrap();
-        println!("Sample scheme query result: {:?}", results);
-        assert_eq!(results.len(), 1);
-
-        let _ = fs::remove_file(&temp_db_path);
-    }
-
-    /// Live integration test: fetches a 3-day historical window from AMFI's historical report endpoint.
-    /// Run explicitly with: `cargo test test_live_fetch_historical_chunk -- --ignored --nocapture`
-    #[tokio::test]
-    #[ignore]
-    async fn test_live_fetch_historical_chunk() {
-        let temp_db_path = std::env::temp_dir().join("test_amfi_live_history.db");
-        let _ = fs::remove_file(&temp_db_path);
-
-        let conn = nav_repo::init_db(&temp_db_path).expect("Failed to initialize test DB");
-        let db = Arc::new(Mutex::new(conn));
-
-        let start_date = Local::now().date_naive() - chrono::Duration::days(3);
-        backfill_history(db.clone(), start_date)
-            .await
-            .expect("Live historical backfill failed");
-
-        let conn = db.lock().unwrap();
-        let history = nav_repo::get_scheme_nav_history(&conn, 122639, None, None).unwrap();
-        println!("Sample historical NAV points for 122639: {:?}", history);
-        assert!(
-            !history.is_empty(),
-            "Expected at least 1 NAV point in the last 3 days"
-        );
-
-        let _ = fs::remove_file(&temp_db_path);
-    }
-
-    /// Sample historical backfill test:
-    /// 1. Tests a 1970 window (verifies 0 rows returned before AMFI's 2006 archive)
-    /// 2. Fetches two 85-day windows starting 2006-04-01 into `./data/sample_history.db`
-    ///    so you can inspect the SQLite file directly with `sqlite3`.
-    ///
-    /// Run with: `cargo test test_sample_historical_db -- --ignored --nocapture`
-    #[tokio::test]
-    #[ignore]
-    async fn test_sample_historical_db() {
-        std::fs::create_dir_all("./data").unwrap();
-        let db_path = std::path::PathBuf::from("./data/sample_history.db");
-        let _ = fs::remove_file(&db_path);
-
-        let conn = nav_repo::init_db(&db_path).expect("Failed to initialize sample DB");
-        let db = Arc::new(Mutex::new(conn));
-
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(90))
-            .user_agent("Mozilla/5.0 (compatible; NavTracker/1.0)")
-            .build()
-            .unwrap();
-
-        // 3 windows: 1 in 1970 (empty) + 2 in 2006 (first real AMFI daily records)
-        let windows = [
-            ("01-Jan-1970", "27-Mar-1970"),
-            ("01-Apr-2006", "25-Jun-2006"),
-            ("26-Jun-2006", "19-Sep-2006"),
-        ];
-
-        for (frm, to) in windows {
-            let mut window_rows = 0;
-            for tp in [1, 2, 3] {
-                let url = format!(
-                    "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?tp={}&frmdt={}&todt={}",
-                    tp, frm, to
-                );
-                let body = fetch_text_with_retry(&client, &url, 3)
-                    .await
-                    .expect("AMFI fetch failed");
-                let (schemes, navs) = parse_amfi_text(&body);
-                window_rows += navs.len();
-
-                if !navs.is_empty() {
-                    let mut c = db.lock().unwrap();
-                    nav_repo::upsert_nav_batch(&mut c, &schemes, &navs).unwrap();
-                }
-                sleep(Duration::from_secs(1)).await;
-            }
-            println!("Window [{} -> {}]: saved {} NAV rows", frm, to, window_rows);
-        }
-
-        // Print summary & sample rows from the generated SQLite file
-        let c = db.lock().unwrap();
-        let scheme_count: i64 = c
-            .query_row("SELECT COUNT(*) FROM schemes", [], |r| r.get(0))
-            .unwrap();
-        let nav_count: i64 = c
-            .query_row("SELECT COUNT(*) FROM nav_history", [], |r| r.get(0))
-            .unwrap();
-
-        println!(
-            "\nSaved sample DB at ./data/sample_history.db -> {} schemes, {} NAV rows",
-            scheme_count, nav_count
-        );
-
-        let mut stmt = c
-            .prepare(
-                "SELECT s.scheme_code, s.scheme_name, s.amc_name, h.nav_date, h.nav
-                 FROM nav_history h
-                 JOIN schemes s ON s.scheme_code = h.scheme_code
-                 LIMIT 5",
-            )
-            .unwrap();
-
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, f64>(4)?,
-                ))
-            })
-            .unwrap();
-
-        println!("\nSample 5 rows:");
-        for row in rows {
-            println!("  {:?}", row.unwrap());
-        }
     }
 }

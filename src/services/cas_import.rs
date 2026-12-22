@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 
-use crate::parsers::cams_parser::parse_cams_pdf;
+use crate::parsers::cams_adapter::parse_cams_pdf;
 use crate::repository::portfolio_repo::{
     CasImportSummary, CasTransactionInput, import_cas_transactions,
 };
@@ -132,4 +132,3 @@ fn infer_amc_from_fund_name(fund_name: &str) -> String {
         .map(|first| format!("{} Mutual Fund", first))
         .unwrap_or_else(|| "Unknown AMC".to_string())
 }
-

@@ -182,6 +182,19 @@ pub fn import_cas_transactions(
             let fingerprint = compute_tx_fingerprint(item, *occ_idx);
             *occ_idx += 1;
 
+            // Detect an existing economic event with revised charges/amounts.
+            // Do not silently insert a second purchase or redemption.
+            let conflict_count: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM transactions WHERE folio_id=?1 AND isin=?2 AND tx_date=?3 AND tx_type=?4 AND ABS(units-?5)<0.00005 AND (ABS(gross_amount-?6)>0.005 OR ABS(stamp_duty-?7)>0.005 OR ABS(stt-?8)>0.005)",
+                params![folio_id,item.isin.trim().to_uppercase(),item.tx_date.trim(),item.tx_type.trim().to_uppercase(),item.units,item.gross_amount,item.stamp_duty,item.stt],
+                |r|r.get(0),
+            ).map_err(|e|format!("Conflict check failed: {e}"))?;
+            if conflict_count > 0 {
+                return Err(format!(
+                    "Conflicting financial values for folio {}, ISIN {}, date {}; import rolled back",
+                    folio_clean, item.isin, item.tx_date
+                ));
+            }
             let rows = insert_tx
                 .execute(params![
                     folio_id,
