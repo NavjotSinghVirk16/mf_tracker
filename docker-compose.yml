@@ -24,6 +24,8 @@ services:
       - PORT=8077
       - ADMIN_USER=${ADMIN_USER:-admin}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      
+      - CASPARSER_BIN=/config/.venvs/casparser/bin/casparser
     volumes:
       # Mount your local host directory directly to `/data` (holds `amfi_nav.db`, `auth.db`, and `users/`)
       - /media/intD/Coding/mf_tracker/data:/data

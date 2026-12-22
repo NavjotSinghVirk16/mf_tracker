@@ -152,7 +152,38 @@ pub fn generate_portfolio_xlsx(
         }
 
         // Cashflow sign: purchase = negative outflow, redemption/dividend = positive inflow
-        let cf = if tx.units > 0.0 {
+        let d_low = tx.description.to_ascii_lowercase();
+        let has_kw = tx.tx_type.trim().eq_ignore_ascii_case("REVERSAL")
+            || d_low.contains("reversal")
+            || d_low.contains("reversed")
+            || d_low.contains("bounced")
+            || d_low.contains("dishonour")
+            || d_low.contains("rejected")
+            || d_low.contains("credit not received")
+            || d_low.contains("payment not received")
+            || d_low.contains("not realised")
+            || d_low.contains("not realized")
+            || d_low.contains("insufficient fund")
+            || d_low.contains("ecs return")
+            || d_low.contains("nach return");
+
+        let is_rev = has_kw
+            || (tx.units < -1e-9
+                && transactions.iter().any(|other| {
+                    other.folio_no == tx.folio_no
+                        && other.isin.eq_ignore_ascii_case(&tx.isin)
+                        && other.units > 1e-9
+                        && (other.units - tx.units.abs()).abs() <= 1e-4
+                        && (other.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.00
+                        && NaiveDate::parse_from_str(other.tx_date.trim(), "%Y-%m-%d")
+                            .map(|od| (d - od).num_days().abs() <= 15)
+                            .unwrap_or(false)
+                }));
+
+        // Cashflow sign: purchase = negative outflow, redemption/dividend = positive inflow
+        let cf = if is_rev && tx.units < 0.0 {
+            tx.gross_amount.abs()
+        } else if tx.units > 0.0 {
             -tx.gross_amount.abs()
         } else if tx.units < 0.0 {
             tx.net_amount.abs()

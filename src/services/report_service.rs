@@ -23,12 +23,119 @@ pub struct PortfolioTxRow {
     pub category: String,
     pub tx_date: String, // YYYY-MM-DD
     pub tx_type: String,
+    pub description: String,
     pub units: f64,
     pub nav: f64,
     pub gross_amount: f64,
     pub stamp_duty: f64,
     pub stt: f64,
     pub net_amount: f64,
+}
+
+fn has_reversal_keyword(tx: &PortfolioTxRow) -> bool {
+    let t = tx.tx_type.trim().to_ascii_lowercase();
+    let d = tx.description.trim().to_ascii_lowercase();
+    t == "reversal"
+        || d.contains("reversal")
+        || d.contains("reversed")
+        || d.contains("bounced")
+        || d.contains("dishonour")
+        || d.contains("rejected")
+        || d.contains("credit not received")
+        || d.contains("payment not received")
+        || d.contains("not realised")
+        || d.contains("not realized")
+        || d.contains("insufficient fund")
+        || d.contains("ecs return")
+        || d.contains("nach return")
+}
+
+/// Determines whether a negative-unit transaction is a failed/reversed purchase:
+/// 1. Explicit reversal/bounce/credit-not-received wording in `tx_type` or `description`, OR
+/// 2. Structural CAS match: exact unit count (`<= 1e-4` diff) AND exact gross amount (`<= ₹1.00` diff)
+///    matching an existing purchase lot in `fifo_lots` within 15 calendar days of purchase.
+fn is_reversal_candidate(
+    tx: &PortfolioTxRow,
+    tx_date: NaiveDate,
+    fifo_lots: &VecDeque<FifoLot>,
+) -> bool {
+    if tx.units >= -1e-9 {
+        return false;
+    }
+    if has_reversal_keyword(tx) {
+        return true;
+    }
+
+    let neg_units = tx.units.abs();
+    let neg_gross = tx.gross_amount.abs();
+
+    fifo_lots.iter().rev().any(|lot| {
+        let days_apart = (tx_date - lot.purchase_date).num_days().abs();
+        let units_match = (lot.units - neg_units).abs() <= 1e-4;
+        let amount_match = (lot.cost - neg_gross).abs() <= 1.00;
+        days_apart <= 15 && units_match && amount_match
+    })
+}
+
+/// Cancels a reversed purchase tranche from `fifo_lots` without booking capital gains/losses.
+/// Prioritizes exact `(units, cost, date)` match first, then exact unit count, then FIFO fallback.
+fn apply_reversal_to_fifo(
+    fifo_lots: &mut VecDeque<FifoLot>,
+    tx: &PortfolioTxRow,
+) -> (f64, f64, Option<NaiveDate>) {
+    let mut units_to_cancel = tx.units.abs();
+    if units_to_cancel <= 1e-9 {
+        return (0.0, 0.0, None);
+    }
+
+    let target_cost = tx.gross_amount.abs();
+    let tx_date_opt = NaiveDate::parse_from_str(tx.tx_date.trim(), "%Y-%m-%d").ok();
+
+    // 1a. Best match: exact units (<= 1e-4) AND exact cost (<= ₹1.00), within 30 days of tx_date
+    if let Some(idx) = fifo_lots.iter().rposition(|l| {
+        (l.units - units_to_cancel).abs() <= 1e-4
+            && (l.cost - target_cost).abs() <= 1.00
+            && tx_date_opt.map_or(true, |td| (td - l.purchase_date).num_days().abs() <= 30)
+    }) {
+        let removed = fifo_lots.remove(idx).unwrap();
+        return (removed.units, removed.cost, Some(removed.purchase_date));
+    }
+
+    // 1b. Second match: exact units (<= 1e-4) anywhere in active lots
+    if let Some(idx) = fifo_lots
+        .iter()
+        .rposition(|l| (l.units - units_to_cancel).abs() <= 1e-4)
+    {
+        let removed = fifo_lots.remove(idx).unwrap();
+        return (removed.units, removed.cost, Some(removed.purchase_date));
+    }
+
+    let mut cancelled_units = 0.0;
+    let mut cancelled_cost = 0.0;
+    let mut matched_date = None;
+    while units_to_cancel > 1e-9 {
+        let Some(front) = fifo_lots.front_mut() else {
+            break;
+        };
+        if matched_date.is_none() {
+            matched_date = Some(front.purchase_date);
+        }
+        if front.units <= units_to_cancel + 1e-9 {
+            cancelled_units += front.units;
+            cancelled_cost += front.cost;
+            units_to_cancel = (units_to_cancel - front.units).max(0.0);
+            fifo_lots.pop_front();
+        } else {
+            let frac = units_to_cancel / front.units;
+            let cost_part = front.cost * frac;
+            cancelled_units += units_to_cancel;
+            cancelled_cost += cost_part;
+            front.units -= units_to_cancel;
+            front.cost -= cost_part;
+            units_to_cancel = 0.0;
+        }
+    }
+    (cancelled_units, cancelled_cost, matched_date)
 }
 
 /// Latest and previous trading-day NAVs resolved from `amfi_nav.db`.
@@ -60,15 +167,23 @@ pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<Portfoli
                 t.category,
                 t.tx_date,
                 t.tx_type,
+                t.description,
                 t.units,
                 t.nav,
                 t.gross_amount,
                 t.stamp_duty,
                 t.stt,
                 t.net_amount
-            FROM transactions t
-            JOIN folios f ON f.id = t.folio_id
-            ORDER BY t.tx_date ASC, t.id ASC
+                FROM transactions t
+                JOIN folios f ON f.id = t.folio_id
+                ORDER BY
+                t.tx_date ASC,
+                CASE
+                    WHEN t.units > 0 THEN 0
+                    WHEN t.units = 0 THEN 1
+                    ELSE 2
+                END ASC,
+                t.id ASC
             ",
         )
         .map_err(|e| format!("Failed preparing portfolio query: {}", e))?;
@@ -83,12 +198,13 @@ pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<Portfoli
                 category: r.get(4)?,
                 tx_date: r.get(5)?,
                 tx_type: r.get(6)?,
-                units: r.get(7)?,
-                nav: r.get(8)?,
-                gross_amount: r.get(9)?,
-                stamp_duty: r.get(10)?,
-                stt: r.get(11)?,
-                net_amount: r.get(12)?,
+                description: r.get(7)?,
+                units: r.get(8)?,
+                nav: r.get(9)?,
+                gross_amount: r.get(10)?,
+                stamp_duty: r.get(11)?,
+                stt: r.get(12)?,
+                net_amount: r.get(13)?,
             })
         })
         .map_err(|e| format!("Failed querying portfolio transactions: {}", e))?;
@@ -255,6 +371,25 @@ pub fn calculate_dashboard(
                 cost: gross_cost,
             });
             -gross_cost
+        } else if is_reversal_candidate(tx, fallback_date, &entry.fifo_lots) {
+            let (_, cancelled_cost, matched_date) =
+                apply_reversal_to_fifo(&mut entry.fifo_lots, tx);
+            if let Some(md) = matched_date {
+                if let Some(pos) = entry
+                    .cashflows
+                    .iter()
+                    .rposition(|p| p.date == md && (p.amount + cancelled_cost).abs() <= 1.0)
+                {
+                    entry.cashflows.remove(pos);
+                }
+                if let Some(pos) = overall_cashflows
+                    .iter()
+                    .rposition(|p| p.date == md && (p.amount + cancelled_cost).abs() <= 1.0)
+                {
+                    overall_cashflows.remove(pos);
+                }
+            }
+            0.0
         } else if tx.units < 0.0 {
             let mut units_to_sell = tx.units.abs();
             let mut cost_sold = 0.0;
@@ -625,6 +760,9 @@ pub fn calculate_capital_gains(
                 units: tx.units,
                 cost: gross_cost,
             });
+        } else if is_reversal_candidate(tx, tx_date, &entry.lots) {
+            apply_reversal_to_fifo(&mut entry.lots, tx);
+            continue;
         } else if tx.units < 0.0 {
             let total_sold_units = tx.units.abs();
             let total_net_proceeds = tx.net_amount.abs();
@@ -1165,7 +1303,22 @@ pub fn calculate_portfolio_history(
         max_date = Some(max_date.map_or(d, |m| m.max(d)));
         tx_dates.insert(d);
 
-        let cf = if tx.units > 0.0 {
+        let is_rev = has_reversal_keyword(tx)
+            || (tx.units < -1e-9
+                && transactions.iter().any(|other| {
+                    other.folio_no == tx.folio_no
+                        && other.isin.eq_ignore_ascii_case(&tx.isin)
+                        && other.units > 1e-9
+                        && (other.units - tx.units.abs()).abs() <= 1e-4
+                        && (other.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.00
+                        && NaiveDate::parse_from_str(other.tx_date.trim(), "%Y-%m-%d")
+                            .map(|od| (d - od).num_days().abs() <= 15)
+                            .unwrap_or(false)
+                }));
+
+        let cf = if is_rev && tx.units < 0.0 {
+            tx.gross_amount.abs()
+        } else if tx.units > 0.0 {
             -tx.gross_amount.abs()
         } else if tx.units < 0.0 {
             tx.net_amount.abs()
@@ -1544,6 +1697,7 @@ mod tests {
             category: category.to_string(),
             tx_date: date.to_string(),
             tx_type: tx_type.to_string(),
+            description: String::new(),
             units,
             nav,
             gross_amount: gross,

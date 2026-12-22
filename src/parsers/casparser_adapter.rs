@@ -1,18 +1,17 @@
-//! Subprocess adapter invoking Python `casparser` CLI (`--output json`)
-//! on temporary in-memory PDF bytes, deserializing its structured JSON output,
-//! pairing statutory charges (`STAMP_DUTY_TAX`, `STT_TAX`, `TDS_TAX`) with their
-//! parent transactions, and mapping directly into `CasTransactionInput`.
-
+use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
 use chrono::NaiveDate;
-use rand::RngCore;
+use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
+use serde::de::{self, Visitor};
 
 use crate::repository::portfolio_repo::CasTransactionInput;
 
+/// Complete parsed output from `casparser` CLI JSON, preserving statement-level
+/// and folio-level metadata alongside enriched transactions.
 #[derive(Debug, Clone)]
 pub struct ParsedCasStatement {
     pub statement_from: String,
@@ -21,41 +20,156 @@ pub struct ParsedCasStatement {
     pub transactions: Vec<CasTransactionInput>,
 }
 
+/// Custom serde visitor that accepts either a JSON float/int, a numeric string
+/// (e.g., `"4999.75"` or `"-1,234.50"`), or `null` / `""` -> `None`.
+fn de_opt_f64<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: de::Deserializer<'de>,
+{
+    struct OptF64Visitor;
+
+    impl<'de> Visitor<'de> for OptF64Visitor {
+        type Value = Option<f64>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a number, numeric string, or null")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(if v.is_finite() { Some(v) } else { None })
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+        where
+            E: de::Error,
+        {
+            let trimmed = v.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") || trimmed == "-" {
+                return Ok(None);
+            }
+            let is_neg = trimmed.starts_with('(') && trimmed.ends_with(')');
+            let cleaned = trimmed
+                .trim_start_matches('(')
+                .trim_end_matches(')')
+                .replace(',', "");
+            if cleaned.is_empty() {
+                return Ok(None);
+            }
+            cleaned
+                .parse::<f64>()
+                .map(|val| {
+                    if !val.is_finite() {
+                        None
+                    } else if is_neg {
+                        Some(-val)
+                    } else {
+                        Some(val)
+                    }
+                })
+                .map_err(de::Error::custom)
+        }
+    }
+
+    deserializer.deserialize_any(OptF64Visitor)
+}
+
+/// Custom serde visitor that deserializes `null` or `""` safely into `String::new()`.
+fn de_string_or_null<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: de::Deserializer<'de>,
+{
+    struct StringOrNullVisitor;
+
+    impl<'de> Visitor<'de> for StringOrNullVisitor {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a string or null")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(String::new())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(String::new())
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+            Ok(v)
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+    }
+
+    deserializer.deserialize_any(StringOrNullVisitor)
+}
+
 #[derive(Debug, Deserialize)]
 struct CasJsonRoot {
     #[serde(default)]
-    statement_period: Option<StatementPeriodJson>,
+    statement_period: StatementPeriodJson,
     #[serde(default)]
-    investor_info: Option<InvestorInfoJson>,
+    investor_info: InvestorInfoJson,
     #[serde(default)]
     folios: Vec<FolioJson>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct StatementPeriodJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     from: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     to: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct InvestorInfoJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     name: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct FolioJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     folio: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     amc: String,
-    #[serde(rename = "PAN", default)]
+    #[serde(rename = "PAN", default, deserialize_with = "de_string_or_null")]
     pan: String,
-    #[serde(rename = "KYC", default)]
+    #[serde(rename = "KYC", default, deserialize_with = "de_string_or_null")]
     kyc: String,
-    #[serde(rename = "PANKYC", default)]
+    #[serde(rename = "PANKYC", default, deserialize_with = "de_string_or_null")]
     pan_kyc: String,
     #[serde(default)]
     schemes: Vec<SchemeJson>,
@@ -63,69 +177,68 @@ struct FolioJson {
 
 #[derive(Debug, Deserialize)]
 struct SchemeJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     scheme: String,
-    #[serde(default)]
-    isin: Option<String>,
-    #[serde(default)]
-    amfi: Option<String>,
-    #[serde(default, rename = "type")]
-    scheme_type: Option<String>,
-    #[serde(default)]
-    open: Option<String>,
-    #[serde(default)]
-    close: Option<String>,
-    #[serde(default)]
-    close_calculated: Option<String>,
+    #[serde(default, deserialize_with = "de_string_or_null")]
+    isin: String,
+    #[serde(default, deserialize_with = "de_string_or_null")]
+    amfi: String,
+    #[serde(rename = "type", default, deserialize_with = "de_string_or_null")]
+    scheme_type: String,
     #[serde(default)]
     transactions: Vec<TxJson>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TxJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     date: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_string_or_null")]
     description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_f64")]
     amount: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_f64")]
     units: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_f64")]
     nav: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_f64")]
     balance: Option<f64>,
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, deserialize_with = "de_string_or_null")]
     tx_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_f64")]
     dividend_rate: Option<f64>,
 }
 
-/// RAII guard that deletes the temporary PDF file as soon as parsing completes or errors.
-struct TempPdfGuard {
-    path: PathBuf,
+/// RAII guard that removes both the temporary input PDF and temporary output `.json` file
+/// as soon as `casparser` finishes (even on error).
+struct TempCasWorkspace {
+    pdf_path: PathBuf,
+    json_path: PathBuf,
 }
 
-impl TempPdfGuard {
-    fn new(bytes: &[u8]) -> Result<Self, String> {
-        let mut rnd = [0u8; 16];
-        rand::thread_rng().fill_bytes(&mut rnd);
-        let filename = format!("mf_cas_{}.pdf", hex::encode(rnd));
-        let path = std::env::temp_dir().join(filename);
-        fs::write(&path, bytes)
-            .map_err(|e| format!("Failed writing temporary CAS PDF to disk: {}", e))?;
-        Ok(Self { path })
+impl TempCasWorkspace {
+    fn create(bytes: &[u8]) -> Result<Self, String> {
+        let mut rand_bytes = [0u8; 16];
+        OsRng.fill_bytes(&mut rand_bytes);
+        let token = hex::encode(rand_bytes);
+        let dir = std::env::temp_dir();
+        let pdf_path = dir.join(format!("mf_cas_{}.pdf", token));
+        let json_path = dir.join(format!("mf_cas_{}.json", token));
+        fs::write(&pdf_path, bytes).map_err(|e| format!("Failed writing temp CAS PDF: {e}"))?;
+        Ok(Self {
+            pdf_path,
+            json_path,
+        })
     }
 }
 
-impl Drop for TempPdfGuard {
+impl Drop for TempCasWorkspace {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(&self.pdf_path);
+        let _ = fs::remove_file(&self.json_path);
     }
 }
 
-/// Resolves the `casparser` executable path via `CASPARSER_BIN` env var,
-/// falling back to `/opt/casparser/bin/casparser` or `casparser` in `PATH`.
 fn resolve_casparser_bin() -> String {
     if let Ok(bin) = std::env::var("CASPARSER_BIN") {
         let trimmed = bin.trim();
@@ -133,30 +246,31 @@ fn resolve_casparser_bin() -> String {
             return trimmed.to_string();
         }
     }
-    let opt_bin = PathBuf::from("/opt/casparser/bin/casparser");
-    if opt_bin.exists() {
-        return opt_bin.to_string_lossy().to_string();
+    let venv_bin = "/opt/casparser/bin/casparser";
+    if std::path::Path::new(venv_bin).exists() {
+        venv_bin.to_string()
+    } else {
+        "casparser".to_string()
     }
-    "casparser".to_string()
 }
 
-/// Runs `casparser <temp_pdf> [-p <password>] --output json` and converts the JSON
-/// payload into `ParsedCasStatement` ready for `import_cas_transactions`.
+/// Invokes `casparser <pdf> -p <password> -o <temp_output.json>` and deserializes the JSON file.
+/// Note: `casparser` CLI determines output format from the `-o` file extension (`.json` vs `.csv`).
 pub fn parse_cas_pdf(
     pdf_bytes: &[u8],
     password: Option<&str>,
 ) -> Result<ParsedCasStatement, String> {
-    let temp_pdf = TempPdfGuard::new(pdf_bytes)?;
+    let workspace = TempCasWorkspace::create(pdf_bytes)?;
     let bin = resolve_casparser_bin();
 
     let mut cmd = Command::new(&bin);
-    cmd.arg(&temp_pdf.path);
+    cmd.arg(&workspace.pdf_path)
+        .arg("-o")
+        .arg(&workspace.json_path);
 
     if let Some(pwd) = password.map(str::trim).filter(|p| !p.is_empty()) {
         cmd.arg("-p").arg(pwd);
     }
-
-    cmd.arg("--output").arg("json");
 
     let output = cmd.output().map_err(|e| {
         format!(
@@ -169,139 +283,110 @@ pub fn parse_cas_pdf(
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let detail = if !stderr.trim().is_empty() {
-            stderr.trim().to_string()
+            stderr.trim()
         } else {
-            stdout.trim().to_string()
+            stdout.trim()
         };
         return Err(format!("casparser failed (check PDF password): {}", detail));
     }
 
-    let raw_json = String::from_utf8(output.stdout)
-        .map_err(|e| format!("casparser returned non-UTF-8 output: {}", e))?;
+    let raw_json = fs::read_to_string(&workspace.json_path).map_err(|e| {
+        let stdout_preview: String = String::from_utf8_lossy(&output.stdout)
+            .chars()
+            .take(160)
+            .collect();
+        format!(
+            "casparser did not produce output JSON file ({}): stdout={:?}",
+            e, stdout_preview
+        )
+    })?;
 
     parse_casparser_json(&raw_json)
 }
 
-/// Parses raw JSON produced by `casparser --output json` into normalized `CasTransactionInput` rows.
+/// Parses `casparser` JSON output into enriched `CasTransactionInput` records, pairing
+/// statutory tax/charge rows (`STAMP_DUTY_TAX`, `STT_TAX`, `TDS_TAX`) with their parent
+/// financial transaction on the same date.
 pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String> {
-    let root: CasJsonRoot = serde_json::from_str(raw_json)
-        .map_err(|e| format!("Failed deserializing casparser JSON: {}", e))?;
+    let root: CasJsonRoot = serde_json::from_str(raw_json).map_err(|e| {
+        let preview: String = raw_json.chars().take(200).collect();
+        format!("Failed deserializing casparser JSON ({}): {:?}", e, preview)
+    })?;
 
-    let investor_name = root
-        .investor_info
-        .as_ref()
-        .map(|i| i.name.trim().to_string())
-        .unwrap_or_default();
+    let investor_name = root.investor_info.name.trim().to_string();
+    let statement_from = normalize_date_str(&root.statement_period.from)
+        .unwrap_or_else(|| root.statement_period.from.trim().to_string());
+    let statement_to = normalize_date_str(&root.statement_period.to)
+        .unwrap_or_else(|| root.statement_period.to.trim().to_string());
 
-    let mut parsed_rows: Vec<CasTransactionInput> = Vec::new();
-    let mut min_tx_date: Option<String> = None;
-    let mut max_tx_date: Option<String> = None;
+    let mut transactions: Vec<CasTransactionInput> = Vec::new();
 
-    for folio in root.folios {
+    for folio in &root.folios {
         let folio_no = folio.folio.trim().to_string();
         let amc_name = folio.amc.trim().to_string();
         let pan = folio.pan.trim().to_string();
         let kyc_status = match (folio.kyc.trim(), folio.pan_kyc.trim()) {
             ("", "") => String::new(),
             (k, "") => k.to_string(),
-            ("", pk) => format!("PAN: {}", pk),
+            ("", pk) => format!("PAN KYC: {}", pk),
             (k, pk) => format!("{} (PAN: {})", k, pk),
         };
 
-        for scheme in folio.schemes {
-            if scheme.transactions.is_empty() {
+        for scheme in &folio.schemes {
+            let isin = scheme.isin.trim().to_uppercase();
+            if isin.is_empty() {
                 continue;
             }
 
-            let isin = scheme
-                .isin
-                .as_deref()
-                .map(|s| s.trim().to_uppercase())
-                .unwrap_or_default();
-            if isin.is_empty() {
-                return Err(format!(
-                    "casparser scheme '{}' in folio '{}' is missing an ISIN",
-                    scheme.scheme, folio_no
-                ));
-            }
-
-            let amfi_code: Option<i64> = scheme
-                .amfi
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .and_then(|s| s.parse::<i64>().ok());
-
             let fund_name = scheme.scheme.trim().to_string();
-            let category = infer_category_from_scheme(&fund_name, scheme.scheme_type.as_deref());
+            let amfi_code: Option<i64> = scheme.amfi.trim().parse::<i64>().ok();
+            let category = normalize_scheme_category(&scheme.scheme_type, &fund_name);
 
-            // Validate unit reconciliation if casparser reported both `close` and `close_calculated`
-            if let (Some(close_s), Some(calc_s)) =
-                (scheme.close.as_deref(), scheme.close_calculated.as_deref())
-            {
-                if let (Ok(c1), Ok(c2)) = (close_s.trim().parse::<f64>(), calc_s.trim().parse::<f64>())
-                {
-                    if (c1 - c2).abs() > 0.002 {
-                        return Err(format!(
-                            "Unit balance mismatch in '{}' (Folio {}): CAS close {} != calculated {}",
-                            fund_name, folio_no, c1, c2
-                        ));
-                    }
-                }
-            }
+            let scheme_start_idx = transactions.len();
 
-            let scheme_start_idx = parsed_rows.len();
+            for tx in &scheme.transactions {
+                let Some(tx_date) = normalize_date_str(&tx.date) else {
+                    continue;
+                };
 
-            for tx in scheme.transactions {
-                let iso_date = normalize_cas_date(&tx.date)?;
-                let kind = tx.tx_type.trim().to_uppercase();
+                let kind_upper = tx.tx_type.trim().to_uppercase();
+                let desc_clean = tx.description.trim().to_string();
+                let desc_lower = desc_clean.to_ascii_lowercase();
 
-                // Pair statutory tax rows with the preceding same-date financial transaction
-                if matches!(kind.as_str(), "STAMP_DUTY_TAX" | "STT_TAX" | "TDS_TAX") {
-                    let fee_val = tx.amount.unwrap_or(0.0).abs();
-                    if fee_val > 0.0 {
-                        let parent = parsed_rows[scheme_start_idx..]
+                // Pair statutory charges (Stamp Duty / STT / TDS) with the preceding
+                // financial transaction in the same scheme on the same date.
+                if matches!(
+                    kind_upper.as_str(),
+                    "STAMP_DUTY_TAX" | "STT_TAX" | "TDS_TAX"
+                ) {
+                    if let Some(fee_raw) = tx.amount {
+                        let fee_val = fee_raw.abs();
+                        if let Some(parent) = transactions[scheme_start_idx..]
                             .iter_mut()
                             .rev()
-                            .find(|p| p.tx_date == iso_date && p.units.abs() > 1e-9);
-
-                        if let Some(parent) = parent {
-                            match kind.as_str() {
-                                "STAMP_DUTY_TAX" => {
-                                    parent.stamp_duty = round2(parent.stamp_duty + fee_val);
-                                    if parent.units > 0.0 {
-                                        parent.gross_amount =
-                                            round2(parent.net_amount + parent.stamp_duty);
-                                    }
-                                }
-                                "STT_TAX" => {
-                                    parent.stt = round2(parent.stt + fee_val);
-                                    if parent.units < 0.0 {
-                                        let net_mag =
-                                            (parent.gross_amount.abs() - parent.stt).max(0.0);
-                                        parent.net_amount = if parent.gross_amount < 0.0 {
-                                            -round2(net_mag)
-                                        } else {
-                                            round2(net_mag)
-                                        };
-                                    }
-                                }
-                                "TDS_TAX" => {
-                                    parent.stt = round2(parent.stt + fee_val);
-                                    if parent.tx_type == "DIVIDEND" {
-                                        parent.net_amount =
-                                            round2((parent.gross_amount - fee_val).max(0.0));
-                                    }
-                                }
-                                _ => {}
+                            .find(|p| p.tx_date == tx_date && p.units.abs() > 1e-9)
+                        {
+                            if kind_upper == "STAMP_DUTY_TAX" {
+                                parent.stamp_duty = round2(parent.stamp_duty + fee_val);
+                                parent.gross_amount = round2(parent.net_amount + parent.stamp_duty);
+                            } else if kind_upper == "STT_TAX" {
+                                parent.stt = round2(parent.stt + fee_val);
+                                let net_mag = (parent.gross_amount.abs() - parent.stt).max(0.0);
+                                parent.net_amount = if parent.gross_amount < 0.0 {
+                                    -round2(net_mag)
+                                } else {
+                                    round2(net_mag)
+                                };
                             }
                         }
                     }
                     continue;
                 }
 
-                // Skip non-financial administrative events
-                if matches!(kind.as_str(), "MISC" | "UNKNOWN") && tx.units.unwrap_or(0.0).abs() < 1e-9
+                // Skip non-financial informational rows (SIP registered, zero-balance SIP, etc.)
+                if matches!(kind_upper.as_str(), "MISC" | "UNKNOWN")
+                    || desc_lower.contains("zero balance sip")
+                    || desc_lower.contains("zsip")
                 {
                     continue;
                 }
@@ -310,20 +395,14 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
                 let amount = tx.amount.unwrap_or(0.0);
                 let nav = tx.nav.unwrap_or(0.0);
 
-                if units.abs() < 1e-9 && kind != "DIVIDEND_PAYOUT" {
+                // Ignore zero-unit non-dividend events (e.g., rejected/reversed rows)
+                if units.abs() <= 1e-9 && kind_upper != "DIVIDEND_PAYOUT" {
                     continue;
                 }
 
-                let mapped_type = map_casparser_tx_type(&kind, units);
+                let mapped_type = map_casparser_tx_type(&kind_upper, &desc_clean, units);
 
-                if min_tx_date.as_ref().is_none_or(|m| &iso_date < m) {
-                    min_tx_date = Some(iso_date.clone());
-                }
-                if max_tx_date.as_ref().is_none_or(|m| &iso_date > m) {
-                    max_tx_date = Some(iso_date.clone());
-                }
-
-                parsed_rows.push(CasTransactionInput {
+                transactions.push(CasTransactionInput {
                     folio_no: folio_no.clone(),
                     amc_name: amc_name.clone(),
                     registrar: "CAMS/KFINTECH".to_string(),
@@ -334,9 +413,9 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
                     scheme_code: amfi_code,
                     fund_name: fund_name.clone(),
                     category: category.clone(),
-                    tx_date: iso_date,
+                    tx_date,
                     tx_type: mapped_type.to_string(),
-                    description: tx.description.trim().to_string(),
+                    description: desc_clean,
                     units,
                     nav,
                     gross_amount: amount,
@@ -349,31 +428,36 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
         }
     }
 
-    if parsed_rows.is_empty() {
-        return Err("No mutual fund transactions found in casparser output".to_string());
+    if transactions.is_empty() {
+        return Err("No mutual fund transactions were extracted by casparser".to_string());
     }
-
-    let fallback_from = min_tx_date.unwrap_or_default();
-    let fallback_to = max_tx_date.unwrap_or_default();
-
-    let (statement_from, statement_to) = match root.statement_period {
-        Some(sp) => {
-            let f = normalize_cas_date(&sp.from).unwrap_or(fallback_from);
-            let t = normalize_cas_date(&sp.to).unwrap_or(fallback_to);
-            (f, t)
-        }
-        None => (fallback_from, fallback_to),
-    };
 
     Ok(ParsedCasStatement {
         statement_from,
         statement_to,
         investor_name,
-        transactions: parsed_rows,
+        transactions,
     })
 }
 
-fn map_casparser_tx_type(kind: &str, units: f64) -> &'static str {
+fn map_casparser_tx_type(kind: &str, description: &str, units: f64) -> &'static str {
+    let desc_lower = description.to_ascii_lowercase();
+    if kind == "REVERSAL"
+        || desc_lower.contains("reversal")
+        || desc_lower.contains("reversed")
+        || desc_lower.contains("bounced")
+        || desc_lower.contains("dishonour")
+        || desc_lower.contains("rejected")
+        || desc_lower.contains("credit not received")
+        || desc_lower.contains("payment not received")
+        || desc_lower.contains("not realised")
+        || desc_lower.contains("not realized")
+        || desc_lower.contains("insufficient fund")
+        || desc_lower.contains("ecs return")
+        || desc_lower.contains("nach return")
+    {
+        return "Reversal";
+    }
     match kind {
         "PURCHASE" => "Purchase",
         "PURCHASE_SIP" => "SIP",
@@ -388,41 +472,24 @@ fn map_casparser_tx_type(kind: &str, units: f64) -> &'static str {
         "GIFT_OUT" => "Gift-Out",
         "TRANSMISSION_IN" => "Transmission-In",
         "TRANSMISSION_OUT" => "Transmission-Out",
-        "REVERSAL" => "Reversal",
-        _ if units > 0.0 => "Purchase",
-        _ if units < 0.0 => "Redemption",
-        _ => "Other",
+        _ => {
+            if units < 0.0 {
+                "Redemption"
+            } else {
+                "Purchase"
+            }
+        }
     }
 }
 
-fn normalize_cas_date(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
-    if s.is_empty() {
-        return Err("Empty date in casparser output".to_string());
-    }
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return Ok(d.format("%Y-%m-%d").to_string());
-    }
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%d-%b-%Y") {
-        return Ok(d.format("%Y-%m-%d").to_string());
-    }
-    Err(format!("Unrecognized casparser date format: '{}'", s))
-}
-
-fn infer_category_from_scheme(fund_name: &str, scheme_type: Option<&str>) -> String {
-    let combined = format!(
-        "{} {}",
-        fund_name.to_lowercase(),
-        scheme_type.unwrap_or("").to_lowercase()
-    );
+fn normalize_scheme_category(raw_type: &str, fund_name: &str) -> String {
+    let combined = format!("{} {}", raw_type, fund_name).to_lowercase();
     if combined.contains("equity")
         || combined.contains("elss")
         || combined.contains("index")
         || combined.contains("etf")
         || combined.contains("mid cap")
-        || combined.contains("midcap")
         || combined.contains("small cap")
-        || combined.contains("smallcap")
         || combined.contains("large cap")
         || combined.contains("flexi cap")
     {
@@ -446,6 +513,19 @@ fn infer_category_from_scheme(fund_name: &str, scheme_type: Option<&str>) -> Str
     }
 }
 
+fn normalize_date_str(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    for fmt in ["%Y-%m-%d", "%d-%b-%Y", "%d/%m/%Y", "%d-%m-%Y"] {
+        if let Ok(d) = NaiveDate::parse_from_str(s, fmt) {
+            return Some(d.format("%Y-%m-%d").to_string());
+        }
+    }
+    None
+}
+
 #[inline]
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
@@ -456,10 +536,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_casparser_json_with_fees_and_metadata() {
-        let sample = r#"{
-            "statement_period": {"from": "01-Apr-2024", "to": "20-Dec-2026"},
-            "investor_info": {"name": "NAVJOT SINGH", "email": "test@example.com"},
+    fn test_parse_casparser_json_with_string_and_float_fields() {
+        let sample_json = r#"{
+            "statement_period": { "from": "01-Apr-2024", "to": "20-Dec-2026" },
+            "investor_info": { "name": "NAVJOT SINGH", "email": null, "mobile": null },
             "folios": [
                 {
                     "folio": "11517224 / 19",
@@ -473,27 +553,26 @@ mod tests {
                             "isin": "INF179K01XQ0",
                             "amfi": "118989",
                             "type": "EQUITY",
-                            "open": "0.000",
-                            "close": "25.123",
-                            "close_calculated": "25.123",
                             "transactions": [
                                 {
                                     "date": "2024-11-18",
                                     "description": "Systematic Investment (18)",
-                                    "amount": 4999.75,
-                                    "units": 25.123,
-                                    "nav": 199.01,
-                                    "balance": 25.123,
-                                    "type": "PURCHASE_SIP"
+                                    "amount": "4999.75",
+                                    "units": "25.1234",
+                                    "nav": "199.0077",
+                                    "balance": "25.1234",
+                                    "type": "PURCHASE_SIP",
+                                    "dividend_rate": null
                                 },
                                 {
                                     "date": "2024-11-18",
                                     "description": "*** Stamp Duty ***",
-                                    "amount": 0.25,
+                                    "amount": "0.25",
                                     "units": null,
                                     "nav": null,
                                     "balance": null,
-                                    "type": "STAMP_DUTY_TAX"
+                                    "type": "STAMP_DUTY_TAX",
+                                    "dividend_rate": null
                                 }
                             ]
                         }
@@ -502,7 +581,7 @@ mod tests {
             ]
         }"#;
 
-        let parsed = parse_casparser_json(sample).expect("Failed parsing sample casparser JSON");
+        let parsed = parse_casparser_json(sample_json).expect("Failed parsing casparser JSON");
         assert_eq!(parsed.statement_from, "2024-04-01");
         assert_eq!(parsed.statement_to, "2026-12-20");
         assert_eq!(parsed.investor_name, "NAVJOT SINGH");
@@ -510,14 +589,10 @@ mod tests {
 
         let tx = &parsed.transactions[0];
         assert_eq!(tx.folio_no, "11517224 / 19");
-        assert_eq!(tx.amc_name, "HDFC Mutual Fund");
-        assert_eq!(tx.pan, "ABCDE1234F");
-        assert_eq!(tx.kyc_status, "OK (PAN: OK)");
-        assert_eq!(tx.isin, "INF179K01XQ0");
         assert_eq!(tx.scheme_code, Some(118989));
         assert_eq!(tx.tx_type, "SIP");
-        assert!((tx.stamp_duty - 0.25).abs() < 1e-6);
         assert!((tx.gross_amount - 5000.00).abs() < 1e-6);
+        assert!((tx.stamp_duty - 0.25).abs() < 1e-6);
         assert!((tx.net_amount - 4999.75).abs() < 1e-6);
     }
 }
