@@ -1,11 +1,10 @@
 # Ignore everything by default
 *
 
-# Allow ONLY the compiled release binary
+# Allow ONLY the compiled release binary and PDFium library
 !target
 target/*
-!target/x86_64-unknown-linux-musl
-target/x86_64-unknown-linux-musl/*
-!target/x86_64-unknown-linux-musl/release
-target/x86_64-unknown-linux-musl/release/*
-!target/x86_64-unknown-linux-musl/release/mf_tracker
+!target/release
+target/release/*
+!target/release/mf_tracker
+!libpdfium.so

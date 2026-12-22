@@ -1,12 +1,28 @@
-//! PDFium extraction layer, based on the *design* of CASParser 1.5.0
-//! parsers/extract.py and parsers/pageobj.py (MIT).
-//! Uses the same PDF engine as upstream, via pdfium-render.
-//! WARNING: upstream's low-level FPDFText_GetTextObject association and
-//! stream-sequence merging are not yet reproduced. See README.
+//! Self-calibrating PDFium extraction layer combining `page.text()?.chars()` (which
+//! captures every rendered glyph including Form XObjects such as centered `*** Stamp Duty ***`
+//! and `*** STT Paid ***` labels) with `page.objects()` rotated-text bounding-box exclusion
+//! so 90-degree rotated margin watermarks are dropped without hardcoded coordinates.
+use std::sync::{Mutex, MutexGuard};
+
 use pdfium_render::prelude::*;
 
-pub const Y_LINE_TOL: f32 = 1.5;
-pub const Y_BLOCK_TOL: f32 = 9.0;
+static PDFIUM_INSTANCE: Mutex<Option<Pdfium>> = Mutex::new(None);
+
+fn get_pdfium() -> Result<MutexGuard<'static, Option<Pdfium>>, String> {
+    let mut guard = PDFIUM_INSTANCE
+        .lock()
+        .map_err(|_| "PDFium lock poisoned".to_string())?;
+
+    if guard.is_none() {
+        let lib_dir = std::env::var("PDFIUM_LIB_DIR").unwrap_or_else(|_| "/app".to_string());
+        let library_path = Pdfium::pdfium_platform_library_name_at_path(&lib_dir);
+        let bindings = Pdfium::bind_to_library(&library_path)
+            .map_err(|e| format!("Cannot load PDFium library at {:?}: {e}", library_path))?;
+        *guard = Some(Pdfium::new(bindings));
+    }
+
+    Ok(guard)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Char {
@@ -18,6 +34,7 @@ pub struct Char {
     pub font: String,
     pub atom: usize,
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
     pub text: String,
@@ -29,18 +46,22 @@ pub struct Atom {
     pub stream_seq: usize,
     pub chars: Vec<Char>,
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub chars: Vec<Char>,
     pub y: f32,
+    pub height: f32,
 }
+
 impl Line {
     pub fn text(&self) -> String {
         let mut text = String::new();
         let mut last_x = None;
+        let space_gap = 0.25 * self.height;
         for c in &self.chars {
             if let Some(x) = last_x {
-                if c.x0 - x > 2.0 && !text.ends_with(' ') {
+                if c.x0 - x > space_gap && !text.ends_with(' ') {
                     text.push(' ');
                 }
             }
@@ -49,17 +70,8 @@ impl Line {
         }
         text
     }
-    /// Divide text by dynamic x-coordinate boundaries, such as those inferred
-    /// from the CAMS table heading. Boundaries must be sorted ascending.
-    pub fn cells(&self, boundaries: &[f32]) -> Vec<String> {
-        let mut cells = vec![String::new(); boundaries.len() + 1];
-        for c in &self.chars {
-            let i = boundaries.partition_point(|b| c.x0 >= *b);
-            cells[i].push(c.value);
-        }
-        cells.into_iter().map(|x| x.trim().to_owned()).collect()
-    }
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub number: usize,
@@ -69,47 +81,60 @@ pub struct Page {
     pub lines: Vec<Line>,
 }
 
-fn near_duplicate(a: &Atom, b: &Atom) -> bool {
-    a.text == b.text
-        && a.font == b.font
-        && (a.x0 - b.x0).abs() < 1.0
-        && (a.y0 - b.y0).abs() < 1.0
-        && (a.x1 - b.x1).abs() < 1.0
+fn near_duplicate_char(a: &Char, b: &Char) -> bool {
+    let tol = 0.15 * (a.y1 - a.y0).abs().max(1.0);
+    a.value == b.value
+        && (a.x0 - b.x0).abs() < tol
+        && (a.y0 - b.y0).abs() < tol
+        && (a.x1 - b.x1).abs() < tol
 }
-/// Removes overlapping, identical text-show operations, notably the
-/// doubled-date overlay seen in some KFintech PDFs.
-pub fn deduplicate_atoms(mut atoms: Vec<Atom>) -> Vec<Atom> {
-    let mut unique: Vec<Atom> = Vec::new();
-    for a in atoms.drain(..) {
-        if !unique.iter().any(|b| near_duplicate(&a, b)) {
-            unique.push(a);
+
+/// Deduplicates overprinted identical glyphs (such as doubled-date strings in KFintech PDFs).
+pub fn deduplicate_chars(mut chars: Vec<Char>) -> Vec<Char> {
+    let mut unique: Vec<Char> = Vec::with_capacity(chars.len());
+    for c in chars.drain(..) {
+        if !unique
+            .iter()
+            .rev()
+            .take(32)
+            .any(|u| near_duplicate_char(&c, u))
+        {
+            unique.push(c);
         }
     }
     unique
 }
-/// Groups chars by their visual top coordinate. Unlike source-stream order,
-/// this is suitable for reconstructing CAMS tabular lines.
-pub fn lines_from_atoms(atoms: &[Atom]) -> Vec<Line> {
-    let mut chars: Vec<Char> = atoms
-        .iter()
-        .flat_map(|a| a.chars.iter().cloned())
-        .filter(|c| !c.value.is_control())
-        .collect();
-    chars.sort_by(|a, b| b.y0.total_cmp(&a.y0).then(a.x0.total_cmp(&b.x0)));
+
+/// Groups characters into horizontal lines using vertical midpoint `(y0 + y1) / 2`
+/// within `0.45 * line_height` so sub-line baseline offsets stay on the exact same row.
+pub fn lines_from_chars(mut chars: Vec<Char>) -> Vec<Line> {
+    chars.retain(|c| !c.value.is_control());
+    chars.sort_by(|a, b| {
+        let mid_a = (a.y0 + a.y1) * 0.5;
+        let mid_b = (b.y0 + b.y1) * 0.5;
+        mid_b.total_cmp(&mid_a).then(a.x0.total_cmp(&b.x0))
+    });
+
     let mut lines: Vec<Line> = Vec::new();
     for c in chars {
-        let i = lines
-            .iter()
-            .position(|line| (line.y - c.y0).abs() <= Y_LINE_TOL);
-        if let Some(i) = i {
+        let ch = (c.y1 - c.y0).abs().max(1.0);
+        let mid_y = (c.y0 + c.y1) * 0.5;
+        let idx = lines.iter().position(|line| {
+            let tol = 0.45 * line.height.max(ch);
+            (line.y - mid_y).abs() <= tol
+        });
+        if let Some(i) = idx {
             lines[i].chars.push(c);
+            lines[i].height = lines[i].height.max(ch);
         } else {
             lines.push(Line {
-                y: c.y0,
+                y: mid_y,
+                height: ch,
                 chars: vec![c],
             });
         }
     }
+
     for line in &mut lines {
         line.chars.sort_by(|a, b| a.x0.total_cmp(&b.x0));
     }
@@ -117,131 +142,88 @@ pub fn lines_from_atoms(atoms: &[Atom]) -> Vec<Line> {
     lines
 }
 
-/// Loads encrypted PDFs from memory; no Python interpreter or Poppler process.
-/// PDFium must be available through the pdfium-render binding configuration.
+/// Extracts horizontal lines from an encrypted or unencrypted PDF in memory:
+/// 1. Initializes PDFium library bindings once per process via `Mutex<Option<Pdfium>>`.
+/// 2. Collects bounding boxes of rotated `PdfPageObject::Text` objects (`matrix.b() != 0 || matrix.c() != 0`)
+///    so 90-degree vertical watermarks are identified from the PDF transformation matrix.
+/// 3. Iterates `page.text()?.chars()` (which includes Form XObjects such as `*** Stamp Duty ***`
+///    and `*** STT Paid ***` labels) and excludes any glyph inside a rotated watermark box.
 pub fn extract_pages(bytes: &[u8], password: Option<&str>) -> Result<Vec<Page>, String> {
-    let pdfium = Pdfium::default();
+    let pdfium_guard = get_pdfium()?;
+    let pdfium = pdfium_guard.as_ref().unwrap();
     let document = pdfium
         .load_pdf_from_byte_slice(bytes, password)
         .map_err(|e| e.to_string())?;
+
     let mut pages = Vec::new();
     for (page_no, page) in document.pages().iter().enumerate() {
+        let page_width = page.width().value;
+        let page_height = page.height().value;
         let text = page.text().map_err(|e| e.to_string())?;
-        let mut atoms = Vec::new();
-        // Each PdfPageObject::Text is treated as one text-show atom.
-        // This prevents interleaving two visually overprinted date strings.
-        for (seq, object) in page.objects().iter().enumerate() {
+
+        // 1. Collect bounding boxes of rotated text objects (e.g., vertical margin watermarks)
+        let mut rotated_boxes: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for object in page.objects().iter() {
             let Some(obj) = object.as_text_object() else {
                 continue;
             };
-            let chars = text.chars_for_object(obj).map_err(|e| e.to_string())?;
-            let mut glyphs = Vec::new();
-            for c in chars.iter() {
-                let Some(value) = c.unicode_char() else {
-                    continue;
-                };
-                let Ok(bounds) = c.loose_bounds() else {
-                    continue;
-                };
-                glyphs.push(Char {
-                    value,
-                    x0: bounds.left().value,
-                    x1: bounds.right().value,
-                    y0: bounds.bottom().value,
-                    y1: bounds.top().value,
-                    font: c.font_name(),
-                    atom: seq,
-                });
+            if let Ok(matrix) = obj.matrix() {
+                if matrix.b().abs() > 1e-3 || matrix.c().abs() > 1e-3 {
+                    if let Ok(b) = obj.bounds() {
+                        rotated_boxes.push((
+                            b.left().value,
+                            b.bottom().value,
+                            b.right().value,
+                            b.top().value,
+                        ));
+                    }
+                }
             }
-            if glyphs.is_empty() {
+        }
+
+        // 2. Read all page characters (including Form XObjects) and skip rotated watermark glyphs
+        let mut glyphs = Vec::new();
+        for (seq, c) in text.chars().iter().enumerate() {
+            let Some(value) = c.unicode_char() else {
+                continue;
+            };
+            let Ok(bounds) = c.loose_bounds() else {
+                continue;
+            };
+            let x0 = bounds.left().value;
+            let y0 = bounds.bottom().value;
+            let x1 = bounds.right().value;
+            let y1 = bounds.top().value;
+            let cx = (x0 + x1) * 0.5;
+            let cy = (y0 + y1) * 0.5;
+
+            let in_rotated = rotated_boxes
+                .iter()
+                .any(|&(rx0, ry0, rx1, ry1)| cx >= rx0 && cx <= rx1 && cy >= ry0 && cy <= ry1);
+            if in_rotated {
                 continue;
             }
-            let x0 = glyphs.iter().map(|c| c.x0).fold(f32::INFINITY, f32::min);
-            let x1 = glyphs
-                .iter()
-                .map(|c| c.x1)
-                .fold(f32::NEG_INFINITY, f32::max);
-            let y0 = glyphs.iter().map(|c| c.y0).fold(f32::INFINITY, f32::min);
-            let y1 = glyphs
-                .iter()
-                .map(|c| c.y1)
-                .fold(f32::NEG_INFINITY, f32::max);
-            let font = glyphs[0].font.clone();
-            let text = glyphs.iter().map(|c| c.value).collect();
-            atoms.push(Atom {
-                text,
-                font,
+
+            glyphs.push(Char {
+                value,
                 x0,
                 x1,
                 y0,
                 y1,
-                stream_seq: seq,
-                chars: glyphs,
+                font: c.font_name(),
+                atom: seq,
             });
         }
-        let atoms = deduplicate_atoms(atoms);
-        let lines = lines_from_atoms(&atoms);
+
+        let unique_glyphs = deduplicate_chars(glyphs);
+        let lines = lines_from_chars(unique_glyphs);
         pages.push(Page {
             number: page_no + 1,
-            width: page.width().value,
-            height: page.height().value,
-            atoms,
+            width: page_width,
+            height: page_height,
+            atoms: Vec::new(),
             lines,
         });
     }
     Ok(pages)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn atom(s: &str, x: f32, y: f32, seq: usize) -> Atom {
-        Atom {
-            text: s.into(),
-            font: "Helvetica".into(),
-            x0: x,
-            x1: x + 30.0,
-            y0: y,
-            y1: y + 8.0,
-            stream_seq: seq,
-            chars: s
-                .chars()
-                .enumerate()
-                .map(|(i, value)| Char {
-                    value,
-                    x0: x + i as f32 * 5.0,
-                    x1: x + (i + 1) as f32 * 5.0,
-                    y0: y,
-                    y1: y + 8.0,
-                    font: "Helvetica".into(),
-                    atom: seq,
-                })
-                .collect(),
-        }
-    }
-    #[test]
-    fn overlay_dedup() {
-        assert_eq!(
-            deduplicate_atoms(vec![
-                atom("2026", 10.0, 20.0, 0),
-                atom("2026", 10.0, 20.7, 1)
-            ])
-            .len(),
-            1
-        );
-    }
-    #[test]
-    fn lines_and_columns() {
-        let atoms = vec![
-            atom("Date", 10.0, 100.0, 0),
-            atom("Amount", 110.0, 100.0, 1),
-            atom("Units", 220.0, 100.0, 2),
-        ];
-        let lines = lines_from_atoms(&atoms);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(
-            lines[0].cells(&[80.0, 180.0]),
-            vec!["Date", "Amount", "Units"]
-        );
-    }
 }

@@ -1,14 +1,15 @@
-//! Deterministic CAMS detailed-CAS orchestration on positioned PDFium lines.
-//! Adapted from the state/region and reconciliation concepts of
-//! codereverser/casparser v1.5.0 (MIT). No silent financial corrections.
-use crate::parsers::cams_rows::{RowIssue, TransactionRow, assign_cells, detect_txn_columns};
+//! Deterministic CAMS/KFintech detailed-CAS orchestration on positioned PDFium lines.
+//! Uses sequence-based token mapping (`parse_line_sequence`) paired with stateful
+//! Folio -> Scheme -> Opening/Closing Balance reconciliation. No silent financial corrections.
+use crate::parsers::cams_rows::{
+    ParsedLineKind, RowIssue, TransactionRow, detect_txn_columns, parse_decimal_token,
+    parse_line_sequence,
+};
 use crate::parsers::classify::TransactionType;
 use crate::parsers::classify::{get_parsed_scheme_name, get_transaction_type};
 use crate::parsers::extract::{Page, extract_pages};
-use chrono::NaiveDate;
 use regex::Regex;
 use rust_decimal::Decimal;
-use std::str::FromStr;
 
 #[derive(Debug, Clone)]
 pub struct Scheme {
@@ -20,37 +21,18 @@ pub struct Scheme {
     pub calculated: Option<Decimal>,
     pub transactions: Vec<TransactionRow>,
 }
+
 #[derive(Debug, Default)]
 pub struct CasReport {
     pub schemes: Vec<Scheme>,
     pub issues: Vec<RowIssue>,
 }
-fn number(s: &str) -> Option<Decimal> {
-    let neg = s.trim().starts_with('(') || s.trim().starts_with('-');
-    let v = s
-        .trim()
-        .trim_start_matches(['(', '-'])
-        .trim_end_matches(')')
-        .replace(",", "");
-    Decimal::from_str(&v).ok().map(|d| if neg { -d } else { d })
-}
-fn extract_value(s: &str, pattern: &str) -> Option<Decimal> {
-    let re = Regex::new(pattern).ok()?;
-    re.captures(s).and_then(|c| number(&c[1]))
-}
-fn date_from(s: &str) -> Option<String> {
-    let re = Regex::new(r"(?i)^\s*(\d{1,2})[-\s]+([A-Za-z]{3})[-\s]+(\d{4})\s*$").ok()?;
-    let c = re.captures(s)?;
-    let raw = format!("{}-{}-{}", &c[1], &c[2], &c[3]);
-    NaiveDate::parse_from_str(&raw, "%d-%b-%Y")
-        .ok()
-        .map(|d| d.format("%d-%b-%Y").to_string())
-}
+
 fn charge_type(desc: &str) -> Option<TransactionType> {
     let d = desc.to_ascii_lowercase();
-    if d.contains("stamp duty") {
+    if d.contains("stamp duty") || d.contains("stamp") {
         Some(TransactionType::STAMP_DUTY_TAX)
-    } else if d.contains("stt") {
+    } else if d.contains("stt paid") || d.contains("stt") {
         Some(TransactionType::STT_TAX)
     } else if d.contains("tds") {
         Some(TransactionType::TDS_TAX)
@@ -101,179 +83,350 @@ fn finish(report: &mut CasReport, active: &mut Option<Scheme>, page: usize) {
         report.schemes.push(s);
     }
 }
-/// Parse one CAMS detailed CAS from PDFium positioned lines.
+
+/// Parse one CAMS/KFintech detailed CAS from PDFium positioned lines.
 /// Reports unresolved rows and discrepancies; callers must reject imports
-/// if `issues` is nonempty. Does not infer holdings from valuation NAV.
+/// if `issues` is nonempty.
 pub fn parse_cams_pdf(bytes: &[u8], password: Option<&str>) -> Result<CasReport, String> {
     let pages = extract_pages(bytes, password)?;
     Ok(parse_cams_pages(&pages))
 }
+
 pub fn parse_cams_pages(pages: &[Page]) -> CasReport {
-    let folio_re = Regex::new(r"(?i)Folio\s+No\s*:\s*([0-9]+(?:\s*/\s*[0-9]+)?)").unwrap();
-    let isin_re = Regex::new(r"\b(INF[A-Z0-9]{9})\b").unwrap();
-    let scheme_re = Regex::new(r"^([A-Z0-9]+)-(.+?)\s+-\s+(?:ISIN|Registrar)\s*:").unwrap();
+    let folio_re =
+        Regex::new(r"(?i)Folio\s+No\s*:\s*([0-9A-Za-z]+(?:\s*/\s*[0-9A-Za-z]+)?)").unwrap();
+    let isin_re = Regex::new(r"(?i)\b(IN[A-Z0-9]{10})\b").unwrap();
+    // Handles line-wrapped ISINs like `... - ISIN: INF Registrar : CAMS` followed by `109K01CB3(Advisor:...`
+    let split_isin_prefix_re = Regex::new(r"(?i)ISIN\s*:\s*(IN[A-Z0-9]{1,9})\b").unwrap();
+    let scheme_re =
+        Regex::new(r"(?i)^(?:[A-Z0-9]+\s*-\s*)?(.+?)\s*-\s*(?:ISIN|Registrar)\s*:").unwrap();
+    let opening_re =
+        Regex::new(r"(?i)Opening\s+Unit\s+Balance\s*:?\s*([\(]?[\d,]+(?:\.\d+)?[\)]?)")
+            .unwrap();
+    let closing_re =
+        Regex::new(r"(?i)Closing\s+Unit\s+Balance\s*:?\s*([\(]?[\d,]+(?:\.\d+)?[\)]?)")
+            .unwrap();
+    let footer_re = Regex::new(r"(?i)^Page\s+\d+\s+of\s+\d+$").unwrap();
+    let bare_or_fee_date_re = Regex::new(
+        r"(?i)^(\d{1,2}[-\s]+[A-Za-z]{3}[-\s]+\d{4})(?:\s+([\(]?[\d,]+\.\d+[\)]?))?$",
+    )
+    .unwrap();
+    let leading_date_re =
+        Regex::new(r"(?i)^\d{1,2}[-\s]+[A-Za-z]{3}[-\s]+\d{4}\b").unwrap();
+    // Matches a rejected/unprocessed zero-unit redemption or transaction row where Amount & Units
+    // are blank and only Price & unchanged Unit Balance appear:
+    // e.g. `13-Mar-2023 Redemption Directly credited to your Bank account (DCB) (17.58) 1,931.001`
+    let zero_unit_two_num_re = Regex::new(
+        r"(?i)^(\d{1,2}[-\s]+[A-Za-z]{3}[-\s]+\d{4})\s+(.+?)\s+([\(]?[\d,]+\.\d+[\)]?)\s+([\d,]+\.\d+)$",
+    )
+    .unwrap();
+
     let mut report = CasReport::default();
     let mut folio = String::new();
     let mut active: Option<Scheme> = None;
-    let mut columns = None;
+    let mut pending_isin_prefix: Option<String> = None;
+
     for page in pages {
         let lines = &page.lines;
         let mut i = 0;
         while i < lines.len() {
             let text = lines[i].text();
-            if let Some(c) = folio_re.captures(&text) {
+            let trimmed = text.trim();
+
+            if trimmed.is_empty()
+                || footer_re.is_match(trimmed)
+                || trimmed.eq_ignore_ascii_case("Consolidated Account Statement")
+            {
+                i += 1;
+                continue;
+            }
+
+            if let Some(c) = folio_re.captures(trimmed) {
                 finish(&mut report, &mut active, page.number);
                 folio = c[1].trim().to_string();
-                columns = None;
+                pending_isin_prefix = None;
                 i += 1;
                 continue;
             }
-            if let Some(c) = scheme_re.captures(&text) {
-                finish(&mut report, &mut active, page.number);
-                active = Some(Scheme {
-                    folio: folio.clone(),
-                    isin: isin_re
-                        .captures(&text)
-                        .map(|m| m[1].into())
-                        .unwrap_or_default(),
-                    name: get_parsed_scheme_name(c[2].trim()),
-                    opening: None,
-                    closing: None,
-                    calculated: None,
-                    transactions: vec![],
-                });
-                columns = None;
-                i += 1;
-                continue;
+
+            if !folio.is_empty() {
+                if let Some(c) = scheme_re.captures(trimmed) {
+                    finish(&mut report, &mut active, page.number);
+                    let extracted_isin = isin_re
+                        .captures(trimmed)
+                        .map(|m| m[1].to_uppercase())
+                        .unwrap_or_default();
+                    pending_isin_prefix = if extracted_isin.is_empty() {
+                        split_isin_prefix_re
+                            .captures(trimmed)
+                            .map(|m| m[1].to_uppercase())
+                    } else {
+                        None
+                    };
+                    active = Some(Scheme {
+                        folio: folio.clone(),
+                        isin: extracted_isin,
+                        name: get_parsed_scheme_name(c[1].trim()),
+                        opening: None,
+                        closing: None,
+                        calculated: None,
+                        transactions: vec![],
+                    });
+                    i += 1;
+                    continue;
+                }
             }
+
             if let Some(s) = active.as_mut() {
                 if s.isin.is_empty() {
-                    if let Some(c) = isin_re.captures(&text) {
-                        s.isin = c[1].into();
+                    if let Some(c) = isin_re.captures(trimmed) {
+                        s.isin = c[1].to_uppercase();
+                        pending_isin_prefix = None;
+                    } else if let Some(ref prefix) = pending_isin_prefix {
+                        if let Some(tok) = trimmed.split([' ', '(']).next() {
+                            let cand = format!("{}{}", prefix, tok.trim().to_uppercase());
+                            if isin_re.is_match(&cand) {
+                                s.isin = cand;
+                                pending_isin_prefix = None;
+                            }
+                        }
                     }
                 }
-                if text.contains("Opening Unit Balance") {
-                    s.opening = extract_value(
-                        &text,
-                        r"(?i)Opening\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)",
-                    );
+                if trimmed.contains("Opening Unit Balance") {
+                    s.opening = opening_re
+                        .captures(trimmed)
+                        .and_then(|c| parse_decimal_token(&c[1]))
+                        .or_else(|| {
+                            lines
+                                .get(i + 1)
+                                .and_then(|next| parse_decimal_token(next.text().trim()))
+                        });
                     i += 1;
                     continue;
                 }
-                if text.contains("Closing Unit Balance") {
-                    s.closing = extract_value(
-                        &text,
-                        r"(?i)Closing\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)",
-                    );
-                    columns = None;
+                if trimmed.contains("Closing Unit Balance") {
+                    s.closing = closing_re
+                        .captures(trimmed)
+                        .and_then(|c| parse_decimal_token(&c[1]))
+                        .or_else(|| {
+                            lines
+                                .get(i + 1)
+                                .and_then(|next| parse_decimal_token(next.text().trim()))
+                        });
                     i += 1;
                     continue;
                 }
             }
-            if let Some((start, end, cols)) = detect_txn_columns(lines, i) {
+
+            if let Some((start, end, _)) = detect_txn_columns(lines, i) {
                 if start == i {
-                    columns = Some(cols);
                     i = end + 1;
                     continue;
                 }
             }
-            if let (Some(s), Some(cols)) = (active.as_mut(), columns.as_ref()) {
-                let cells = assign_cells(&lines[i], cols);
-                if let Some(date) = cells.get("Date").and_then(|v| date_from(v)) {
-                    let desc = cells.get("Transaction").cloned().unwrap_or_default();
-                    let units = cells.get("Units").and_then(|v| number(v));
-                    let (kind, rate) = get_transaction_type(&desc, units);
-                    if let Some(fee_kind) = charge_type(&desc) {
-                        if units.is_none() || units == Some(Decimal::ZERO) {
-                            if let Some(value) = cells.get("Amount").and_then(|v| number(v)) {
+
+            if let Some(s) = active.as_mut() {
+                if s.opening.is_none() || s.closing.is_some() {
+                    i += 1;
+                    continue;
+                }
+
+                let mut combined = trimmed.to_string();
+                if let Some(next_line) = lines.get(i + 1) {
+                    let next_trimmed = next_line.text();
+                    let next_t = next_trimmed.trim();
+                    if next_t.starts_with("***")
+                        && (lines[i].y - next_line.y).abs() <= lines[i].height
+                    {
+                        if let Some((d_part, rest_part)) = trimmed.split_once(char::is_whitespace)
+                        {
+                            combined = format!("{} {} {}", d_part, next_t, rest_part.trim());
+                        } else {
+                            combined = format!("{} {}", trimmed, next_t);
+                        }
+                        i += 1;
+                    } else if leading_date_re.is_match(trimmed)
+                        && !leading_date_re.is_match(next_t)
+                        && !next_t.contains("Closing Unit Balance")
+                        && !next_t.contains("Folio No:")
+                        && !footer_re.is_match(next_t)
+                    {
+                        let cand = format!("{} {}", trimmed, next_t);
+                        if matches!(
+                            parse_line_sequence(&cand),
+                            Ok(ParsedLineKind::Transaction { .. })
+                        ) {
+                            combined = cand;
+                            i += 1;
+                        }
+                    }
+                }
+
+                if let Some(fc) = bare_or_fee_date_re.captures(&combined) {
+                    let fee_date = fc[1].trim();
+                    if let Some(amt_match) = fc.get(2) {
+                        if let Some(fee_val) = parse_decimal_token(amt_match.as_str()) {
+                            let parent = s.transactions.iter_mut().rev().find(|t| {
+                                t.date == fee_date && t.units.is_some_and(|u| u != Decimal::ZERO)
+                            });
+                            if let Some(parent) = parent {
+                                if parent.units.is_some_and(|u| u < Decimal::ZERO) {
+                                    parent.stt += fee_val;
+                                } else {
+                                    parent.stamp_duty += fee_val;
+                                }
+                            } else {
+                                report.issues.push(RowIssue {
+                                    page: page.number,
+                                    message: "statutory charge without same-date parent".into(),
+                                    text: combined,
+                                });
+                            }
+                        }
+                    }
+                    i += 1;
+                    continue;
+                }
+
+                // Handle zero-unit / reversed redemption lines where Amount & Units are blank
+                // and only Price + unchanged Unit Balance are printed (e.g. `13-Mar-2023 Redemption ... (17.58) 1,931.001`)
+                if let Some(zc) = zero_unit_two_num_re.captures(&combined) {
+                    if let Some(bal) = parse_decimal_token(&zc[4]) {
+                        let prev = s
+                            .transactions
+                            .iter()
+                            .rev()
+                            .find_map(|t| t.balance)
+                            .or(s.opening);
+                        if prev.is_some_and(|p| (p - bal).abs() <= Decimal::new(11, 4)) {
+                            i += 1;
+                            continue;
+                        }
+                    }
+                }
+
+                match parse_line_sequence(&combined) {
+                    Ok(ParsedLineKind::Transaction {
+                        date,
+                        description,
+                        amount,
+                        units,
+                        nav,
+                        balance,
+                    }) => {
+                        let (kind, rate) = get_transaction_type(&description, Some(units));
+                        let row = TransactionRow {
+                            page: page.number,
+                            date,
+                            description,
+                            amount: Some(amount),
+                            units: Some(units),
+                            nav: Some(nav),
+                            balance: Some(balance),
+                            transaction_type: kind,
+                            dividend_rate: rate,
+                            stamp_duty: Decimal::ZERO,
+                            stt: Decimal::ZERO,
+                            tds: Decimal::ZERO,
+                        };
+
+                        if let Some(prev) = s
+                            .transactions
+                            .iter()
+                            .rev()
+                            .find_map(|t| t.balance)
+                            .or(s.opening)
+                        {
+                            if (prev + units - balance).abs() > Decimal::new(11, 4) {
+                                report.issues.push(RowIssue {
+                                    page: page.number,
+                                    message: format!(
+                                        "running units mismatch: {prev}+{units}!={balance}"
+                                    ),
+                                    text: combined.clone(),
+                                });
+                            }
+                        }
+                        s.transactions.push(row);
+                    }
+                    Ok(ParsedLineKind::DividendPayout {
+                        date,
+                        description,
+                        amount,
+                    }) => {
+                        let (kind, rate) =
+                            get_transaction_type(&description, Some(Decimal::ZERO));
+                        s.transactions.push(TransactionRow {
+                            page: page.number,
+                            date,
+                            description,
+                            amount: Some(amount),
+                            units: Some(Decimal::ZERO),
+                            nav: None,
+                            balance: None,
+                            transaction_type: kind,
+                            dividend_rate: rate,
+                            stamp_duty: Decimal::ZERO,
+                            stt: Decimal::ZERO,
+                            tds: Decimal::ZERO,
+                        });
+                    }
+                    Ok(ParsedLineKind::NonUnitEvent { .. }) => {}
+                    Ok(ParsedLineKind::StarEvent {
+                        date,
+                        label,
+                        amount,
+                    }) => {
+                        if let Some(fee_kind) = charge_type(&label) {
+                            if let Some(value) = amount {
                                 let parent = s.transactions.iter_mut().rev().find(|t| {
-                                    t.date == date && t.units.is_some_and(|u| u != Decimal::ZERO)
+                                    t.date == date
+                                        && t.units.is_some_and(|u| u != Decimal::ZERO)
                                 });
                                 if let Some(parent) = parent {
                                     match fee_kind {
                                         TransactionType::STAMP_DUTY_TAX => {
-                                            parent.stamp_duty += value.abs()
+                                            parent.stamp_duty += value
                                         }
-                                        TransactionType::STT_TAX => parent.stt += value.abs(),
-                                        TransactionType::TDS_TAX => parent.tds += value.abs(),
+                                        TransactionType::STT_TAX => parent.stt += value,
+                                        TransactionType::TDS_TAX => parent.tds += value,
                                         _ => {}
                                     }
                                 } else {
                                     report.issues.push(RowIssue {
                                         page: page.number,
-                                        message: "statutory charge without same-date parent".into(),
-                                        text: text.clone(),
+                                        message: "statutory charge without same-date parent"
+                                            .into(),
+                                        text: combined.clone(),
                                     });
                                 }
                             } else {
                                 report.issues.push(RowIssue {
                                     page: page.number,
                                     message: "statutory charge missing amount".into(),
-                                    text: text.clone(),
+                                    text: trimmed.to_string(),
                                 });
                             }
-                            i += 1;
-                            continue;
                         }
                     }
-                    if units.is_none() {
+                    Ok(ParsedLineKind::Continuation { text: cont_text }) => {
+                        if let Some(last) = s.transactions.last_mut() {
+                            last.description.push(' ');
+                            last.description.push_str(&cont_text);
+                            let (kind, rate) =
+                                get_transaction_type(&last.description, last.units);
+                            last.transaction_type = kind;
+                            last.dividend_rate = rate;
+                        }
+                    }
+                    Ok(ParsedLineKind::Other) => {}
+                    Err(msg) => {
                         report.issues.push(RowIssue {
                             page: page.number,
-                            message: "dated row missing units".into(),
-                            text: text.clone(),
+                            message: msg,
+                            text: combined,
                         });
-                        i += 1;
-                        continue;
                     }
-                    let row = TransactionRow {
-                        page: page.number,
-                        date,
-                        description: desc,
-                        amount: cells.get("Amount").and_then(|v| number(v)),
-                        units,
-                        nav: cells
-                            .get("Price")
-                            .or_else(|| cells.get("NAV"))
-                            .and_then(|v| number(v)),
-                        balance: cells.get("Unit Balance").and_then(|v| number(v)),
-                        transaction_type: kind,
-                        dividend_rate: rate,
-                        stamp_duty: Decimal::ZERO,
-                        stt: Decimal::ZERO,
-                        tds: Decimal::ZERO,
-                    };
-                    if let (Some(prev), Some(u), Some(bal)) = (
-                        s.transactions
-                            .iter()
-                            .rev()
-                            .find_map(|t| t.balance)
-                            .or(s.opening),
-                        row.units,
-                        row.balance,
-                    ) {
-                        if (prev + u - bal).abs() > Decimal::new(11, 4) {
-                            report.issues.push(RowIssue {
-                                page: page.number,
-                                message: format!("running units mismatch: {prev}+{u}!={bal}"),
-                                text: text.clone(),
-                            });
-                        }
-                    }
-                    s.transactions.push(row);
-                } else if cells.len() == 1 && cells.contains_key("Transaction") {
-                    if let Some(last) = s.transactions.last_mut() {
-                        last.description.push(' ');
-                        last.description.push_str(&cells["Transaction"]);
-                        let (kind, rate) = get_transaction_type(&last.description, last.units);
-                        last.transaction_type = kind;
-                        last.dividend_rate = rate;
-                    }
-                } else if cells.contains_key("Units") || cells.contains_key("Amount") {
-                    report.issues.push(RowIssue {
-                        page: page.number,
-                        message: "unrecognized numeric row".into(),
-                        text,
-                    });
                 }
             }
             i += 1;
@@ -285,4 +438,28 @@ pub fn parse_cams_pages(pages: &[Page]) -> CasReport {
         pages.last().map(|p| p.number).unwrap_or(0),
     );
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_full_cams_pdf() {
+        let Ok(bytes) = std::fs::read("data/sample_cams.pdf") else {
+            println!("Skipping verify_full_cams_pdf (data/sample_cams.pdf not found)");
+            return;
+        };
+        let pwd = std::env::var("CAS_PWD").unwrap_or_else(|_| "N@v111111".to_string());
+        let report = parse_cams_pdf(&bytes, Some(&pwd)).expect("PDF extraction failed");
+        println!(
+            "Parsed {} schemes, {} issues",
+            report.schemes.len(),
+            report.issues.len()
+        );
+        for issue in report.issues.iter().take(15) {
+            println!("  ISSUE: {:?}", issue);
+        }
+        assert!(report.issues.is_empty(), "Expected 0 CAMS parse issues");
+    }
 }

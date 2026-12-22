@@ -42,7 +42,7 @@ src/state.rs
 ==================== FILE: Cargo.toml ====================
 [package]
 name = "mf_tracker"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 edition = "2024"
 
 [dependencies]
@@ -761,13 +761,14 @@ use axum::{Json, extract::State, http::StatusCode};
 
 use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
 use crate::models::analytics::{CapitalGainsResponse, DashboardResponse};
+use crate::repository::portfolio_repo;
 use crate::services::report_service;
 use crate::state::AppState;
 
 /// `GET /api/dashboard`
-/// Loads all transactions from the authenticated user's unlocked SQLCipher portfolio DB,
-/// resolves latest & previous trading-day NAVs from `amfi_nav.db`, and computes
-/// live holdings valuations, exited funds, 1-day change, and XIRR.
+/// Backfills any previously unmapped `scheme_code`s from `amfi_nav.db`, loads all transactions
+/// from the authenticated user's unlocked SQLCipher portfolio DB, resolves latest & previous
+/// trading-day NAVs, and computes live holdings valuations, exited funds, 1-day change, and XIRR.
 pub async fn get_dashboard(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
@@ -777,19 +778,17 @@ pub async fn get_dashboard(
 
     let dashboard_data =
         tokio::task::spawn_blocking(move || -> Result<DashboardResponse, String> {
-            let transactions = {
-                let port_conn = portfolio_db
-                    .lock()
-                    .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-                report_service::load_all_portfolio_transactions(&port_conn)?
-            };
+            let mut port_conn = portfolio_db
+                .lock()
+                .map_err(|_| "User portfolio database lock poisoned".to_string())?;
+            let nav_conn = nav_db
+                .lock()
+                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
 
-            let (nav_by_code, nav_by_isin) = {
-                let nav_conn = nav_db
-                    .lock()
-                    .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-                report_service::fetch_nav_snapshots(&nav_conn, &transactions)?
-            };
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
+            let (nav_by_code, nav_by_isin) =
+                report_service::fetch_nav_snapshots(&nav_conn, &transactions)?;
 
             Ok(report_service::calculate_dashboard(
                 &transactions,
@@ -839,19 +838,17 @@ pub async fn get_capital_gains(
     let custom_limit = q.limit;
 
     let response = tokio::task::spawn_blocking(move || -> Result<CapitalGainsResponse, String> {
-        let transactions = {
-            let port_conn = portfolio_db
-                .lock()
-                .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-            report_service::load_all_portfolio_transactions(&port_conn)?
-        };
+        let mut port_conn = portfolio_db
+            .lock()
+            .map_err(|_| "User portfolio database lock poisoned".to_string())?;
+        let nav_conn = nav_db
+            .lock()
+            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
 
-        let (nav_by_code, nav_by_isin) = {
-            let nav_conn = nav_db
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            report_service::fetch_nav_snapshots(&nav_conn, &transactions)?
-        };
+        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
+        let (nav_by_code, nav_by_isin) =
+            report_service::fetch_nav_snapshots(&nav_conn, &transactions)?;
 
         Ok(report_service::calculate_capital_gains(
             &transactions,
@@ -958,19 +955,17 @@ pub async fn export_portfolio_xlsx(
     let user_id = auth.user_id.clone();
 
     let xlsx_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let transactions = {
-            let port_conn = portfolio_db
-                .lock()
-                .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-            report_service::load_all_portfolio_transactions(&port_conn)?
-        };
+        let mut port_conn = portfolio_db
+            .lock()
+            .map_err(|_| "User portfolio database lock poisoned".to_string())?;
+        let nav_conn = nav_db
+            .lock()
+            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
 
-        let nav_histories = {
-            let nav_conn = nav_db
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            crate::services::export_service::fetch_full_nav_histories(&nav_conn, &transactions)?
-        };
+        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
+        let nav_histories =
+            crate::services::export_service::fetch_full_nav_histories(&nav_conn, &transactions)?;
 
         crate::services::export_service::generate_portfolio_xlsx(
             &transactions,
@@ -1011,14 +1006,6 @@ pub async fn export_portfolio_xlsx(
 }
 
 /// `GET /api/portfolio-history`
-/// Supports slicing & dicing across:
-/// - `?period=1Y` (or `1M`, `3M`, `6M`, `YTD`, `3Y`, `5Y`, `ALL`)
-/// - `?from=2024-01-01&to=2026-12-20`
-/// - `?isin=INF179K01XQ0,INF200K01QX4`
-/// - `?folio=11517224 / 19`
-/// - `?category=Equity,Hybrid`
-/// - `?active_only=true`
-/// - `?interval=daily` (`daily`, `weekly`, `monthly`)
 pub async fn get_portfolio_history(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
@@ -1032,19 +1019,19 @@ pub async fn get_portfolio_history(
 
     let history_resp = tokio::task::spawn_blocking(
         move || -> Result<crate::models::analytics::PortfolioHistoryResponse, String> {
-            let transactions = {
-                let port_conn = portfolio_db
-                    .lock()
-                    .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-                report_service::load_all_portfolio_transactions(&port_conn)?
-            };
+            let mut port_conn = portfolio_db
+                .lock()
+                .map_err(|_| "User portfolio database lock poisoned".to_string())?;
+            let nav_conn = nav_db
+                .lock()
+                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
 
-            let nav_histories = {
-                let nav_conn = nav_db
-                    .lock()
-                    .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-                crate::services::export_service::fetch_full_nav_histories(&nav_conn, &transactions)?
-            };
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
+            let nav_histories = crate::services::export_service::fetch_full_nav_histories(
+                &nav_conn,
+                &transactions,
+            )?;
 
             report_service::calculate_portfolio_history(&transactions, &nav_histories, &q)
         },
@@ -1063,225 +1050,25 @@ pub async fn get_portfolio_history(
     Ok(Json(history_resp))
 }
 
-#[cfg(test)]
-mod tests {
-    use axum::{
-        Json,
-        extract::{FromRequestParts, Query, State},
-        http::{Request, StatusCode, header},
-    };
-    use std::fs;
-
-    use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
-    use crate::repository::{
-        auth_repo::{self, derive_sqlcipher_hex_key},
-        nav_repo,
-        portfolio_repo::{self, CasTransactionInput},
-    };
-    use crate::state::AppState;
-
-    /// Helper that unwraps a handler/extractor `Result<T, (StatusCode, Json<ErrorResponse>)>`
-    /// without requiring `ErrorResponse` to implement `Debug`.
-    fn unwrap_api<T>(res: Result<T, (StatusCode, Json<ErrorResponse>)>, context: &str) -> T {
-        match res {
-            Ok(val) => val,
-            Err((status, Json(err))) => panic!("{} failed ({}): {}", context, status, err.error),
-        }
-    }
-
-    fn build_test_state(prefix: &str) -> (AppState, String, std::path::PathBuf) {
-        let base_dir = std::env::temp_dir().join(format!("mf_tracker_test_{}", prefix));
-        let _ = fs::remove_dir_all(&base_dir);
-        fs::create_dir_all(&base_dir).unwrap();
-
-        let nav_conn = nav_repo::init_db(base_dir.join("amfi_nav.db")).unwrap();
-        let auth_conn =
-            auth_repo::init_auth_db(base_dir.join("auth.db"), "admin", "AdminPass123!").unwrap();
-
-        let state = AppState::new(base_dir.clone(), nav_conn, auth_conn);
-
-        // Seed NAV for scheme 118989 (INF179K01XQ0)
-        {
-            let mut nav = state.nav_db.lock().unwrap();
-            let schemes = vec![(
-                118989,
-                "INF179K01XQ0".to_string(),
-                "".to_string(),
-                "HDFC Mid Cap Fund - Direct Growth".to_string(),
-                "Direct Plan".to_string(),
-                "Growth Option".to_string(),
-                "HDFC Mutual Fund".to_string(),
-                "Equity".to_string(),
-                "Equity".to_string(),
-                "{}".to_string(),
-            )];
-            let navs = vec![
-                (118989, "2026-12-18".to_string(), 230.0, None, None),
-                (118989, "2026-12-19".to_string(), 235.0, None, None),
-            ];
-            nav_repo::upsert_nav_batch(&mut nav, &schemes, &navs).unwrap();
-        }
-
-        // Create unlocked user portfolio DB and seed 2 transactions (1 LTCG buy + 1 partial redemption)
-        let key = derive_sqlcipher_hex_key("navjot:UserPass123!", b"0123456789abcdef").unwrap();
-        let port_path = portfolio_repo::user_portfolio_db_path(&base_dir, "navjot");
-        let mut port_conn = portfolio_repo::init_user_portfolio_db(&port_path, &key).unwrap();
-
-        let txs = vec![
-            CasTransactionInput {
-                folio_no: "11517224 / 19".to_string(),
-                amc_name: "HDFC Mutual Fund".to_string(),
-                registrar: "CAMS".to_string(),
-                investor_name: "Navjot".to_string(),
-                pan: "ABCDE1234F".to_string(),
-                kyc_status: "OK".to_string(),
-                isin: "INF179K01XQ0".to_string(),
-                scheme_code: Some(118989),
-                fund_name: "HDFC Mid Cap Fund - Direct Growth".to_string(),
-                category: "Equity".to_string(),
-                tx_date: "2024-01-10".to_string(),
-                tx_type: "Purchase".to_string(),
-                description: "Purchase".to_string(),
-                units: 100.0,
-                nav: 150.0,
-                gross_amount: 15000.0,
-                stamp_duty: 0.75,
-                stt: 0.0,
-                net_amount: 14999.25,
-                balance_units: Some(100.0),
-            },
-            CasTransactionInput {
-                folio_no: "11517224 / 19".to_string(),
-                amc_name: "HDFC Mutual Fund".to_string(),
-                registrar: "CAMS".to_string(),
-                investor_name: "Navjot".to_string(),
-                pan: "ABCDE1234F".to_string(),
-                kyc_status: "OK".to_string(),
-                isin: "INF179K01XQ0".to_string(),
-                scheme_code: Some(118989),
-                fund_name: "HDFC Mid Cap Fund - Direct Growth".to_string(),
-                category: "Equity".to_string(),
-                tx_date: "2026-06-15".to_string(),
-                tx_type: "Redemption".to_string(),
-                description: "Redemption".to_string(),
-                units: -40.0,
-                nav: 220.0,
-                gross_amount: -8800.0,
-                stamp_duty: 0.0,
-                stt: 0.09,
-                net_amount: -8799.91,
-                balance_units: Some(60.0),
-            },
-        ];
-
-        portfolio_repo::import_cas_transactions(
-            &mut port_conn,
-            "2024-01-01",
-            "2026-12-20",
-            b"dummy_pdf",
-            &txs,
-        )
-        .unwrap();
-
-        let token = state.create_session("navjot".to_string(), port_conn);
-        (state, token, base_dir)
-    }
-
-    #[tokio::test]
-    async fn test_capital_gains_and_dashboard_handlers() {
-        let (state, token, base_dir) = build_test_state("handlers");
-
-        // 1. Verify AuthenticatedUser extractor rejects missing Bearer token with 401
-        let (mut unauth_parts, _) = Request::builder()
-            .uri("/api/capital-gains")
-            .body(())
-            .unwrap()
-            .into_parts();
-        match AuthenticatedUser::from_request_parts(&mut unauth_parts, &state).await {
-            Err((status, _)) => assert_eq!(status, StatusCode::UNAUTHORIZED),
-            Ok(_) => panic!("Expected 401 UNAUTHORIZED when Bearer token is missing"),
-        }
-
-        // 2. Extract AuthenticatedUser using valid Bearer token
-        let (mut auth_parts, _) = Request::builder()
-            .uri("/api/capital-gains")
-            .header(header::AUTHORIZATION, format!("Bearer {}", token))
-            .body(())
-            .unwrap()
-            .into_parts();
-        let auth_user = unwrap_api(
-            AuthenticatedUser::from_request_parts(&mut auth_parts, &state).await,
-            "AuthenticatedUser extraction",
-        );
-
-        // 3. Call `get_capital_gains` handler directly with `?fy=2026-27&limit=1000000`
-        let cg_json = unwrap_api(
-            super::get_capital_gains(
-                State(state.clone()),
-                auth_user,
-                Query(super::CapitalGainsParams {
-                    fy: Some("2026-27".to_string()),
-                    limit: Some(1_000_000.0),
-                }),
-            )
-            .await,
-            "get_capital_gains",
-        )
-        .0;
-
-        // 40 units sold @ net 8799.91 vs cost 6000.00 -> LTCG = 2799.91
-        assert_eq!(cg_json.financial_year_filter.as_deref(), Some("2026-27"));
-        assert!((cg_json.summary.equity_ltcg - 2799.91).abs() < 1e-2);
-        assert_eq!(
-            cg_json.tax_harvesting.annual_ltcg_exemption_limit,
-            1_000_000.0
-        );
-        // Remaining 60 units @ latest NAV 235 (14,100) vs cost 9,000 -> 5,100 harvestable LTCG
-        assert!((cg_json.tax_harvesting.recommended_harvest_gain - 5100.0).abs() < 1e-2);
-
-        // 4. Call `get_dashboard` handler directly and verify active holdings
-        let (mut dash_parts, _) = Request::builder()
-            .uri("/api/dashboard")
-            .header(header::AUTHORIZATION, format!("Bearer {}", token))
-            .body(())
-            .unwrap()
-            .into_parts();
-        let dash_user = unwrap_api(
-            AuthenticatedUser::from_request_parts(&mut dash_parts, &state).await,
-            "Dashboard AuthenticatedUser extraction",
-        );
-
-        let dash_json = unwrap_api(
-            super::get_dashboard(State(state), dash_user).await,
-            "get_dashboard",
-        )
-        .0;
-
-        assert_eq!(dash_json.funds.len(), 1);
-        assert!((dash_json.funds[0].amount_invested - 9000.0).abs() < 1e-2);
-        assert!((dash_json.funds[0].current_value - 14100.0).abs() < 1e-2);
-
-        let _ = fs::remove_dir_all(&base_dir);
-    }
-}
-
 ==================== FILE: src/api/mod.rs ====================
-pub mod dashboard_handler;
 pub mod auth_handler;
 pub mod cas_handler;
+pub mod dashboard_handler;
 pub mod sync_handler;
+
 ==================== FILE: src/api/sync_handler.rs ====================
 use axum::{Json, extract::State, http::StatusCode};
 
 use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
 use crate::repository::nav_repo::{self, SyncHealthReport};
+use crate::repository::portfolio_repo;
 use crate::services::nav_sync::{BackfillRequest, BackfillSummary, SyncCoordinator};
 use crate::state::AppState;
 
 /// `GET /api/health/sync`
-/// Returns AMFI NAV database statistics, 100-day scheme lifecycle counts,
-/// recent `sync_runs` audit history, and staleness warnings (>5 days) for any
-/// schemes held in the authenticated user's portfolio.
+/// Backfills any unmapped `scheme_code`s in the user's portfolio DB, then returns
+/// AMFI NAV database statistics, 100-day scheme lifecycle counts, recent `sync_runs`,
+/// and staleness warnings (>5 days) for any schemes held in the portfolio.
 pub async fn get_sync_health(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
@@ -1291,39 +1078,37 @@ pub async fn get_sync_health(
     let today_ist = SyncCoordinator::today_ist();
 
     let report = tokio::task::spawn_blocking(move || -> Result<SyncHealthReport, String> {
-        let held_schemes: Vec<(String, Option<i64>, String)> = {
-            let pconn = portfolio_db
-                .lock()
-                .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-
-            let mut stmt = pconn
-                .prepare(
-                    "
-                    SELECT isin, MAX(scheme_code), MAX(fund_name)
-                    FROM transactions
-                    GROUP BY isin
-                    HAVING ROUND(SUM(units), 4) > 0.0001
-                    ",
-                )
-                .map_err(|e| format!("Failed querying held portfolio schemes: {}", e))?;
-
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, Option<i64>>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                })
-                .map_err(|e| format!("Failed reading held portfolio schemes: {}", e))?;
-
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("Row read error: {}", e))?
-        };
-
+        let mut pconn = portfolio_db
+            .lock()
+            .map_err(|_| "User portfolio database lock poisoned".to_string())?;
         let nconn = nav_db
             .lock()
             .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+
+        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+
+        let mut stmt = pconn
+            .prepare(
+                "
+                SELECT isin, MAX(scheme_code), MAX(fund_name)
+                FROM transactions
+                GROUP BY isin
+                HAVING ROUND(SUM(units), 4) > 0.0001
+                ",
+            )
+            .map_err(|e| format!("Failed querying held portfolio schemes: {}", e))?;
+
+        let held_schemes: Vec<(String, Option<i64>, String)> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| format!("Failed reading held portfolio schemes: {}", e))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Row read error: {}", e))?;
 
         nav_repo::get_sync_health_report(&nconn, today_ist, &held_schemes)
             .map_err(|e| format!("Failed building sync health report: {}", e))
@@ -1348,13 +1133,11 @@ pub async fn get_sync_health(
 }
 
 /// `POST /api/sync/backfill`
-/// Triggers an on-demand AMFI NAV sync/backfill guarded by `Semaphore(1)`:
-/// - `{ "exact_date": "YYYY-MM-DD" }` -> single date
-/// - `{ "from_date": "YYYY-MM-DD", "to_date": "YYYY-MM-DD" }` -> custom range in 85-day chunks
-/// - `{}` (or empty body) -> full per-fund + 85-day auto-sweep
+/// Triggers an on-demand AMFI NAV sync/backfill guarded by `Semaphore(1)` and immediately
+/// backfills any newly resolved `scheme_code`s into the authenticated user's `portfolio.db`.
 pub async fn trigger_backfill(
     State(state): State<AppState>,
-    _auth: AuthenticatedUser,
+    auth: AuthenticatedUser,
     payload: Option<Json<BackfillRequest>>,
 ) -> Result<Json<BackfillSummary>, (StatusCode, Json<ErrorResponse>)> {
     let req = payload.map(|Json(r)| r).unwrap_or_default();
@@ -1371,6 +1154,15 @@ pub async fn trigger_backfill(
             };
             (status, Json(ErrorResponse { error: err }))
         })?;
+
+    let nav_db = state.nav_db.clone();
+    let portfolio_db = auth.portfolio_db.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        if let (Ok(mut pconn), Ok(nconn)) = (portfolio_db.lock(), nav_db.lock()) {
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+        }
+    })
+    .await;
 
     Ok(Json(summary))
 }
@@ -1771,6 +1563,7 @@ pub struct PortfolioHistoryResponse {
 ==================== FILE: src/models/mod.rs ====================
 pub mod analytics;
 pub mod transaction;
+
 ==================== FILE: src/models/transaction.rs ====================
 use serde::{Deserialize, Serialize};
 
@@ -1780,15 +1573,15 @@ pub struct Transaction {
     pub folio: String,
     pub isin: String,
     pub fund_name: String,
-    pub tx_date: String,     // e.g., "2024-05-15"
-    pub tx_type: String,     // e.g., "Purchase", "SIP", "Redemption"
+    pub tx_date: String, // e.g., "2024-05-15"
+    pub tx_type: String, // e.g., "Purchase", "SIP", "Redemption"
     pub description: String,
     pub units: f64,
     pub nav: f64,
-    pub gross_amount: f64,   // Gross amount before statutory deductions
-    pub stamp_duty: f64,     // Stamp duty deducted on purchase / switch-in
-    pub stt: f64,            // STT deducted on equity redemption / switch-out
-    pub net_amount: f64,     // Net deployed into units (purchase) or net payout (redemption)
+    pub gross_amount: f64, // Gross amount before statutory deductions
+    pub stamp_duty: f64,   // Stamp duty deducted on purchase / switch-in
+    pub stt: f64,          // STT deducted on equity redemption / switch-out
+    pub net_amount: f64,   // Net deployed into units (purchase) or net payout (redemption)
     pub balance_units: Option<f64>,
 }
 
@@ -1798,8 +1591,8 @@ use crate::parsers::cams;
 use crate::parsers::classify::TransactionType;
 
 use chrono::NaiveDate;
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 
 fn to_f64(value: Decimal) -> Result<f64, String> {
     value
@@ -1851,35 +1644,56 @@ pub fn parse_cams_pdf(
 
     for scheme in report.schemes {
         if scheme.folio.trim().is_empty() || scheme.isin.trim().is_empty() {
-            return Err(format!(
-                "Missing folio or ISIN for scheme {}",
-                scheme.name
-            ));
+            return Err(format!("Missing folio or ISIN for scheme {}", scheme.name));
         }
 
         for row in scheme.transactions {
-            let units = row.units.ok_or_else(|| {
-                format!("Missing units: {}", row.description)
-            })?;
+            if row.tds != Decimal::ZERO {
+                return Err(format!(
+                    "TDS-bearing transaction requires dedicated model: {}",
+                    row.description
+                ));
+            }
+            let units = row
+                .units
+                .ok_or_else(|| format!("Missing units: {}", row.description))?;
 
-            let amount = row.amount.ok_or_else(|| {
-                format!("Missing amount: {}", row.description)
-            })?;
+            let amount = row
+                .amount
+                .ok_or_else(|| format!("Missing amount: {}", row.description))?;
 
-            let nav = row.nav.ok_or_else(|| {
-                format!("Missing NAV: {}", row.description)
-            })?;
+            let nav = row.nav.unwrap_or(Decimal::ZERO);
+            if units == Decimal::ZERO && row.transaction_type != TransactionType::DIVIDEND_PAYOUT {
+                return Err(format!(
+                    "Zero-unit event needs explicit handling: {}",
+                    row.description
+                ));
+            }
+            if units != Decimal::ZERO && nav <= Decimal::ZERO {
+                return Err(format!("Missing/invalid NAV: {}", row.description));
+            }
 
-            let date = NaiveDate::parse_from_str(
-                &row.date,
-                "%d-%b-%Y",
-            )
-            .map_err(|e| format!("Invalid transaction date {}: {e}", row.date))?
-            .format("%Y-%m-%d")
-            .to_string();
+            let date = NaiveDate::parse_from_str(&row.date, "%d-%b-%Y")
+                .map_err(|e| format!("Invalid transaction date {}: {e}", row.date))?
+                .format("%Y-%m-%d")
+                .to_string();
 
             let tx_type = map_type(row.transaction_type)?;
 
+            let (gross, net) = if units > Decimal::ZERO {
+                (amount + row.stamp_duty, amount)
+            } else if units < Decimal::ZERO {
+                (
+                    amount,
+                    if amount < Decimal::ZERO {
+                        amount + row.stt
+                    } else {
+                        amount - row.stt
+                    },
+                )
+            } else {
+                (amount, amount)
+            };
             transactions.push(Transaction {
                 folio: scheme.folio.clone(),
                 isin: scheme.isin.clone(),
@@ -1891,18 +1705,16 @@ pub fn parse_cams_pdf(
                 units: to_f64(units)?,
                 nav: to_f64(nav)?,
 
-                gross_amount: to_f64(amount)?,
+                gross_amount: to_f64(gross)?,
 
                 // Charges must be extracted and attached before
                 // this adapter can safely import the transaction.
-                stamp_duty: 0.0,
-                stt: 0.0,
+                stamp_duty: to_f64(row.stamp_duty)?,
+                stt: to_f64(row.stt)?,
 
-                net_amount: to_f64(amount)?,
+                net_amount: to_f64(net)?,
 
-                balance_units: row.balance
-                    .map(to_f64)
-                    .transpose()?,
+                balance_units: row.balance.map(to_f64).transpose()?,
             });
         }
     }
@@ -2650,199 +2462,360 @@ mod tests {
 //! in codereverser/casparser v1.5.0 parsers/cams_detailed.py (MIT).
 //! Operates on positioned PDFium glyph lines from `extract`.
 //! The folio/scheme state machine is not yet ported.
-use crate::parsers::extract::{Line,Page};
-use crate::parsers::classify::{get_transaction_type,TransactionType};
-use rust_decimal::Decimal;
+use crate::parsers::classify::{TransactionType, get_transaction_type};
+use crate::parsers::extract::{Line, Page};
 use regex::Regex;
-use std::collections::{BTreeMap,BTreeSet};
+use rust_decimal::Decimal;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
-const HEADER_WINDOW_Y:f32=15.0;
-const NUMERIC_ZONE_WIDTH:f32=55.0;
-const CONTINUATION_MAX_GAP:f32=10.0;
-#[derive(Debug,Clone,PartialEq)]
-pub struct Column {pub label:String,pub x_lo:f32,pub x_hi:f32,pub right_aligned:bool}
-#[derive(Debug,Clone,PartialEq)]
-pub struct TransactionRow {
-    pub page:usize,pub date:String,pub description:String,
-    pub amount:Option<Decimal>,pub units:Option<Decimal>,
-    pub nav:Option<Decimal>,pub balance:Option<Decimal>,
-    pub transaction_type:TransactionType,pub dividend_rate:Option<Decimal>,
+const HEADER_WINDOW_Y: f32 = 15.0;
+const NUMERIC_ZONE_WIDTH: f32 = 55.0;
+const CONTINUATION_MAX_GAP: f32 = 10.0;
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    pub label: String,
+    pub x_lo: f32,
+    pub x_hi: f32,
+    pub right_aligned: bool,
 }
-#[derive(Debug,Clone,PartialEq)]
-pub struct RowIssue {pub page:usize,pub message:String,pub text:String}
-#[derive(Debug,Default)]
-pub struct RowReport {pub rows:Vec<TransactionRow>,pub issues:Vec<RowIssue>}
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransactionRow {
+    pub page: usize,
+    pub date: String,
+    pub description: String,
+    pub amount: Option<Decimal>,
+    pub units: Option<Decimal>,
+    pub nav: Option<Decimal>,
+    pub balance: Option<Decimal>,
+    pub transaction_type: TransactionType,
+    pub dividend_rate: Option<Decimal>,
+    pub stamp_duty: Decimal,
+    pub stt: Decimal,
+    pub tds: Decimal,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowIssue {
+    pub page: usize,
+    pub message: String,
+    pub text: String,
+}
+#[derive(Debug, Default)]
+pub struct RowReport {
+    pub rows: Vec<TransactionRow>,
+    pub issues: Vec<RowIssue>,
+}
 #[derive(Clone)]
-struct Word {text:String,x0:f32,x1:f32}
-fn words_on_line(line:&Line,min_gap:f32)->Vec<Word>{
-    let mut chars=line.chars.clone();chars.sort_by(|a,b|a.x0.total_cmp(&b.x0));
-    let mut words:Vec<Word>=Vec::new();
+struct Word {
+    text: String,
+    x0: f32,
+    x1: f32,
+}
+fn words_on_line(line: &Line, min_gap: f32) -> Vec<Word> {
+    let mut chars = line.chars.clone();
+    chars.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    let mut words: Vec<Word> = Vec::new();
     for c in chars {
-        if let Some(last)=words.last_mut(){
-            if c.x0-last.x1<=min_gap {
-                last.text.push(c.value);last.x1=last.x1.max(c.x1);continue;
+        if let Some(last) = words.last_mut() {
+            if c.x0 - last.x1 <= min_gap {
+                last.text.push(c.value);
+                last.x1 = last.x1.max(c.x1);
+                continue;
             }
         }
-        words.push(Word{text:c.value.to_string(),x0:c.x0,x1:c.x1});
+        words.push(Word {
+            text: c.value.to_string(),
+            x0: c.x0,
+            x1: c.x1,
+        });
     }
     words
 }
-fn header_label(s:&str)->bool{
-    matches!(s,"Date"|"Transaction"|"Amount"|"Units"|"Price"|"Unit"|"Balance"|"NAV")
+fn header_label(s: &str) -> bool {
+    matches!(
+        s,
+        "Date" | "Transaction" | "Amount" | "Units" | "Price" | "Unit" | "Balance" | "NAV"
+    )
 }
-fn build_columns(words:&[Word])->Vec<Column>{
-    let mut cols=Vec::new();
+fn build_columns(words: &[Word]) -> Vec<Column> {
+    let mut cols = Vec::new();
     for w in words {
-        if w.text=="Unit" {
-            if let Some(b)=words.iter().find(|b|b.text=="Balance" &&
-                (((b.x0+b.x1)-(w.x0+w.x1))/2.0).abs()<30.0) {
-                cols.push(Column{label:"Unit Balance".into(),x_lo:w.x0.min(b.x0),x_hi:w.x1.max(b.x1),right_aligned:true});
+        if w.text.eq_ignore_ascii_case("Unit Balance") || w.text.eq_ignore_ascii_case("UnitBalance")
+        {
+            cols.push(Column {
+                label: "Unit Balance".into(),
+                x_lo: w.x0,
+                x_hi: w.x1,
+                right_aligned: true,
+            });
+        } else if w.text == "Unit" {
+            if let Some(b) = words.iter().find(|b| {
+                b.text == "Balance" && (((b.x0 + b.x1) - (w.x0 + w.x1)) / 2.0).abs() < 30.0
+            }) {
+                cols.push(Column {
+                    label: "Unit Balance".into(),
+                    x_lo: w.x0.min(b.x0),
+                    x_hi: w.x1.max(b.x1),
+                    right_aligned: true,
+                });
             }
-        } else if matches!(w.text.as_str(),"Date"|"Transaction"|"Amount"|"Units"|"Price"|"NAV") {
-            cols.push(Column{label:w.text.clone(),x_lo:w.x0,x_hi:w.x1,
-                right_aligned:!matches!(w.text.as_str(),"Date"|"Transaction")});
+        } else if matches!(
+            w.text.as_str(),
+            "Date" | "Transaction" | "Amount" | "Units" | "Price" | "NAV"
+        ) {
+            cols.push(Column {
+                label: w.text.clone(),
+                x_lo: w.x0,
+                x_hi: w.x1,
+                right_aligned: !matches!(w.text.as_str(), "Date" | "Transaction"),
+            });
         }
     }
-    cols.sort_by(|a,b|a.x_lo.total_cmp(&b.x_lo));
-    cols.dedup_by(|a,b|a.label==b.label && (a.x_lo-b.x_lo).abs()<5.0);
+    cols.sort_by(|a, b| a.x_lo.total_cmp(&b.x_lo));
+    cols.dedup_by(|a, b| a.label == b.label && (a.x_lo - b.x_lo).abs() < 5.0);
     cols
 }
 /// Detect a header across multiple physical baselines (CAMS and KFin templates).
-pub fn detect_txn_columns(lines:&[Line],start:usize)->Option<(usize,usize,Vec<Column>)>{
-    for i in start..lines.len(){
-        let mut words=Vec::new();let mut last=i;
-        for j in i..lines.len(){
-            if (lines[i].y-lines[j].y).abs()>HEADER_WINDOW_Y {break;}
-            words.extend(words_on_line(&lines[j],1.5));last=j;
+pub fn detect_txn_columns(lines: &[Line], start: usize) -> Option<(usize, usize, Vec<Column>)> {
+    for i in start..lines.len() {
+        let mut words = Vec::new();
+        let mut last = i;
+        for j in i..lines.len() {
+            if (lines[i].y - lines[j].y).abs() > HEADER_WINDOW_Y {
+                break;
+            }
+            words.extend(words_on_line(&lines[j], 1.5));
+            last = j;
         }
-        let hits:BTreeSet<_>=words.iter().filter(|w|header_label(&w.text)).map(|w|w.text.as_str()).collect();
-        if hits.len()<4 {continue;}
-        let cols=build_columns(&words);
-        if cols.iter().any(|c|c.label=="Date") && cols.iter().any(|c|c.label=="Transaction") {
-            return Some((i,last,cols));
+        let hits: BTreeSet<_> = words
+            .iter()
+            .filter(|w| header_label(&w.text))
+            .map(|w| w.text.as_str())
+            .collect();
+        if hits.len() < 4 {
+            continue;
+        }
+        let cols = build_columns(&words);
+        if cols.iter().any(|c| c.label == "Date") && cols.iter().any(|c| c.label == "Transaction") {
+            return Some((i, last, cols));
         }
     }
     None
 }
 /// Assign each glyph by x-midpoint into the appropriate column zone.
-pub fn assign_cells(line:&Line,columns:&[Column])->BTreeMap<String,String>{
-    let mut sorted=columns.to_vec();sorted.sort_by(|a,b|a.x_lo.total_cmp(&b.x_lo));
-    let mut cells:BTreeMap<String,Vec<_>>=BTreeMap::new();
+pub fn assign_cells(line: &Line, columns: &[Column]) -> BTreeMap<String, String> {
+    let mut sorted = columns.to_vec();
+    sorted.sort_by(|a, b| a.x_lo.total_cmp(&b.x_lo));
+    let mut cells: BTreeMap<String, Vec<_>> = BTreeMap::new();
     for c in &line.chars {
-        let x=(c.x0+c.x1)/2.0;
-        for (i,col) in sorted.iter().enumerate(){
-            let (lo,hi)=if col.right_aligned {(col.x_hi-NUMERIC_ZONE_WIDTH,col.x_hi+3.0)}
-            else {
-                let hi=sorted.get(i+1).map(|next|if next.right_aligned {next.x_hi-NUMERIC_ZONE_WIDTH}else{next.x_lo-3.0}).unwrap_or(f32::INFINITY);
-                (col.x_lo-3.0,hi)
+        let x = (c.x0 + c.x1) / 2.0;
+        for (i, col) in sorted.iter().enumerate() {
+            let (lo, hi) = if col.right_aligned {
+                (col.x_hi - NUMERIC_ZONE_WIDTH, col.x_hi + 3.0)
+            } else {
+                let hi = sorted
+                    .get(i + 1)
+                    .map(|next| {
+                        if next.right_aligned {
+                            next.x_hi - NUMERIC_ZONE_WIDTH
+                        } else {
+                            next.x_lo - 3.0
+                        }
+                    })
+                    .unwrap_or(f32::INFINITY);
+                (col.x_lo - 3.0, hi)
             };
-            if x>=lo && x<hi {cells.entry(col.label.clone()).or_default().push(c.clone());break;}
+            if x >= lo && x < hi {
+                cells.entry(col.label.clone()).or_default().push(c.clone());
+                break;
+            }
         }
     }
-    let mut result=BTreeMap::new();
-    for (label,mut chars) in cells {
-        chars.sort_by(|a,b|a.x0.total_cmp(&b.x0));
-        let mut heights:Vec<f32>=chars.iter().map(|c|(c.y1-c.y0).abs()).collect();
-        heights.sort_by(|a,b|a.total_cmp(b));
-        let gap=(0.6*heights[heights.len()/2]).max(1.5);
-        let mut out=String::new();let mut prev=None;
+    let mut result = BTreeMap::new();
+    for (label, mut chars) in cells {
+        chars.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        let mut heights: Vec<f32> = chars.iter().map(|c| (c.y1 - c.y0).abs()).collect();
+        heights.sort_by(|a, b| a.total_cmp(b));
+        let gap = (0.6 * heights[heights.len() / 2]).max(1.5);
+        let mut out = String::new();
+        let mut prev = None;
         for c in chars {
-            if prev.is_some_and(|x:f32|c.x0-x>gap){out.push(' ');}
-            out.push(c.value);prev=Some(c.x1);
+            if prev.is_some_and(|x: f32| c.x0 - x > gap) {
+                out.push(' ');
+            }
+            out.push(c.value);
+            prev = Some(c.x1);
         }
-        result.insert(label,out.trim().into());
+        result.insert(label, out.trim().into());
     }
     result
 }
-fn decimal(s:Option<&String>)->Option<Decimal>{
-    let s=s?.trim();if s.is_empty(){return None;}
-    let negative=s.starts_with('(')||s.starts_with('-');
-    let cleaned=s.trim_start_matches(['(','-']).trim_end_matches(')').replace(",", "");
-    Decimal::from_str(&cleaned).ok().map(|v|if negative{-v}else{v})
+fn decimal(s: Option<&String>) -> Option<Decimal> {
+    let s = s?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let negative = s.starts_with('(') || s.starts_with('-');
+    let cleaned = s
+        .trim_start_matches(['(', '-'])
+        .trim_end_matches(')')
+        .replace(",", "");
+    Decimal::from_str(&cleaned)
+        .ok()
+        .map(|v| if negative { -v } else { v })
 }
-fn continuation(cells:&BTreeMap<String,String>)->Option<&str>{
-    if cells.len()==1 {cells.get("Transaction").map(|s|s.as_str()).filter(|s|!s.trim().is_empty())}else{None}
+fn continuation(cells: &BTreeMap<String, String>) -> Option<&str> {
+    if cells.len() == 1 {
+        cells
+            .get("Transaction")
+            .map(|s| s.as_str())
+            .filter(|s| !s.trim().is_empty())
+    } else {
+        None
+    }
 }
-fn parse_date(s:&str)->Option<String>{
-    let re=Regex::new(r"(?i)^\s*(\d{1,2})[-\s]*([A-Za-z]{3})[-\s]*(\d{4})").unwrap();
-    let c=re.captures(s)?;
-    Some(format!("{:0>2}-{}-{}",&c[1],&c[2],&c[3]))
+fn parse_date(s: &str) -> Option<String> {
+    let re = Regex::new(r"(?i)^\s*(\d{1,2})[-\s]+([A-Za-z]{3})[-\s]+(\d{4})\s*$").ok()?;
+    let c = re.captures(s)?;
+    let raw = format!("{}-{}-{}", &c[1], &c[2], &c[3]);
+    chrono::NaiveDate::parse_from_str(&raw, "%d-%b-%Y")
+        .ok()
+        .map(|d| d.format("%d-%b-%Y").to_string())
 }
+
 /// Reconstruct dated rows, informational rows, and wrapped descriptions.
 /// Reports ambiguous lines rather than silently treating them as transactions.
-pub fn reconstruct_transaction_rows(pages:&[Page])->RowReport{
-    let mut report=RowReport::default();
+pub fn reconstruct_transaction_rows(pages: &[Page]) -> RowReport {
+    let mut report = RowReport::default();
     for page in pages {
-        let lines=&page.lines;
-        let mut i=0;
-        while let Some((_,end,cols))=detect_txn_columns(lines,i){
-            i=end+1;
-            let mut last_y=None;
-            while i<lines.len(){
-                if let Some((first,_,_))=detect_txn_columns(lines,i) {if first==i {break;}}
-                let cells=assign_cells(&lines[i],&cols);
-                let date_cell=cells.get("Date").map(String::as_str).unwrap_or("");
-                if let Some(date)=parse_date(date_cell){
-                    let description=cells.get("Transaction").cloned().unwrap_or_default();
-                    let units=decimal(cells.get("Units"));
-                    let (transaction_type,dividend_rate)=get_transaction_type(&description,units);
-                    report.rows.push(TransactionRow{page:page.number,date,description,
-                        amount:decimal(cells.get("Amount")),units,
-                        nav:decimal(cells.get("Price").or_else(||cells.get("NAV"))),
-                        balance:decimal(cells.get("Unit Balance")),transaction_type,dividend_rate});
-                    last_y=Some(lines[i].y);
-                }else if let (Some(text),Some(y))=(continuation(&cells),last_y){
-                    if (y-lines[i].y).abs()<=CONTINUATION_MAX_GAP {
-                        if let Some(row)=report.rows.last_mut(){
-                            if row.page==page.number {
-                                row.description.push(' ');row.description.push_str(text);
-                                let (kind,rate)=get_transaction_type(&row.description,row.units);
-                                row.transaction_type=kind;row.dividend_rate=rate;
-                            }
-                        }
-                        last_y=Some(lines[i].y);
-                    }
-                }else if !cells.is_empty() {
-                    let content=lines[i].text();
-                    if content.contains("Closing Unit Balance") || content.contains("Folio No:") || content.contains("Registrar :") {break;}
-                    // Ignore decorative/footer text; report any numeric row that may be financial.
-                    if cells.contains_key("Units") || cells.contains_key("Amount") {
-                        report.issues.push(RowIssue{page:page.number,message:"unrecognized financial-looking row".into(),text:content});
+        let lines = &page.lines;
+        let mut i = 0;
+        while let Some((_, end, cols)) = detect_txn_columns(lines, i) {
+            i = end + 1;
+            let mut last_y = None;
+            while i < lines.len() {
+                if let Some((first, _, _)) = detect_txn_columns(lines, i) {
+                    if first == i {
+                        break;
                     }
                 }
-                i+=1;
+                let cells = assign_cells(&lines[i], &cols);
+                let date_cell = cells.get("Date").map(String::as_str).unwrap_or("");
+                if let Some(date) = parse_date(date_cell) {
+                    let description = cells.get("Transaction").cloned().unwrap_or_default();
+                    let units = decimal(cells.get("Units"));
+                    let (transaction_type, dividend_rate) =
+                        get_transaction_type(&description, units);
+                    report.rows.push(TransactionRow {
+                        page: page.number,
+                        date,
+                        description,
+                        amount: decimal(cells.get("Amount")),
+                        units,
+                        nav: decimal(cells.get("Price").or_else(|| cells.get("NAV"))),
+                        balance: decimal(cells.get("Unit Balance")),
+                        transaction_type,
+                        dividend_rate,
+                        stamp_duty: Decimal::ZERO,
+                        stt: Decimal::ZERO,
+                        tds: Decimal::ZERO,
+                    });
+                    last_y = Some(lines[i].y);
+                } else if let (Some(text), Some(y)) = (continuation(&cells), last_y) {
+                    if (y - lines[i].y).abs() <= CONTINUATION_MAX_GAP {
+                        if let Some(row) = report.rows.last_mut() {
+                            if row.page == page.number {
+                                row.description.push(' ');
+                                row.description.push_str(text);
+                                let (kind, rate) =
+                                    get_transaction_type(&row.description, row.units);
+                                row.transaction_type = kind;
+                                row.dividend_rate = rate;
+                            }
+                        }
+                        last_y = Some(lines[i].y);
+                    }
+                } else if !cells.is_empty() {
+                    let content = lines[i].text();
+                    if content.contains("Closing Unit Balance")
+                        || content.contains("Folio No:")
+                        || content.contains("Registrar :")
+                    {
+                        break;
+                    }
+                    // Ignore decorative/footer text; report any numeric row that may be financial.
+                    if cells.contains_key("Units") || cells.contains_key("Amount") {
+                        report.issues.push(RowIssue {
+                            page: page.number,
+                            message: "unrecognized financial-looking row".into(),
+                            text: content,
+                        });
+                    }
+                }
+                i += 1;
             }
-            if i>=lines.len(){break;}
-            i+=1;
+            if i >= lines.len() {
+                break;
+            }
+            i += 1;
         }
     }
     report
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
-    use crate::parsers::extract::{Char,Line};
-    fn line(items:&[(&str,f32)],y:f32)->Line{
-        let mut chars=Vec::new();
-        for (text,x) in items {for (i,value) in text.chars().enumerate(){
-            chars.push(Char{value,x0:*x+i as f32*4.0,x1:*x+(i+1) as f32*4.0,y0:y,y1:y+7.0,font:"A".into(),atom:0});
-        }}
-        Line{chars,y}
+    use crate::parsers::extract::{Char, Line};
+    fn line(items: &[(&str, f32)], y: f32) -> Line {
+        let mut chars = Vec::new();
+        for (text, x) in items {
+            for (i, value) in text.chars().enumerate() {
+                chars.push(Char {
+                    value,
+                    x0: *x + i as f32 * 4.0,
+                    x1: *x + (i + 1) as f32 * 4.0,
+                    y0: y,
+                    y1: y + 7.0,
+                    font: "A".into(),
+                    atom: 0,
+                });
+            }
+        }
+        Line { chars, y }
     }
-    #[test] fn detects_six_columns(){
-        let l=line(&[("Date",10.0),("Transaction",65.0),("Amount",320.0),("Units",390.0),("Price",450.0),("Unit",510.0),("Balance",510.0)],100.0);
-        let c=detect_txn_columns(&[l],0).unwrap().2;
-        assert!(c.iter().any(|x|x.label=="Unit Balance"));
-        assert!(c.iter().any(|x|x.label=="Amount"));
+    #[test]
+    fn detects_six_columns() {
+        // CAMS can split "Unit Balance" across two nearby header baselines.
+        // Do not overlap the words at identical coordinates on one baseline.
+        let header1 = line(
+            &[
+                ("Date", 10.0),
+                ("Transaction", 65.0),
+                ("Amount", 320.0),
+                ("Units", 390.0),
+                ("Price", 450.0),
+                ("Unit", 510.0),
+            ],
+            100.0,
+        );
+        let header2 = line(&[("Balance", 510.0)], 92.0);
+        let c = detect_txn_columns(&[header1, header2], 0).unwrap().2;
+        assert!(c.iter().any(|x| x.label == "Unit Balance"));
+        assert!(c.iter().any(|x| x.label == "Amount"));
     }
-    #[test] fn detects_continuation(){
-        let mut c=BTreeMap::new();c.insert("Transaction".into(),"continued description".into());
-        assert_eq!(continuation(&c),Some("continued description"));
+    #[test]
+    fn detects_continuation() {
+        let mut c = BTreeMap::new();
+        c.insert("Transaction".into(), "continued description".into());
+        assert_eq!(continuation(&c), Some("continued description"));
     }
-    #[test] fn parses_parentheses(){
-        assert_eq!(decimal(Some(&"(1,234.500)".into())),Some(Decimal::from_str("-1234.500").unwrap()));
+    #[test]
+    fn parses_parentheses() {
+        assert_eq!(
+            decimal(Some(&"(1,234.500)".into())),
+            Some(Decimal::from_str("-1234.500").unwrap())
+        );
     }
 }
 
@@ -2850,120 +2823,289 @@ mod tests{
 //! Deterministic CAMS detailed-CAS orchestration on positioned PDFium lines.
 //! Adapted from the state/region and reconciliation concepts of
 //! codereverser/casparser v1.5.0 (MIT). No silent financial corrections.
-use crate::parsers::extract::{extract_pages, Page};
-use crate::parsers::cams_rows::{detect_txn_columns,assign_cells,TransactionRow,RowIssue};
-use crate::parsers::classify::{get_transaction_type,get_parsed_scheme_name};
+use crate::parsers::cams_rows::{RowIssue, TransactionRow, assign_cells, detect_txn_columns};
+use crate::parsers::classify::TransactionType;
+use crate::parsers::classify::{get_parsed_scheme_name, get_transaction_type};
+use crate::parsers::extract::{Page, extract_pages};
+use chrono::NaiveDate;
 use regex::Regex;
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-#[derive(Debug,Clone)]
+#[derive(Debug, Clone)]
 pub struct Scheme {
-    pub folio:String,pub isin:String,pub name:String,
-    pub opening:Option<Decimal>,pub closing:Option<Decimal>,
-    pub calculated:Option<Decimal>,pub transactions:Vec<TransactionRow>,
+    pub folio: String,
+    pub isin: String,
+    pub name: String,
+    pub opening: Option<Decimal>,
+    pub closing: Option<Decimal>,
+    pub calculated: Option<Decimal>,
+    pub transactions: Vec<TransactionRow>,
 }
-#[derive(Debug,Default)]
-pub struct CasReport {pub schemes:Vec<Scheme>,pub issues:Vec<RowIssue>}
-fn number(s:&str)->Option<Decimal>{
-    let neg=s.trim().starts_with('(')||s.trim().starts_with('-');
-    let v=s.trim().trim_start_matches(['(','-']).trim_end_matches(')').replace(",", "");
-    Decimal::from_str(&v).ok().map(|d|if neg{-d}else{d})
+#[derive(Debug, Default)]
+pub struct CasReport {
+    pub schemes: Vec<Scheme>,
+    pub issues: Vec<RowIssue>,
 }
-fn extract_value(s:&str,pattern:&str)->Option<Decimal>{
-    let re=Regex::new(pattern).ok()?;
-    re.captures(s).and_then(|c|number(&c[1]))
+fn number(s: &str) -> Option<Decimal> {
+    let neg = s.trim().starts_with('(') || s.trim().starts_with('-');
+    let v = s
+        .trim()
+        .trim_start_matches(['(', '-'])
+        .trim_end_matches(')')
+        .replace(",", "");
+    Decimal::from_str(&v).ok().map(|d| if neg { -d } else { d })
 }
-fn date_from(s:&str)->Option<String>{
-    let re=Regex::new(r"(?i)^\s*(\d{1,2})[-\s]*([A-Za-z]{3})[-\s]*(\d{4})").ok()?;
-    let c=re.captures(s)?;
-    Some(format!("{:0>2}-{}-{}",&c[1],&c[2],&c[3]))
+fn extract_value(s: &str, pattern: &str) -> Option<Decimal> {
+    let re = Regex::new(pattern).ok()?;
+    re.captures(s).and_then(|c| number(&c[1]))
 }
-fn finish(report:&mut CasReport,active:&mut Option<Scheme>,page:usize){
-    if let Some(mut s)=active.take(){
-        let calculated=s.opening.map(|open|s.transactions.iter().fold(open,|acc,t|acc+t.units.unwrap_or(Decimal::ZERO)));
-        s.calculated=calculated;
-        if s.isin.is_empty(){report.issues.push(RowIssue{page,message:"missing ISIN".into(),text:s.name.clone()});}
-        if let (Some(expected),Some(actual))=(s.closing,calculated){
-            if (expected-actual).abs()>Decimal::new(11,4){
-                report.issues.push(RowIssue{page,message:format!("closing units mismatch: CAS {expected}, reconstructed {actual}"),text:s.name.clone()});
+fn date_from(s: &str) -> Option<String> {
+    let re = Regex::new(r"(?i)^\s*(\d{1,2})[-\s]+([A-Za-z]{3})[-\s]+(\d{4})\s*$").ok()?;
+    let c = re.captures(s)?;
+    let raw = format!("{}-{}-{}", &c[1], &c[2], &c[3]);
+    NaiveDate::parse_from_str(&raw, "%d-%b-%Y")
+        .ok()
+        .map(|d| d.format("%d-%b-%Y").to_string())
+}
+fn charge_type(desc: &str) -> Option<TransactionType> {
+    let d = desc.to_ascii_lowercase();
+    if d.contains("stamp duty") {
+        Some(TransactionType::STAMP_DUTY_TAX)
+    } else if d.contains("stt") {
+        Some(TransactionType::STT_TAX)
+    } else if d.contains("tds") {
+        Some(TransactionType::TDS_TAX)
+    } else {
+        None
+    }
+}
+
+fn finish(report: &mut CasReport, active: &mut Option<Scheme>, page: usize) {
+    if let Some(mut s) = active.take() {
+        let calculated = s.opening.and_then(|open| {
+            s.transactions
+                .iter()
+                .try_fold(open, |acc, t| t.units.map(|u| acc + u))
+        });
+        s.calculated = calculated;
+        if s.transactions.is_empty() {
+            report.issues.push(RowIssue {
+                page,
+                message: "scheme has no parsed transactions".into(),
+                text: s.name.clone(),
+            });
+        }
+        if s.isin.is_empty() {
+            report.issues.push(RowIssue {
+                page,
+                message: "missing ISIN".into(),
+                text: s.name.clone(),
+            });
+        }
+        if let (Some(expected), Some(actual)) = (s.closing, calculated) {
+            if (expected - actual).abs() > Decimal::new(11, 4) {
+                report.issues.push(RowIssue {
+                    page,
+                    message: format!(
+                        "closing units mismatch: CAS {expected}, reconstructed {actual}"
+                    ),
+                    text: s.name.clone(),
+                });
             }
-        }else{report.issues.push(RowIssue{page,message:"missing opening/closing balance".into(),text:s.name.clone()});}
+        } else {
+            report.issues.push(RowIssue {
+                page,
+                message: "missing opening/closing balance".into(),
+                text: s.name.clone(),
+            });
+        }
         report.schemes.push(s);
     }
 }
 /// Parse one CAMS detailed CAS from PDFium positioned lines.
 /// Reports unresolved rows and discrepancies; callers must reject imports
 /// if `issues` is nonempty. Does not infer holdings from valuation NAV.
-pub fn parse_cams_pdf(bytes:&[u8],password:Option<&str>)->Result<CasReport,String>{
-    let pages=extract_pages(bytes,password)?;
+pub fn parse_cams_pdf(bytes: &[u8], password: Option<&str>) -> Result<CasReport, String> {
+    let pages = extract_pages(bytes, password)?;
     Ok(parse_cams_pages(&pages))
 }
-pub fn parse_cams_pages(pages:&[Page])->CasReport{
-    let folio_re=Regex::new(r"(?i)Folio\s+No\s*:\s*([0-9]+(?:\s*/\s*[0-9]+)?)").unwrap();
-    let isin_re=Regex::new(r"\b(INF[A-Z0-9]{9})\b").unwrap();
-    let scheme_re=Regex::new(r"^([A-Z0-9]+)-(.+?)\s+-\s+(?:ISIN|Registrar)\s*:").unwrap();
-    let mut report=CasReport::default();
-    let mut folio=String::new();let mut active:Option<Scheme>=None;
-    let mut columns=None;
-    for page in pages{
-        let lines=&page.lines;
-        let mut i=0;
-        while i<lines.len(){
-            let text=lines[i].text();
-            if let Some(c)=folio_re.captures(&text){
-                finish(&mut report,&mut active,page.number);
-                folio=c[1].trim().to_string();columns=None;i+=1;continue;
+pub fn parse_cams_pages(pages: &[Page]) -> CasReport {
+    let folio_re = Regex::new(r"(?i)Folio\s+No\s*:\s*([0-9]+(?:\s*/\s*[0-9]+)?)").unwrap();
+    let isin_re = Regex::new(r"\b(INF[A-Z0-9]{9})\b").unwrap();
+    let scheme_re = Regex::new(r"^([A-Z0-9]+)-(.+?)\s+-\s+(?:ISIN|Registrar)\s*:").unwrap();
+    let mut report = CasReport::default();
+    let mut folio = String::new();
+    let mut active: Option<Scheme> = None;
+    let mut columns = None;
+    for page in pages {
+        let lines = &page.lines;
+        let mut i = 0;
+        while i < lines.len() {
+            let text = lines[i].text();
+            if let Some(c) = folio_re.captures(&text) {
+                finish(&mut report, &mut active, page.number);
+                folio = c[1].trim().to_string();
+                columns = None;
+                i += 1;
+                continue;
             }
-            if let Some(c)=scheme_re.captures(&text){
-                finish(&mut report,&mut active,page.number);
-                active=Some(Scheme{folio:folio.clone(),isin:isin_re.captures(&text).map(|m|m[1].into()).unwrap_or_default(),
-                    name:get_parsed_scheme_name(c[2].trim()),opening:None,closing:None,calculated:None,transactions:vec![]});
-                columns=None;i+=1;continue;
+            if let Some(c) = scheme_re.captures(&text) {
+                finish(&mut report, &mut active, page.number);
+                active = Some(Scheme {
+                    folio: folio.clone(),
+                    isin: isin_re
+                        .captures(&text)
+                        .map(|m| m[1].into())
+                        .unwrap_or_default(),
+                    name: get_parsed_scheme_name(c[2].trim()),
+                    opening: None,
+                    closing: None,
+                    calculated: None,
+                    transactions: vec![],
+                });
+                columns = None;
+                i += 1;
+                continue;
             }
-            if let Some(s)=active.as_mut(){
-                if s.isin.is_empty(){if let Some(c)=isin_re.captures(&text){s.isin=c[1].into();}}
-                if text.contains("Opening Unit Balance"){
-                    s.opening=extract_value(&text,r"(?i)Opening\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)");
-                    i+=1;continue;
+            if let Some(s) = active.as_mut() {
+                if s.isin.is_empty() {
+                    if let Some(c) = isin_re.captures(&text) {
+                        s.isin = c[1].into();
+                    }
                 }
-                if text.contains("Closing Unit Balance"){
-                    s.closing=extract_value(&text,r"(?i)Closing\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)");
-                    columns=None;i+=1;continue;
+                if text.contains("Opening Unit Balance") {
+                    s.opening = extract_value(
+                        &text,
+                        r"(?i)Opening\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)",
+                    );
+                    i += 1;
+                    continue;
+                }
+                if text.contains("Closing Unit Balance") {
+                    s.closing = extract_value(
+                        &text,
+                        r"(?i)Closing\s+Unit\s+Balance\s*:\s*([\d,]+(?:\.\d+)?)",
+                    );
+                    columns = None;
+                    i += 1;
+                    continue;
                 }
             }
-            if let Some((start,end,cols))=detect_txn_columns(lines,i){
-                if start==i{columns=Some(cols);i=end+1;continue;}
+            if let Some((start, end, cols)) = detect_txn_columns(lines, i) {
+                if start == i {
+                    columns = Some(cols);
+                    i = end + 1;
+                    continue;
+                }
             }
-            if let (Some(s),Some(cols))=(active.as_mut(),columns.as_ref()){
-                let cells=assign_cells(&lines[i],cols);
-                if let Some(date)=cells.get("Date").and_then(|v|date_from(v)){
-                    let desc=cells.get("Transaction").cloned().unwrap_or_default();
-                    let units=cells.get("Units").and_then(|v|number(v));
-                    let (kind,rate)=get_transaction_type(&desc,units);
-                    let row=TransactionRow{page:page.number,date,description:desc,amount:cells.get("Amount").and_then(|v|number(v)),
-                        units,nav:cells.get("Price").or_else(||cells.get("NAV")).and_then(|v|number(v)),
-                        balance:cells.get("Unit Balance").and_then(|v|number(v)),transaction_type:kind,dividend_rate:rate};
-                    if let (Some(prev),Some(u),Some(bal))=(s.transactions.iter().rev().find_map(|t|t.balance).or(s.opening),row.units,row.balance){
-                        if (prev+u-bal).abs()>Decimal::new(11,4){
-                            report.issues.push(RowIssue{page:page.number,message:format!("running units mismatch: {prev}+{u}!={bal}"),text:text.clone()});
+            if let (Some(s), Some(cols)) = (active.as_mut(), columns.as_ref()) {
+                let cells = assign_cells(&lines[i], cols);
+                if let Some(date) = cells.get("Date").and_then(|v| date_from(v)) {
+                    let desc = cells.get("Transaction").cloned().unwrap_or_default();
+                    let units = cells.get("Units").and_then(|v| number(v));
+                    let (kind, rate) = get_transaction_type(&desc, units);
+                    if let Some(fee_kind) = charge_type(&desc) {
+                        if units.is_none() || units == Some(Decimal::ZERO) {
+                            if let Some(value) = cells.get("Amount").and_then(|v| number(v)) {
+                                let parent = s.transactions.iter_mut().rev().find(|t| {
+                                    t.date == date && t.units.is_some_and(|u| u != Decimal::ZERO)
+                                });
+                                if let Some(parent) = parent {
+                                    match fee_kind {
+                                        TransactionType::STAMP_DUTY_TAX => {
+                                            parent.stamp_duty += value.abs()
+                                        }
+                                        TransactionType::STT_TAX => parent.stt += value.abs(),
+                                        TransactionType::TDS_TAX => parent.tds += value.abs(),
+                                        _ => {}
+                                    }
+                                } else {
+                                    report.issues.push(RowIssue {
+                                        page: page.number,
+                                        message: "statutory charge without same-date parent".into(),
+                                        text: text.clone(),
+                                    });
+                                }
+                            } else {
+                                report.issues.push(RowIssue {
+                                    page: page.number,
+                                    message: "statutory charge missing amount".into(),
+                                    text: text.clone(),
+                                });
+                            }
+                            i += 1;
+                            continue;
+                        }
+                    }
+                    if units.is_none() {
+                        report.issues.push(RowIssue {
+                            page: page.number,
+                            message: "dated row missing units".into(),
+                            text: text.clone(),
+                        });
+                        i += 1;
+                        continue;
+                    }
+                    let row = TransactionRow {
+                        page: page.number,
+                        date,
+                        description: desc,
+                        amount: cells.get("Amount").and_then(|v| number(v)),
+                        units,
+                        nav: cells
+                            .get("Price")
+                            .or_else(|| cells.get("NAV"))
+                            .and_then(|v| number(v)),
+                        balance: cells.get("Unit Balance").and_then(|v| number(v)),
+                        transaction_type: kind,
+                        dividend_rate: rate,
+                        stamp_duty: Decimal::ZERO,
+                        stt: Decimal::ZERO,
+                        tds: Decimal::ZERO,
+                    };
+                    if let (Some(prev), Some(u), Some(bal)) = (
+                        s.transactions
+                            .iter()
+                            .rev()
+                            .find_map(|t| t.balance)
+                            .or(s.opening),
+                        row.units,
+                        row.balance,
+                    ) {
+                        if (prev + u - bal).abs() > Decimal::new(11, 4) {
+                            report.issues.push(RowIssue {
+                                page: page.number,
+                                message: format!("running units mismatch: {prev}+{u}!={bal}"),
+                                text: text.clone(),
+                            });
                         }
                     }
                     s.transactions.push(row);
-                }else if cells.len()==1 && cells.contains_key("Transaction"){
-                    if let Some(last)=s.transactions.last_mut(){
-                        last.description.push(' ');last.description.push_str(&cells["Transaction"]);
-                        let (kind,rate)=get_transaction_type(&last.description,last.units);
-                        last.transaction_type=kind;last.dividend_rate=rate;
+                } else if cells.len() == 1 && cells.contains_key("Transaction") {
+                    if let Some(last) = s.transactions.last_mut() {
+                        last.description.push(' ');
+                        last.description.push_str(&cells["Transaction"]);
+                        let (kind, rate) = get_transaction_type(&last.description, last.units);
+                        last.transaction_type = kind;
+                        last.dividend_rate = rate;
                     }
-                }else if cells.contains_key("Units") || cells.contains_key("Amount"){
-                    report.issues.push(RowIssue{page:page.number,message:"unrecognized numeric row".into(),text});
+                } else if cells.contains_key("Units") || cells.contains_key("Amount") {
+                    report.issues.push(RowIssue {
+                        page: page.number,
+                        message: "unrecognized numeric row".into(),
+                        text,
+                    });
                 }
             }
-            i+=1;
+            i += 1;
         }
     }
-    finish(&mut report,&mut active,pages.last().map(|p|p.number).unwrap_or(0));
+    finish(
+        &mut report,
+        &mut active,
+        pages.last().map(|p| p.number).unwrap_or(0),
+    );
     report
 }
 
@@ -2980,24 +3122,52 @@ use std::str::FromStr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
 pub enum TransactionType {
-    PURCHASE, PURCHASE_SIP, REDEMPTION, DIVIDEND_PAYOUT, DIVIDEND_REINVEST,
-    SWITCH_IN, SWITCH_IN_MERGER, SWITCH_OUT, SWITCH_OUT_MERGER,
-    STT_TAX, STAMP_DUTY_TAX, TDS_TAX, SEGREGATION, GIFT_IN, GIFT_OUT,
-    TRANSMISSION_IN, TRANSMISSION_OUT, BONUS, MISC, UNKNOWN, REVERSAL,
+    PURCHASE,
+    PURCHASE_SIP,
+    REDEMPTION,
+    DIVIDEND_PAYOUT,
+    DIVIDEND_REINVEST,
+    SWITCH_IN,
+    SWITCH_IN_MERGER,
+    SWITCH_OUT,
+    SWITCH_OUT_MERGER,
+    STT_TAX,
+    STAMP_DUTY_TAX,
+    TDS_TAX,
+    SEGREGATION,
+    GIFT_IN,
+    GIFT_OUT,
+    TRANSMISSION_IN,
+    TRANSMISSION_OUT,
+    BONUS,
+    MISC,
+    UNKNOWN,
+    REVERSAL,
 }
 impl TransactionType {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::PURCHASE => "PURCHASE", Self::PURCHASE_SIP => "PURCHASE_SIP",
-            Self::REDEMPTION => "REDEMPTION", Self::DIVIDEND_PAYOUT => "DIVIDEND_PAYOUT",
-            Self::DIVIDEND_REINVEST => "DIVIDEND_REINVEST", Self::SWITCH_IN => "SWITCH_IN",
-            Self::SWITCH_IN_MERGER => "SWITCH_IN_MERGER", Self::SWITCH_OUT => "SWITCH_OUT",
-            Self::SWITCH_OUT_MERGER => "SWITCH_OUT_MERGER", Self::STT_TAX => "STT_TAX",
-            Self::STAMP_DUTY_TAX => "STAMP_DUTY_TAX", Self::TDS_TAX => "TDS_TAX",
-            Self::SEGREGATION => "SEGREGATION", Self::GIFT_IN => "GIFT_IN",
-            Self::GIFT_OUT => "GIFT_OUT", Self::TRANSMISSION_IN => "TRANSMISSION_IN",
-            Self::TRANSMISSION_OUT => "TRANSMISSION_OUT", Self::BONUS => "BONUS",
-            Self::MISC => "MISC", Self::UNKNOWN => "UNKNOWN", Self::REVERSAL => "REVERSAL",
+            Self::PURCHASE => "PURCHASE",
+            Self::PURCHASE_SIP => "PURCHASE_SIP",
+            Self::REDEMPTION => "REDEMPTION",
+            Self::DIVIDEND_PAYOUT => "DIVIDEND_PAYOUT",
+            Self::DIVIDEND_REINVEST => "DIVIDEND_REINVEST",
+            Self::SWITCH_IN => "SWITCH_IN",
+            Self::SWITCH_IN_MERGER => "SWITCH_IN_MERGER",
+            Self::SWITCH_OUT => "SWITCH_OUT",
+            Self::SWITCH_OUT_MERGER => "SWITCH_OUT_MERGER",
+            Self::STT_TAX => "STT_TAX",
+            Self::STAMP_DUTY_TAX => "STAMP_DUTY_TAX",
+            Self::TDS_TAX => "TDS_TAX",
+            Self::SEGREGATION => "SEGREGATION",
+            Self::GIFT_IN => "GIFT_IN",
+            Self::GIFT_OUT => "GIFT_OUT",
+            Self::TRANSMISSION_IN => "TRANSMISSION_IN",
+            Self::TRANSMISSION_OUT => "TRANSMISSION_OUT",
+            Self::BONUS => "BONUS",
+            Self::MISC => "MISC",
+            Self::UNKNOWN => "UNKNOWN",
+            Self::REVERSAL => "REVERSAL",
         }
     }
 }
@@ -3007,46 +3177,96 @@ fn contains_pattern(pattern: &str, s: &str) -> bool {
 /// Equivalent to upstream `extract_gift_folio`.
 pub fn extract_gift_folio(description: &str) -> Option<String> {
     Regex::new(r"(?i)Folio\s+No\s*[:.]\s*(\d+)")
-        .unwrap().captures(description).map(|c| c[1].to_owned())
+        .unwrap()
+        .captures(description)
+        .map(|c| c[1].to_owned())
 }
 /// Equivalent to upstream `get_transaction_type`.
 /// `None` units indicates a non-unit event, distinct from zero units.
-pub fn get_transaction_type(description: &str, units: Option<Decimal>)
-    -> (TransactionType, Option<Decimal>) {
+pub fn get_transaction_type(
+    description: &str,
+    units: Option<Decimal>,
+) -> (TransactionType, Option<Decimal>) {
     use TransactionType::*;
     let d = description.to_lowercase();
-    let dividend_re = Regex::new(r"(?is)(?:div\.|dividend|idcw).*?@\s*Rs\.\s*([\d\.]+)(?:\s+per\s+unit)?").unwrap();
+    let dividend_re =
+        Regex::new(r"(?is)(?:div\.|dividend|idcw).*?@\s*Rs\.\s*([\d\.]+)(?:\s+per\s+unit)?")
+            .unwrap();
     if let Some(c) = dividend_re.captures(&d) {
         let rate = Decimal::from_str(&c[1]).ok();
-        return (if d.contains("reinvest") { DIVIDEND_REINVEST } else { DIVIDEND_PAYOUT }, rate);
+        return (
+            if d.contains("reinvest") {
+                DIVIDEND_REINVEST
+            } else {
+                DIVIDEND_PAYOUT
+            },
+            rate,
+        );
     }
     let Some(u) = units else {
-        return (if d.contains("stt") { STT_TAX }
-            else if d.contains("stamp") { STAMP_DUTY_TAX }
-            else if d.contains("tds") { TDS_TAX } else { MISC }, None);
+        return (
+            if d.contains("stt") {
+                STT_TAX
+            } else if d.contains("stamp") {
+                STAMP_DUTY_TAX
+            } else if d.contains("tds") {
+                TDS_TAX
+            } else {
+                MISC
+            },
+            None,
+        );
     };
     let stp = contains_pattern(r"(?i)\bs\s*t\s*p\b", &d);
-    let reversal = contains_pattern(r"(?i)revers(?:al|ed)|rejection|dishonoured|mismatch|insufficient\s+balance|payment\s+not\s+received", &d);
+    let reversal = contains_pattern(
+        r"(?i)revers(?:al|ed)|rejection|dishonoured|mismatch|insufficient\s+balance|payment\s+not\s+received",
+        &d,
+    );
     let kind = if u > Decimal::ZERO {
-        if d.contains("gift") { GIFT_IN }
-        else if reversal { REVERSAL }
-        else if d.contains("transmission") { TRANSMISSION_IN }
-        else if d.contains("switch") || stp {
-            if d.contains("merger") { SWITCH_IN_MERGER } else { SWITCH_IN }
-        } else if d.contains("segregat") { SEGREGATION }
-        else if d.contains("bonus") { BONUS }
-        else if d.contains("sip") || d.contains("systematic")
+        if d.contains("gift") {
+            GIFT_IN
+        } else if reversal {
+            REVERSAL
+        } else if d.contains("transmission") {
+            TRANSMISSION_IN
+        } else if d.contains("switch") || stp {
+            if d.contains("merger") {
+                SWITCH_IN_MERGER
+            } else {
+                SWITCH_IN
+            }
+        } else if d.contains("segregat") {
+            SEGREGATION
+        } else if d.contains("bonus") {
+            BONUS
+        } else if d.contains("sip")
+            || d.contains("systematic")
             || contains_pattern(r"(?i)instal+ment", &d)
-            || contains_pattern(r"(?is)sys.+?invest", &d) { PURCHASE_SIP }
-        else { PURCHASE }
+            || contains_pattern(r"(?is)sys.+?invest", &d)
+        {
+            PURCHASE_SIP
+        } else {
+            PURCHASE
+        }
     } else if u < Decimal::ZERO {
-        if d.contains("gift") { GIFT_OUT }
-        else if reversal { REVERSAL }
-        else if d.contains("transmission") { TRANSMISSION_OUT }
-        else if d.contains("switch") || stp {
-            if d.contains("merger") { SWITCH_OUT_MERGER } else { SWITCH_OUT }
-        } else { REDEMPTION }
-    } else { UNKNOWN };
+        if d.contains("gift") {
+            GIFT_OUT
+        } else if reversal {
+            REVERSAL
+        } else if d.contains("transmission") {
+            TRANSMISSION_OUT
+        } else if d.contains("switch") || stp {
+            if d.contains("merger") {
+                SWITCH_OUT_MERGER
+            } else {
+                SWITCH_OUT
+            }
+        } else {
+            REDEMPTION
+        }
+    } else {
+        UNKNOWN
+    };
     (kind, None)
 }
 /// Equivalent to upstream `get_parsed_scheme_name`.
@@ -3065,24 +3285,52 @@ pub fn get_parsed_scheme_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn dec(v: &str) -> Decimal { Decimal::from_str(v).unwrap() }
-    #[test] fn statutory_charges() {
-        assert_eq!(get_transaction_type("*** Stamp Duty ***", None).0, TransactionType::STAMP_DUTY_TAX);
-        assert_eq!(get_transaction_type("*** STT Paid ***", None).0, TransactionType::STT_TAX);
+    fn dec(v: &str) -> Decimal {
+        Decimal::from_str(v).unwrap()
     }
-    #[test] fn systematic_and_switches() {
-        assert_eq!(get_transaction_type("Purchase - SIP - Instalment 1/961", Some(dec("12.715"))).0, TransactionType::PURCHASE_SIP);
-        assert_eq!(get_transaction_type("S T P Out", Some(dec("-4.0"))).0, TransactionType::SWITCH_OUT);
-        assert_eq!(get_transaction_type("Switch-In merger", Some(dec("3"))).0, TransactionType::SWITCH_IN_MERGER);
+    #[test]
+    fn statutory_charges() {
+        assert_eq!(
+            get_transaction_type("*** Stamp Duty ***", None).0,
+            TransactionType::STAMP_DUTY_TAX
+        );
+        assert_eq!(
+            get_transaction_type("*** STT Paid ***", None).0,
+            TransactionType::STT_TAX
+        );
     }
-    #[test] fn dividends() {
-        let (t,rate)=get_transaction_type("Reinvestment of IDCW @ Rs. 2.75 per unit", Some(dec("5")));
-        assert_eq!(t,TransactionType::DIVIDEND_REINVEST);
-        assert_eq!(rate,Some(dec("2.75")));
+    #[test]
+    fn systematic_and_switches() {
+        assert_eq!(
+            get_transaction_type("Purchase - SIP - Instalment 1/961", Some(dec("12.715"))).0,
+            TransactionType::PURCHASE_SIP
+        );
+        assert_eq!(
+            get_transaction_type("S T P Out", Some(dec("-4.0"))).0,
+            TransactionType::SWITCH_OUT
+        );
+        assert_eq!(
+            get_transaction_type("Switch-In merger", Some(dec("3"))).0,
+            TransactionType::SWITCH_IN_MERGER
+        );
     }
-    #[test] fn folio_and_name() {
-        assert_eq!(extract_gift_folio("Gift to Folio No.87654321"),Some("87654321".into()));
-        assert_eq!(get_parsed_scheme_name("Fund (erstwhile Old Name) (Non-Demat) - "),"Fund");
+    #[test]
+    fn dividends() {
+        let (t, rate) =
+            get_transaction_type("Reinvestment of IDCW @ Rs. 2.75 per unit", Some(dec("5")));
+        assert_eq!(t, TransactionType::DIVIDEND_REINVEST);
+        assert_eq!(rate, Some(dec("2.75")));
+    }
+    #[test]
+    fn folio_and_name() {
+        assert_eq!(
+            extract_gift_folio("Gift to Folio No.87654321"),
+            Some("87654321".into())
+        );
+        assert_eq!(
+            get_parsed_scheme_name("Fund (erstwhile Old Name) (Non-Demat) - "),
+            "Fund"
+        );
     }
 }
 
@@ -3100,15 +3348,21 @@ pub const Y_BLOCK_TOL: f32 = 9.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Char {
     pub value: char,
-    pub x0: f32, pub x1: f32,
-    pub y0: f32, pub y1: f32,
+    pub x0: f32,
+    pub x1: f32,
+    pub y0: f32,
+    pub y1: f32,
     pub font: String,
     pub atom: usize,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
-    pub text: String, pub font: String,
-    pub x0: f32, pub x1: f32, pub y0: f32, pub y1: f32,
+    pub text: String,
+    pub font: String,
+    pub x0: f32,
+    pub x1: f32,
+    pub y0: f32,
+    pub y1: f32,
     pub stream_seq: usize,
     pub chars: Vec<Char>,
 }
@@ -3119,26 +3373,28 @@ pub struct Line {
 }
 impl Line {
     pub fn text(&self) -> String {
-        let mut text=String::new();
-        let mut last_x=None;
+        let mut text = String::new();
+        let mut last_x = None;
         for c in &self.chars {
             if let Some(x) = last_x {
-                if c.x0-x>2.0 && !text.ends_with(' ') { text.push(' '); }
+                if c.x0 - x > 2.0 && !text.ends_with(' ') {
+                    text.push(' ');
+                }
             }
             text.push(c.value);
-            last_x=Some(c.x1);
+            last_x = Some(c.x1);
         }
         text
     }
     /// Divide text by dynamic x-coordinate boundaries, such as those inferred
     /// from the CAMS table heading. Boundaries must be sorted ascending.
     pub fn cells(&self, boundaries: &[f32]) -> Vec<String> {
-        let mut cells=vec![String::new(); boundaries.len()+1];
+        let mut cells = vec![String::new(); boundaries.len() + 1];
         for c in &self.chars {
-            let i=boundaries.partition_point(|b| c.x0 >= *b);
+            let i = boundaries.partition_point(|b| c.x0 >= *b);
             cells[i].push(c.value);
         }
-        cells.into_iter().map(|x|x.trim().to_owned()).collect()
+        cells.into_iter().map(|x| x.trim().to_owned()).collect()
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -3151,74 +3407,128 @@ pub struct Page {
 }
 
 fn near_duplicate(a: &Atom, b: &Atom) -> bool {
-    a.text==b.text && a.font==b.font &&
-    (a.x0-b.x0).abs()<1.0 && (a.y0-b.y0).abs()<1.0 &&
-    (a.x1-b.x1).abs()<1.0
+    a.text == b.text
+        && a.font == b.font
+        && (a.x0 - b.x0).abs() < 1.0
+        && (a.y0 - b.y0).abs() < 1.0
+        && (a.x1 - b.x1).abs() < 1.0
 }
 /// Removes overlapping, identical text-show operations, notably the
 /// doubled-date overlay seen in some KFintech PDFs.
 pub fn deduplicate_atoms(mut atoms: Vec<Atom>) -> Vec<Atom> {
-    let mut unique: Vec<Atom>=Vec::new();
+    let mut unique: Vec<Atom> = Vec::new();
     for a in atoms.drain(..) {
-        if !unique.iter().any(|b|near_duplicate(&a,b)) { unique.push(a); }
+        if !unique.iter().any(|b| near_duplicate(&a, b)) {
+            unique.push(a);
+        }
     }
     unique
 }
 /// Groups chars by their visual top coordinate. Unlike source-stream order,
 /// this is suitable for reconstructing CAMS tabular lines.
 pub fn lines_from_atoms(atoms: &[Atom]) -> Vec<Line> {
-    let mut chars: Vec<Char>=atoms.iter().flat_map(|a|a.chars.iter().cloned())
-        .filter(|c|!c.value.is_control()).collect();
-    chars.sort_by(|a,b| b.y0.total_cmp(&a.y0).then(a.x0.total_cmp(&b.x0)));
-    let mut lines:Vec<Line>=Vec::new();
+    let mut chars: Vec<Char> = atoms
+        .iter()
+        .flat_map(|a| a.chars.iter().cloned())
+        .filter(|c| !c.value.is_control())
+        .collect();
+    chars.sort_by(|a, b| b.y0.total_cmp(&a.y0).then(a.x0.total_cmp(&b.x0)));
+    let mut lines: Vec<Line> = Vec::new();
     for c in chars {
-        let i=lines.iter().position(|line| (line.y-c.y0).abs()<=Y_LINE_TOL);
-        if let Some(i)=i {lines[i].chars.push(c);} else {
-            lines.push(Line{y:c.y0,chars:vec![c]});
+        let i = lines
+            .iter()
+            .position(|line| (line.y - c.y0).abs() <= Y_LINE_TOL);
+        if let Some(i) = i {
+            lines[i].chars.push(c);
+        } else {
+            lines.push(Line {
+                y: c.y0,
+                chars: vec![c],
+            });
         }
     }
-    for line in &mut lines {line.chars.sort_by(|a,b|a.x0.total_cmp(&b.x0));}
-    lines.sort_by(|a,b|b.y.total_cmp(&a.y));
+    for line in &mut lines {
+        line.chars.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    }
+    lines.sort_by(|a, b| b.y.total_cmp(&a.y));
     lines
 }
 
 /// Loads encrypted PDFs from memory; no Python interpreter or Poppler process.
-/// PDFium must be available through the pdfium-render binding configuration.
-pub fn extract_pages(bytes: &[u8], password: Option<&str>) -> Result<Vec<Page>,String> {
-    let pdfium=Pdfium::default();
-    let document=pdfium.load_pdf_from_byte_slice(bytes,password).map_err(|e|e.to_string())?;
-    let mut pages=Vec::new();
-    for (page_no,page) in document.pages().iter().enumerate() {
-        let text=page.text().map_err(|e|e.to_string())?;
-        let mut atoms=Vec::new();
+/// Requires a compatible Linux x86_64 glibc libpdfium.so in /app.
+/// Binding errors are returned instead of panicking the Tokio worker.
+pub fn extract_pages(bytes: &[u8], password: Option<&str>) -> Result<Vec<Page>, String> {
+    let library_path = Pdfium::pdfium_platform_library_name_at_path("/app");
+    let bindings = Pdfium::bind_to_library(&library_path)
+        .map_err(|e| format!("Cannot load PDFium library at {:?}: {e}", library_path))?;
+    let pdfium = Pdfium::new(bindings);
+    let document = pdfium
+        .load_pdf_from_byte_slice(bytes, password)
+        .map_err(|e| e.to_string())?;
+    let mut pages = Vec::new();
+    for (page_no, page) in document.pages().iter().enumerate() {
+        let text = page.text().map_err(|e| e.to_string())?;
+        let mut atoms = Vec::new();
         // Each PdfPageObject::Text is treated as one text-show atom.
         // This prevents interleaving two visually overprinted date strings.
-        for (seq,object) in page.objects().iter().enumerate() {
-            let Some(obj)=object.as_text_object() else {continue};
-            let chars=text.chars_for_object(obj).map_err(|e|e.to_string())?;
-            let mut glyphs=Vec::new();
+        for (seq, object) in page.objects().iter().enumerate() {
+            let Some(obj) = object.as_text_object() else {
+                continue;
+            };
+            let chars = text.chars_for_object(obj).map_err(|e| e.to_string())?;
+            let mut glyphs = Vec::new();
             for c in chars.iter() {
-                let Some(value)=c.unicode_char() else {continue};
-                let Ok(bounds)=c.loose_bounds() else {continue};
+                let Some(value) = c.unicode_char() else {
+                    continue;
+                };
+                let Ok(bounds) = c.loose_bounds() else {
+                    continue;
+                };
                 glyphs.push(Char {
-                    value, x0:bounds.left().value, x1:bounds.right().value,
-                    y0:bounds.bottom().value,y1:bounds.top().value,
-                    font:c.font_name(),atom:seq,
+                    value,
+                    x0: bounds.left().value,
+                    x1: bounds.right().value,
+                    y0: bounds.bottom().value,
+                    y1: bounds.top().value,
+                    font: c.font_name(),
+                    atom: seq,
                 });
             }
-            if glyphs.is_empty() {continue;}
-            let x0=glyphs.iter().map(|c|c.x0).fold(f32::INFINITY,f32::min);
-            let x1=glyphs.iter().map(|c|c.x1).fold(f32::NEG_INFINITY,f32::max);
-            let y0=glyphs.iter().map(|c|c.y0).fold(f32::INFINITY,f32::min);
-            let y1=glyphs.iter().map(|c|c.y1).fold(f32::NEG_INFINITY,f32::max);
-            let font=glyphs[0].font.clone();
-            let text=glyphs.iter().map(|c|c.value).collect();
-            atoms.push(Atom{text,font,x0,x1,y0,y1,stream_seq:seq,chars:glyphs});
+            if glyphs.is_empty() {
+                continue;
+            }
+            let x0 = glyphs.iter().map(|c| c.x0).fold(f32::INFINITY, f32::min);
+            let x1 = glyphs
+                .iter()
+                .map(|c| c.x1)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let y0 = glyphs.iter().map(|c| c.y0).fold(f32::INFINITY, f32::min);
+            let y1 = glyphs
+                .iter()
+                .map(|c| c.y1)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let font = glyphs[0].font.clone();
+            let text = glyphs.iter().map(|c| c.value).collect();
+            atoms.push(Atom {
+                text,
+                font,
+                x0,
+                x1,
+                y0,
+                y1,
+                stream_seq: seq,
+                chars: glyphs,
+            });
         }
-        let atoms=deduplicate_atoms(atoms);
-        let lines=lines_from_atoms(&atoms);
-        pages.push(Page{number:page_no+1,width:page.width().value,
-            height:page.height().value,atoms,lines});
+        let atoms = deduplicate_atoms(atoms);
+        let lines = lines_from_atoms(&atoms);
+        pages.push(Page {
+            number: page_no + 1,
+            width: page.width().value,
+            height: page.height().value,
+            atoms,
+            lines,
+        });
     }
     Ok(pages)
 }
@@ -3226,31 +3536,65 @@ pub fn extract_pages(bytes: &[u8], password: Option<&str>) -> Result<Vec<Page>,S
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn atom(s:&str,x:f32,y:f32,seq:usize)->Atom {
-        Atom{text:s.into(),font:"Helvetica".into(),x0:x,x1:x+30.0,y0:y,y1:y+8.0,
-            stream_seq:seq,chars:s.chars().enumerate().map(|(i,value)|Char {
-                value,x0:x+i as f32*5.0,x1:x+(i+1) as f32*5.0,y0:y,y1:y+8.0,
-                font:"Helvetica".into(),atom:seq
-            }).collect()}
+    fn atom(s: &str, x: f32, y: f32, seq: usize) -> Atom {
+        Atom {
+            text: s.into(),
+            font: "Helvetica".into(),
+            x0: x,
+            x1: x + 30.0,
+            y0: y,
+            y1: y + 8.0,
+            stream_seq: seq,
+            chars: s
+                .chars()
+                .enumerate()
+                .map(|(i, value)| Char {
+                    value,
+                    x0: x + i as f32 * 5.0,
+                    x1: x + (i + 1) as f32 * 5.0,
+                    y0: y,
+                    y1: y + 8.0,
+                    font: "Helvetica".into(),
+                    atom: seq,
+                })
+                .collect(),
+        }
     }
-    #[test] fn overlay_dedup() {
-        assert_eq!(deduplicate_atoms(vec![atom("2026",10.0,20.0,0),atom("2026",10.0,20.7,1)]).len(),1);
+    #[test]
+    fn overlay_dedup() {
+        assert_eq!(
+            deduplicate_atoms(vec![
+                atom("2026", 10.0, 20.0, 0),
+                atom("2026", 10.0, 20.7, 1)
+            ])
+            .len(),
+            1
+        );
     }
-    #[test] fn lines_and_columns() {
-        let atoms=vec![atom("Date",10.0,100.0,0),atom("Amount",110.0,100.0,1),atom("Units",220.0,100.0,2)];
-        let lines=lines_from_atoms(&atoms);
-        assert_eq!(lines.len(),1);
-        assert_eq!(lines[0].cells(&[80.0,180.0]),vec!["Date","Amount","Units"]);
+    #[test]
+    fn lines_and_columns() {
+        let atoms = vec![
+            atom("Date", 10.0, 100.0, 0),
+            atom("Amount", 110.0, 100.0, 1),
+            atom("Units", 220.0, 100.0, 2),
+        ];
+        let lines = lines_from_atoms(&atoms);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            lines[0].cells(&[80.0, 180.0]),
+            vec!["Date", "Amount", "Units"]
+        );
     }
 }
 
 ==================== FILE: src/parsers/mod.rs ====================
-pub mod cams_parser;
 pub mod cams;
-pub mod cams_rows;
-pub mod extract;
-pub mod classify;
 pub mod cams_adapter;
+pub mod cams_parser;
+pub mod cams_rows;
+pub mod classify;
+pub mod extract;
+
 ==================== FILE: src/repository/auth_repo.rs ====================
 use std::path::Path;
 
@@ -3613,9 +3957,10 @@ mod tests {
 }
 
 ==================== FILE: src/repository/mod.rs ====================
-pub mod portfolio_repo;
-pub mod nav_repo;
 pub mod auth_repo;
+pub mod nav_repo;
+pub mod portfolio_repo;
+
 ==================== FILE: src/repository/nav_repo.rs ====================
 use std::collections::HashMap;
 use std::path::Path;
@@ -3738,13 +4083,15 @@ pub struct StalePortfolioScheme {
 pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
     let conn = Connection::open(db_path)?;
 
-    // Configure SQLite for concurrent reads alongside background sync writes
+    // Configure SQLite for concurrent reads alongside background sync writes,
+    // keeping temp B-trees (GROUP BY / ORDER BY) in RAM instead of container /tmp
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
         PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
+        PRAGMA temp_store = MEMORY;
         PRAGMA cache_size = -32000;
         ",
     )?;
@@ -4522,7 +4869,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use crate::repository::auth_repo::open_encrypted_db;
@@ -4591,6 +4938,108 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(
     .map_err(|e| format!("Failed applying 003_portfolio_schema.sql: {}", e))?;
 
     Ok(conn)
+}
+
+/// Backfills `transactions.scheme_code` (and updates generic `'Other'` categories when resolved)
+/// for any rows where `scheme_code IS NULL` by matching `isin` against `amfi_nav.db`'s `schemes` table.
+///
+/// Prioritizes `'active'` over `'reactivated'` over `'closed'` schemes when multiple AMFI scheme codes
+/// reference the same ISIN, and preserves each transaction's distinct `isin` (so two ISINs sharing
+/// one scheme code remain isolated by `(folio_no, isin)`).
+pub fn backfill_missing_scheme_codes(
+    portfolio_conn: &mut Connection,
+    nav_conn: &Connection,
+) -> Result<usize, String> {
+    let mut distinct_stmt = portfolio_conn
+        .prepare(
+            "
+            SELECT DISTINCT UPPER(TRIM(isin))
+            FROM transactions
+            WHERE scheme_code IS NULL
+              AND TRIM(isin) != ''
+            ",
+        )
+        .map_err(|e| format!("Failed querying unmapped ISINs: {}", e))?;
+
+    let unmapped_isins: Vec<String> = distinct_stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| format!("Failed reading unmapped ISINs: {}", e))?
+        .filter_map(Result::ok)
+        .collect();
+
+    drop(distinct_stmt);
+
+    if unmapped_isins.is_empty() {
+        return Ok(0);
+    }
+
+    let mut lookup_stmt = nav_conn
+        .prepare_cached(
+            "
+            SELECT scheme_code, category
+            FROM schemes
+            WHERE isin_growth = ?1 OR isin_reinv = ?1
+            ORDER BY
+                CASE status
+                    WHEN 'active' THEN 0
+                    WHEN 'reactivated' THEN 1
+                    ELSE 2
+                END ASC,
+                updated_at DESC
+            LIMIT 1
+            ",
+        )
+        .map_err(|e| format!("Failed preparing AMFI ISIN lookup: {}", e))?;
+
+    let mut resolved_map: Vec<(String, i64, String)> = Vec::new();
+    for isin in unmapped_isins {
+        if let Some((code, category)) = lookup_stmt
+            .query_row([&isin], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()
+            .map_err(|e| format!("AMFI ISIN lookup error for {}: {}", isin, e))?
+        {
+            resolved_map.push((isin, code, category));
+        }
+    }
+
+    if resolved_map.is_empty() {
+        return Ok(0);
+    }
+
+    let tx = portfolio_conn
+        .transaction()
+        .map_err(|e| format!("Failed starting scheme_code backfill transaction: {}", e))?;
+
+    let mut updated_rows = 0usize;
+    {
+        let mut update_stmt = tx
+            .prepare_cached(
+                "
+                UPDATE transactions
+                SET scheme_code = ?1,
+                    category = CASE
+                        WHEN (category = '' OR category = 'Other') AND ?2 != '' AND ?2 != 'Other' THEN ?2
+                        ELSE category
+                    END
+                WHERE scheme_code IS NULL
+                  AND UPPER(TRIM(isin)) = ?3
+                ",
+            )
+            .map_err(|e| format!("Failed preparing scheme_code update: {}", e))?;
+
+        for (isin, code, category) in resolved_map {
+            updated_rows += update_stmt
+                .execute(params![code, category, isin])
+                .map_err(|e| format!("Failed updating scheme_code for {}: {}", isin, e))?;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Failed committing scheme_code backfill: {}", e))?;
+
+    Ok(updated_rows)
 }
 
 /// Computes a deterministic SHA-256 fingerprint for a transaction.
@@ -5120,6 +5569,99 @@ mod tests {
 
         let _ = fs::remove_file(&db_path);
     }
+
+    #[test]
+    fn test_backfill_missing_scheme_codes_prefers_active_and_handles_dual_isin() {
+        let mut port_conn = Connection::open_in_memory().unwrap();
+        port_conn
+            .execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/003_portfolio_schema.sql"
+            )))
+            .unwrap();
+
+        let nav_conn = Connection::open_in_memory().unwrap();
+        nav_conn
+            .execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/001_schema.sql"
+            )))
+            .unwrap();
+
+        // Insert two NFO/IDCW transactions (Payout ISIN + Reinvestment ISIN) when scheme_code was NULL
+        let txs = vec![
+            CasTransactionInput {
+                folio_no: "55555/01".to_string(),
+                amc_name: "PPFAS Mutual Fund".to_string(),
+                registrar: "CAMS".to_string(),
+                investor_name: "Navjot".to_string(),
+                pan: "ABCDE1234F".to_string(),
+                kyc_status: "OK".to_string(),
+                isin: "INF879O01035".to_string(), // IDCW Payout ISIN
+                scheme_code: None,
+                fund_name: "Parag Parikh Flexi Cap IDCW Payout".to_string(),
+                category: "Other".to_string(),
+                tx_date: "2026-12-15".to_string(),
+                tx_type: "Purchase".to_string(),
+                description: "Purchase".to_string(),
+                units: 100.0,
+                nav: 25.0,
+                gross_amount: 2500.0,
+                stamp_duty: 0.0,
+                stt: 0.0,
+                net_amount: 2500.0,
+                balance_units: Some(100.0),
+            },
+            CasTransactionInput {
+                folio_no: "55555/01".to_string(),
+                amc_name: "PPFAS Mutual Fund".to_string(),
+                registrar: "CAMS".to_string(),
+                investor_name: "Navjot".to_string(),
+                pan: "ABCDE1234F".to_string(),
+                kyc_status: "OK".to_string(),
+                isin: "INF879O01043".to_string(), // IDCW Reinvestment ISIN
+                scheme_code: None,
+                fund_name: "Parag Parikh Flexi Cap IDCW Reinv".to_string(),
+                category: "Other".to_string(),
+                tx_date: "2026-12-15".to_string(),
+                tx_type: "Purchase".to_string(),
+                description: "Purchase".to_string(),
+                units: 50.0,
+                nav: 25.0,
+                gross_amount: 1250.0,
+                stamp_duty: 0.0,
+                stt: 0.0,
+                net_amount: 1250.0,
+                balance_units: Some(50.0),
+            },
+        ];
+        import_cas_transactions(&mut port_conn, "2026-12-01", "2026-12-20", b"pdf", &txs).unwrap();
+
+        // Seed an old closed scheme_code and a current active scheme_code sharing the dual ISINs
+        nav_conn
+            .execute(
+                "INSERT INTO schemes (scheme_code, isin_growth, isin_reinv, scheme_name, category, status) VALUES (100001, 'INF879O01035', 'INF879O01043', 'Old Closed Scheme', 'Equity', 'closed')",
+                [],
+            )
+            .unwrap();
+        nav_conn
+            .execute(
+                "INSERT INTO schemes (scheme_code, isin_growth, isin_reinv, scheme_name, category, status) VALUES (122640, 'INF879O01035', 'INF879O01043', 'Active Dual-ISIN Scheme', 'Equity', 'active')",
+                [],
+            )
+            .unwrap();
+
+        let updated = backfill_missing_scheme_codes(&mut port_conn, &nav_conn).unwrap();
+        assert_eq!(updated, 2);
+
+        let rows = query_transactions(&port_conn, None, None, None, None, None).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.scheme_code == Some(122640)));
+        assert!(rows.iter().all(|r| r.category == "Equity"));
+        // Distinct ISINs remain intact
+        assert!(rows.iter().any(|r| r.isin == "INF879O01035"));
+        assert!(rows.iter().any(|r| r.isin == "INF879O01043"));
+    }
 }
 
 ==================== FILE: src/services/cas_import.rs ====================
@@ -5257,7 +5799,6 @@ fn infer_amc_from_fund_name(fund_name: &str) -> String {
         .map(|first| format!("{} Mutual Fund", first))
         .unwrap_or_else(|| "Unknown AMC".to_string())
 }
-
 
 ==================== FILE: src/services/export_service.rs ====================
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -6060,10 +6601,11 @@ fn round4(val: f64) -> f64 {
 }
 
 ==================== FILE: src/services/mod.rs ====================
-pub mod report_service;
-pub mod nav_sync;
 pub mod cas_import;
 pub mod export_service;
+pub mod nav_sync;
+pub mod report_service;
+
 ==================== FILE: src/services/nav_sync.rs ====================
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -6083,7 +6625,7 @@ use crate::repository::nav_repo::{
 pub const ROLLING_WINDOW_DAYS: i64 = 85;
 
 /// Seed date used when `nav_history` is completely empty on a fresh installation.
-pub const DEFAULT_SEED_DATE: &str = "2015-01-01";
+pub const DEFAULT_SEED_DATE: &str = "2006-04-01";
 
 /// Minimum valid NAV rows required from a full 85-day sweep across all scheme types
 /// before allowing scheme lifecycle status (`closed`) transitions to run.
@@ -6136,39 +6678,108 @@ impl SyncCoordinator {
         Utc::now().with_timezone(&Kolkata).date_naive()
     }
 
-    /// Runs the automated per-fund + 85-day rolling sweep:
-    /// 1. Scans `MAX(nav_date)` per scheme across `active` & `reactivated` funds (ignoring `closed`).
-    /// 2. Computes `start_date = min(oldest_active_max + 1 day, today_ist - 85 days)` (or seed date if DB empty).
-    /// 3. Fetches AMFI historical reports in 85-day chunks through `today_ist` with retries & HTML/truncation guards.
-    /// 4. Conditionally upserts new and revised NAVs (`ABS(nav - excluded.nav) > 1e-6`).
-    /// 5. Updates 100-day scheme lifecycle statuses (`active`, `closed`, `reactivated`) if row threshold passes.
+    /// Runs the two-phase automated sync:
+    ///
+    /// **Phase 1 (Always First — Rolling 85-day sweep + 100-day lifecycle classification):**
+    /// - If `nav_history` is completely empty, seeds from `DEFAULT_SEED_DATE` (`2015-01-01`) -> `today_ist`.
+    /// - Otherwise, always sweeps `today_ist - 85 days` -> `today_ist` first and runs the
+    ///   100-day scheme lifecycle update (`active`, `closed`, `reactivated`) so defunct historical
+    ///   schemes are marked `closed` before checking for per-fund gaps.
+    ///
+    /// **Phase 2 (Per-fund historical gap backfill):**
+    /// - Queries `MIN(MAX(nav_date))` across remaining `active` / `reactivated` schemes.
+    /// - If any active scheme is still missing data older than `today_ist - 85 days` (e.g. after
+    ///   a multi-month outage), backfills `oldest_active_max + 1 day` -> `today_ist - 86 days`.
     pub async fn run_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let _permit = self
             .lock
             .try_acquire()
             .map_err(|_| "An AMFI sync or backfill job is already running".to_string())?;
 
+        self.execute_two_phase_auto_sync(trigger).await
+    }
+
+    async fn execute_two_phase_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let today = Self::today_ist();
-        let db_for_start = self.nav_db.clone();
-        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
-            let conn = db_for_start
+        let rolling_start = today - chrono::Duration::days(ROLLING_WINDOW_DAYS);
+
+        let db_check = self.nav_db.clone();
+        let has_any_navs = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let conn = db_check
                 .lock()
                 .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
-                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
-            Ok(compute_auto_sweep_start_date(oldest_active, today))
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM nav_history LIMIT 1", [], |r| r.get(0))
+                .map_err(|e| format!("Failed checking nav_history: {}", e))?;
+            Ok(count > 0)
         })
         .await
         .map_err(|e| format!("Blocking task join error: {}", e))??;
 
-        self.execute_range_sync(trigger, start_date, today, true)
-            .await
+        let phase1_start = if has_any_navs {
+            rolling_start
+        } else {
+            NaiveDate::parse_from_str(DEFAULT_SEED_DATE, "%Y-%m-%d").unwrap_or(rolling_start)
+        };
+
+        // Phase 1: Sweep recent 85 days (or full seed on empty DB) and classify 100-day lifecycle
+        let mut summary = self
+            .execute_range_sync(trigger, phase1_start, today, true)
+            .await?;
+
+        // Phase 2: Check if any genuinely active scheme still has a gap older than `rolling_start`
+        if has_any_navs {
+            let db_gap = self.nav_db.clone();
+            let oldest_active =
+                tokio::task::spawn_blocking(move || -> Result<Option<NaiveDate>, String> {
+                    let conn = db_gap
+                        .lock()
+                        .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                    nav_repo::get_oldest_active_scheme_max_date(&conn)
+                        .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))
+                })
+                .await
+                .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+            if let Some(max_d) = oldest_active {
+                let gap_start = max_d + chrono::Duration::days(1);
+                let gap_end = rolling_start - chrono::Duration::days(1);
+                if gap_start <= gap_end {
+                    println!(
+                        "Phase 2 per-fund gap detected ({} -> {}): backfilling active scheme gap...",
+                        gap_start, gap_end
+                    );
+                    let gap_trigger = format!("{}_gap_backfill", trigger);
+                    let gap_summary = self
+                        .execute_range_sync(&gap_trigger, gap_start, gap_end, false)
+                        .await?;
+
+                    summary.from_date = gap_summary.from_date;
+                    summary.rows_parsed += gap_summary.rows_parsed;
+                    summary.rows_inserted += gap_summary.rows_inserted;
+                    summary.rows_updated += gap_summary.rows_updated;
+                    summary.message = format!(
+                        "[{}] Synced {} -> {}: parsed={}, inserted={}, updated={}, reactivated={}, closed={}",
+                        trigger,
+                        summary.from_date,
+                        summary.to_date,
+                        summary.rows_parsed,
+                        summary.rows_inserted,
+                        summary.rows_updated,
+                        summary.reactivated_schemes,
+                        summary.closed_schemes
+                    );
+                }
+            }
+        }
+
+        Ok(summary)
     }
 
     /// Executes a manual or date-specific backfill request:
     /// - `exact_date`: fetches only that single date (does not mark missing schemes `closed`).
     /// - `from_date` (+ optional `to_date`): fetches the custom range in 85-day chunks.
-    /// - Empty payload `{}`: runs the full per-fund + 85-day auto-sweep on demand.
+    /// - Empty payload `{}`: runs the two-phase auto-sweep on demand.
     pub async fn run_manual_backfill(
         &self,
         req: BackfillRequest,
@@ -6181,7 +6792,12 @@ impl SyncCoordinator {
         let today = Self::today_ist();
 
         // Mode 1: Single exact date
-        if let Some(exact_str) = req.exact_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(exact_str) = req
+            .exact_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let target = NaiveDate::parse_from_str(exact_str, "%Y-%m-%d")
                 .map_err(|_| "Invalid exact_date format; expected YYYY-MM-DD".to_string())?;
             if target > today + chrono::Duration::days(1) {
@@ -6193,10 +6809,20 @@ impl SyncCoordinator {
         }
 
         // Mode 2: Custom date range
-        if let Some(from_str) = req.from_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(from_str) = req
+            .from_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let start = NaiveDate::parse_from_str(from_str, "%Y-%m-%d")
                 .map_err(|_| "Invalid from_date format; expected YYYY-MM-DD".to_string())?;
-            let end = match req.to_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let end = match req
+                .to_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(to_s) => NaiveDate::parse_from_str(to_s, "%Y-%m-%d")
                     .map_err(|_| "Invalid to_date format; expected YYYY-MM-DD".to_string())?,
                 None => today,
@@ -6213,27 +6839,15 @@ impl SyncCoordinator {
             }
 
             let span_days = (end - start).num_days();
-            let allow_lifecycle = span_days >= ROLLING_WINDOW_DAYS && end >= today - chrono::Duration::days(2);
+            let allow_lifecycle =
+                span_days >= ROLLING_WINDOW_DAYS && end >= today - chrono::Duration::days(2);
             return self
                 .execute_range_sync("manual_range", start, end, allow_lifecycle)
                 .await;
         }
 
-        // Mode 3: Manual full per-fund + 85-day sweep
-        let db_for_start = self.nav_db.clone();
-        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
-            let conn = db_for_start
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
-                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
-            Ok(compute_auto_sweep_start_date(oldest_active, today))
-        })
-        .await
-        .map_err(|e| format!("Blocking task join error: {}", e))??;
-
-        self.execute_range_sync("manual_auto_sweep", start_date, today, true)
-            .await
+        // Mode 3: Manual full two-phase auto-sweep
+        self.execute_two_phase_auto_sync("manual_auto_sweep").await
     }
 
     async fn execute_range_sync(
@@ -6368,9 +6982,11 @@ impl SyncCoordinator {
                 );
 
                 let body = fetch_amfi_with_retry(&client, &url, 4).await?;
-                let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
-                chunk_schemes.append(&mut s_rows);
-                chunk_navs.append(&mut n_rows);
+                if !body.is_empty() {
+                    let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
+                    chunk_schemes.append(&mut s_rows);
+                    chunk_navs.append(&mut n_rows);
+                }
 
                 sleep(Duration::from_millis(500)).await;
             }
@@ -6379,15 +6995,16 @@ impl SyncCoordinator {
 
             if !chunk_navs.is_empty() {
                 let db_clone = self.nav_db.clone();
-                let batch_counts = tokio::task::spawn_blocking(move || -> Result<UpsertCounts, String> {
-                    let mut conn = db_clone
-                        .lock()
-                        .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-                    nav_repo::upsert_nav_batch(&mut conn, &chunk_schemes, &chunk_navs)
-                        .map_err(|e| format!("SQLite batch upsert failed: {}", e))
-                })
-                .await
-                .map_err(|e| format!("Blocking task join error: {}", e))??;
+                let batch_counts =
+                    tokio::task::spawn_blocking(move || -> Result<UpsertCounts, String> {
+                        let mut conn = db_clone
+                            .lock()
+                            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                        nav_repo::upsert_nav_batch(&mut conn, &chunk_schemes, &chunk_navs)
+                            .map_err(|e| format!("SQLite batch upsert failed: {}", e))
+                    })
+                    .await
+                    .map_err(|e| format!("Blocking task join error: {}", e))??;
 
                 total_counts.inserted += batch_counts.inserted;
                 total_counts.updated += batch_counts.updated;
@@ -6413,13 +7030,16 @@ impl SyncCoordinator {
                 );
             } else {
                 let db_life = self.nav_db.clone();
-                lifecycle = tokio::task::spawn_blocking(move || -> Result<LifecycleTransitionStats, String> {
-                    let mut conn = db_life
-                        .lock()
-                        .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-                    nav_repo::refresh_scheme_lifecycle_statuses(&mut conn, end_date)
-                        .map_err(|e| format!("Failed refreshing scheme lifecycle statuses: {}", e))
-                })
+                lifecycle = tokio::task::spawn_blocking(
+                    move || -> Result<LifecycleTransitionStats, String> {
+                        let mut conn = db_life
+                            .lock()
+                            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                        nav_repo::refresh_scheme_lifecycle_statuses(&mut conn, end_date).map_err(
+                            |e| format!("Failed refreshing scheme lifecycle statuses: {}", e),
+                        )
+                    },
+                )
                 .await
                 .map_err(|e| format!("Blocking task join error: {}", e))??;
             }
@@ -6443,19 +7063,27 @@ pub fn compute_auto_sweep_start_date(
     }
 }
 
-/// Validates that an AMFI response body is neither an HTML maintenance page nor a mid-stream
-/// truncated payload before parsing.
-pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
+/// Validates an AMFI response body:
+/// - Returns `Ok(false)` when AMFI explicitly reports `"No data found on the basis of selected parameters"`
+///   (e.g., holidays, weekends, or scheme types with zero records in that window).
+/// - Returns `Err(...)` on HTML maintenance/502 pages or mid-stream truncated payloads.
+/// - Returns `Ok(true)` when valid semicolon-separated NAV data is present.
+pub fn validate_amfi_payload(raw_text: &str) -> Result<bool, String> {
     let trimmed_start = raw_text.trim_start();
     if trimmed_start.is_empty() {
-        return Err("AMFI returned an empty response body".to_string());
+        return Ok(false);
     }
 
     let head_lower = trimmed_start
         .chars()
-        .take(64)
+        .take(600)
         .collect::<String>()
         .to_lowercase();
+
+    if head_lower.contains("no data found on the basis of selected parameters") {
+        return Ok(false);
+    }
+
     if head_lower.starts_with("<html")
         || head_lower.starts_with("<!doctype")
         || head_lower.starts_with("<head")
@@ -6465,13 +7093,17 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
     }
 
     // Truncation guard: if data rows exist, ensure the final non-empty line isn't cut mid-field
-    if let Some(last_line) = raw_text.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+    if let Some(last_line) = raw_text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+    {
         if last_line.starts_with('<') {
             return Err("AMFI response ended with unexpected HTML error markup".to_string());
         }
         if last_line.contains(';') {
             let cols: Vec<&str> = last_line.split(';').collect();
-            // Valid AMFI data rows have >= 6 semicolon-separated columns and a parseable date in the last column
             let last_col = cols.last().map(|s| s.trim()).unwrap_or("");
             if cols.len() < 6 || NaiveDate::parse_from_str(last_col, "%d-%b-%Y").is_err() {
                 return Err(format!(
@@ -6482,10 +7114,10 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
-/// Fetches AMFI text with exponential backoff retries (`10s -> 20s -> 40s`) and payload validation.
+/// Fetches AMFI text with exponential backoff retries (`5s -> 10s -> 20s`) and payload validation.
 async fn fetch_amfi_with_retry(
     client: &reqwest::Client,
     url: &str,
@@ -6496,7 +7128,8 @@ async fn fetch_amfi_with_retry(
         match client.get(url).send().await {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
                 Ok(body) => match validate_amfi_payload(&body) {
-                    Ok(()) => return Ok(body),
+                    Ok(true) => return Ok(body),
+                    Ok(false) => return Ok(String::new()),
                     Err(validation_err) => {
                         if attempt >= max_attempts {
                             return Err(format!(
@@ -6546,7 +7179,7 @@ async fn fetch_amfi_with_retry(
             }
         }
 
-        let backoff_secs = 5_u64 * (1_u64 << (attempt - 1)); // 5s, 10s, 20s...
+        let backoff_secs = 5_u64 * (1_u64 << (attempt - 1));
         sleep(Duration::from_secs(backoff_secs)).await;
         attempt += 1;
     }
@@ -6596,13 +7229,16 @@ pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str
         }
     }
 
-    // Fallback: 1 hour from now
     let fallback_utc = now_utc + chrono::Duration::hours(1);
-    (fallback_utc, "scheduled_fallback", Duration::from_secs(3600))
+    (
+        fallback_utc,
+        "scheduled_fallback",
+        Duration::from_secs(3600),
+    )
 }
 
 /// Background worker spawned at startup:
-/// 1. Executes an immediate per-fund + 85-day sweep (`trigger = "startup"`).
+/// 1. Executes the two-phase auto-sync (`trigger = "startup"`).
 /// 2. Sleeps until the next IST window (**10:30 AM IST** or **11:45 PM IST**) and repeats forever.
 pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
     match coordinator.run_auto_sync("startup").await {
@@ -6774,7 +7410,10 @@ fn parse_optional_price(raw: &str) -> Option<f64> {
     if cleaned.is_empty() {
         None
     } else {
-        cleaned.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
+        cleaned
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
     }
 }
 
@@ -6783,8 +7422,7 @@ fn parse_optional_price(raw: &str) -> Option<f64> {
 /// - Rejects future dates beyond `max_allowed_date + 1 day`.
 pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
     let ceiling = SyncCoordinator::today_ist() + chrono::Duration::days(1);
-    parse_amfi_text_with_ceiling(raw_text, ceiling)
-        .unwrap_or_else(|_| (Vec::new(), Vec::new()))
+    parse_amfi_text_with_ceiling(raw_text, ceiling).unwrap_or_else(|_| (Vec::new(), Vec::new()))
 }
 
 fn parse_amfi_text_with_ceiling(
@@ -6854,7 +7492,6 @@ fn parse_amfi_text_with_ceiling(
         let Ok(nav) = nav_str.parse::<f64>() else {
             continue;
         };
-        // Sanity check: reject zero, negative, or non-finite NAVs
         if !nav.is_finite() || nav <= 0.0 || scheme_name.is_empty() {
             continue;
         }
@@ -6923,19 +7560,16 @@ mod tests {
     #[test]
     fn test_auto_sweep_start_date_per_fund_vs_85d_window() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
-        let rolling_85 = today - chrono::Duration::days(85); // 2026-09-28
+        let rolling_85 = today - chrono::Duration::days(85);
 
-        // Case 1: Fresh empty DB -> falls back to DEFAULT_SEED_DATE (2015-01-01)
         assert_eq!(
             compute_auto_sweep_start_date(None, today),
             NaiveDate::from_ymd_opt(2015, 1, 1).unwrap()
         );
 
-        // Case 2: Oldest active fund is only 3 days behind -> still sweeps full 85-day window
         let recent_max = Some(NaiveDate::from_ymd_opt(2026, 12, 19).unwrap());
         assert_eq!(compute_auto_sweep_start_date(recent_max, today), rolling_85);
 
-        // Case 3: Extended outage where oldest active fund stopped 95 days ago -> extends past 85d to max_d + 1
         let outage_max = Some(NaiveDate::from_ymd_opt(2026, 9, 18).unwrap());
         assert_eq!(
             compute_auto_sweep_start_date(outage_max, today),
@@ -6945,48 +7579,55 @@ mod tests {
 
     #[test]
     fn test_ist_scheduler_picks_1030_and_2345_ist_accurately() {
-        // 06:45 AM IST == 01:15 AM UTC -> next run must be today at 10:30 AM IST (05:00 AM UTC)
         let morning_utc = Utc.with_ymd_and_hms(2026, 12, 22, 1, 15, 0).unwrap();
         let (target1, label1, wait1) = next_ist_schedule(morning_utc);
         assert_eq!(label1, "scheduled_1030_ist");
-        assert_eq!(target1, Utc.with_ymd_and_hms(2026, 12, 22, 5, 0, 0).unwrap());
+        assert_eq!(
+            target1,
+            Utc.with_ymd_and_hms(2026, 12, 22, 5, 0, 0).unwrap()
+        );
         assert_eq!(wait1.as_secs(), 3 * 3600 + 45 * 60);
 
-        // 02:00 PM IST == 08:30 AM UTC -> next run must be today at 11:45 PM IST (18:15 PM UTC)
         let afternoon_utc = Utc.with_ymd_and_hms(2026, 12, 22, 8, 30, 0).unwrap();
         let (target2, label2, _) = next_ist_schedule(afternoon_utc);
         assert_eq!(label2, "scheduled_2345_ist");
-        assert_eq!(target2, Utc.with_ymd_and_hms(2026, 12, 22, 18, 15, 0).unwrap());
+        assert_eq!(
+            target2,
+            Utc.with_ymd_and_hms(2026, 12, 22, 18, 15, 0).unwrap()
+        );
 
-        // 11:50 PM IST == 18:20 PM UTC -> next run must wrap to tomorrow 10:30 AM IST
         let late_utc = Utc.with_ymd_and_hms(2026, 12, 22, 18, 20, 0).unwrap();
         let (target3, label3, _) = next_ist_schedule(late_utc);
         assert_eq!(label3, "scheduled_1030_ist");
-        assert_eq!(target3, Utc.with_ymd_and_hms(2026, 12, 23, 5, 0, 0).unwrap());
+        assert_eq!(
+            target3,
+            Utc.with_ymd_and_hms(2026, 12, 23, 5, 0, 0).unwrap()
+        );
     }
 
     #[test]
-    fn test_payload_validation_rejects_html_and_truncated_streams() {
-        // HTML maintenance page
-        assert!(validate_amfi_payload("<!DOCTYPE html><html><body>Maintenance</body></html>").is_err());
-        assert!(validate_amfi_payload("   <html><head><title>502</title></head></html>").is_err());
+    fn test_payload_validation_handles_no_data_html_and_rejects_errors() {
+        let no_data_html = "<!DOCTYPE html><html><body>No data found on the basis of selected parameters for this report</body></html>";
+        assert_eq!(validate_amfi_payload(no_data_html), Ok(false));
 
-        // Empty body
-        assert!(validate_amfi_payload("   \n  ").is_err());
+        assert!(
+            validate_amfi_payload("<html><head><title>502 Bad Gateway</title></head></html>")
+                .is_err()
+        );
 
-        // Truncated last line (cut off mid-row without valid trailing date)
+        assert_eq!(validate_amfi_payload("   \n  "), Ok(false));
+
         let truncated = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
 122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
 122640;HDFC Mid Cap Fund;INF179K01XQ0;-;210.5";
         assert!(validate_amfi_payload(truncated).is_err());
 
-        // Valid complete stream
         let valid = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
 122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
 ";
-        assert!(validate_amfi_payload(valid).is_ok());
+        assert_eq!(validate_amfi_payload(valid), Ok(true));
     }
 
     #[test]

@@ -3,38 +3,41 @@ name: Build & Publish Release Binary
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-alpine:
-    runs-on: ubuntu-latest
-    container:
-      image: rust:alpine
+  build-gnu:
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install C build dependencies for SQLCipher, OpenSSL & aws-lc
+      - name: Install native build dependencies
         run: |
-          apk add --no-cache build-base perl linux-headers musl-dev cmake
-          ln -sf /usr/bin/gcc /usr/bin/musl-gcc
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake perl clang
 
-      - name: Build native Alpine release binary
-        run: cargo build --release
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Package binary
+      - name: Build GNU Linux release binary
+        run: cargo build --release --locked
+
+      - name: Package executable and checksum
         run: |
-          cp target/release/mf_tracker mf_tracker-linux-musl
-          sha256sum mf_tracker-linux-musl > mf_tracker-linux-musl.sha256
+          cp target/release/mf_tracker mf_tracker-linux-gnu
+          sha256sum mf_tracker-linux-gnu > mf_tracker-linux-gnu.sha256
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            mf_tracker-linux-musl
-            mf_tracker-linux-musl.sha256
+            mf_tracker-linux-gnu
+            mf_tracker-linux-gnu.sha256
