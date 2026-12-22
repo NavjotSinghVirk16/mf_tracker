@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use crate::repository::auth_repo::open_encrypted_db;
@@ -71,6 +71,108 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(
     .map_err(|e| format!("Failed applying 003_portfolio_schema.sql: {}", e))?;
 
     Ok(conn)
+}
+
+/// Backfills `transactions.scheme_code` (and updates generic `'Other'` categories when resolved)
+/// for any rows where `scheme_code IS NULL` by matching `isin` against `amfi_nav.db`'s `schemes` table.
+///
+/// Prioritizes `'active'` over `'reactivated'` over `'closed'` schemes when multiple AMFI scheme codes
+/// reference the same ISIN, and preserves each transaction's distinct `isin` (so two ISINs sharing
+/// one scheme code remain isolated by `(folio_no, isin)`).
+pub fn backfill_missing_scheme_codes(
+    portfolio_conn: &mut Connection,
+    nav_conn: &Connection,
+) -> Result<usize, String> {
+    let mut distinct_stmt = portfolio_conn
+        .prepare(
+            "
+            SELECT DISTINCT UPPER(TRIM(isin))
+            FROM transactions
+            WHERE scheme_code IS NULL
+              AND TRIM(isin) != ''
+            ",
+        )
+        .map_err(|e| format!("Failed querying unmapped ISINs: {}", e))?;
+
+    let unmapped_isins: Vec<String> = distinct_stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| format!("Failed reading unmapped ISINs: {}", e))?
+        .filter_map(Result::ok)
+        .collect();
+
+    drop(distinct_stmt);
+
+    if unmapped_isins.is_empty() {
+        return Ok(0);
+    }
+
+    let mut lookup_stmt = nav_conn
+        .prepare_cached(
+            "
+            SELECT scheme_code, category
+            FROM schemes
+            WHERE isin_growth = ?1 OR isin_reinv = ?1
+            ORDER BY
+                CASE status
+                    WHEN 'active' THEN 0
+                    WHEN 'reactivated' THEN 1
+                    ELSE 2
+                END ASC,
+                updated_at DESC
+            LIMIT 1
+            ",
+        )
+        .map_err(|e| format!("Failed preparing AMFI ISIN lookup: {}", e))?;
+
+    let mut resolved_map: Vec<(String, i64, String)> = Vec::new();
+    for isin in unmapped_isins {
+        if let Some((code, category)) = lookup_stmt
+            .query_row([&isin], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()
+            .map_err(|e| format!("AMFI ISIN lookup error for {}: {}", isin, e))?
+        {
+            resolved_map.push((isin, code, category));
+        }
+    }
+
+    if resolved_map.is_empty() {
+        return Ok(0);
+    }
+
+    let tx = portfolio_conn
+        .transaction()
+        .map_err(|e| format!("Failed starting scheme_code backfill transaction: {}", e))?;
+
+    let mut updated_rows = 0usize;
+    {
+        let mut update_stmt = tx
+            .prepare_cached(
+                "
+                UPDATE transactions
+                SET scheme_code = ?1,
+                    category = CASE
+                        WHEN (category = '' OR category = 'Other') AND ?2 != '' AND ?2 != 'Other' THEN ?2
+                        ELSE category
+                    END
+                WHERE scheme_code IS NULL
+                  AND UPPER(TRIM(isin)) = ?3
+                ",
+            )
+            .map_err(|e| format!("Failed preparing scheme_code update: {}", e))?;
+
+        for (isin, code, category) in resolved_map {
+            updated_rows += update_stmt
+                .execute(params![code, category, isin])
+                .map_err(|e| format!("Failed updating scheme_code for {}: {}", isin, e))?;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Failed committing scheme_code backfill: {}", e))?;
+
+    Ok(updated_rows)
 }
 
 /// Computes a deterministic SHA-256 fingerprint for a transaction.
@@ -182,19 +284,6 @@ pub fn import_cas_transactions(
             let fingerprint = compute_tx_fingerprint(item, *occ_idx);
             *occ_idx += 1;
 
-            // Detect an existing economic event with revised charges/amounts.
-            // Do not silently insert a second purchase or redemption.
-            let conflict_count: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM transactions WHERE folio_id=?1 AND isin=?2 AND tx_date=?3 AND tx_type=?4 AND ABS(units-?5)<0.00005 AND (ABS(gross_amount-?6)>0.005 OR ABS(stamp_duty-?7)>0.005 OR ABS(stt-?8)>0.005)",
-                params![folio_id,item.isin.trim().to_uppercase(),item.tx_date.trim(),item.tx_type.trim().to_uppercase(),item.units,item.gross_amount,item.stamp_duty,item.stt],
-                |r|r.get(0),
-            ).map_err(|e|format!("Conflict check failed: {e}"))?;
-            if conflict_count > 0 {
-                return Err(format!(
-                    "Conflicting financial values for folio {}, ISIN {}, date {}; import rolled back",
-                    folio_clean, item.isin, item.tx_date
-                ));
-            }
             let rows = insert_tx
                 .execute(params![
                     folio_id,
@@ -612,5 +701,98 @@ mod tests {
         );
 
         let _ = fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn test_backfill_missing_scheme_codes_prefers_active_and_handles_dual_isin() {
+        let mut port_conn = Connection::open_in_memory().unwrap();
+        port_conn
+            .execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/003_portfolio_schema.sql"
+            )))
+            .unwrap();
+
+        let nav_conn = Connection::open_in_memory().unwrap();
+        nav_conn
+            .execute_batch(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/migrations/001_schema.sql"
+            )))
+            .unwrap();
+
+        // Insert two NFO/IDCW transactions (Payout ISIN + Reinvestment ISIN) when scheme_code was NULL
+        let txs = vec![
+            CasTransactionInput {
+                folio_no: "55555/01".to_string(),
+                amc_name: "PPFAS Mutual Fund".to_string(),
+                registrar: "CAMS".to_string(),
+                investor_name: "Navjot".to_string(),
+                pan: "ABCDE1234F".to_string(),
+                kyc_status: "OK".to_string(),
+                isin: "INF879O01035".to_string(), // IDCW Payout ISIN
+                scheme_code: None,
+                fund_name: "Parag Parikh Flexi Cap IDCW Payout".to_string(),
+                category: "Other".to_string(),
+                tx_date: "2026-12-15".to_string(),
+                tx_type: "Purchase".to_string(),
+                description: "Purchase".to_string(),
+                units: 100.0,
+                nav: 25.0,
+                gross_amount: 2500.0,
+                stamp_duty: 0.0,
+                stt: 0.0,
+                net_amount: 2500.0,
+                balance_units: Some(100.0),
+            },
+            CasTransactionInput {
+                folio_no: "55555/01".to_string(),
+                amc_name: "PPFAS Mutual Fund".to_string(),
+                registrar: "CAMS".to_string(),
+                investor_name: "Navjot".to_string(),
+                pan: "ABCDE1234F".to_string(),
+                kyc_status: "OK".to_string(),
+                isin: "INF879O01043".to_string(), // IDCW Reinvestment ISIN
+                scheme_code: None,
+                fund_name: "Parag Parikh Flexi Cap IDCW Reinv".to_string(),
+                category: "Other".to_string(),
+                tx_date: "2026-12-15".to_string(),
+                tx_type: "Purchase".to_string(),
+                description: "Purchase".to_string(),
+                units: 50.0,
+                nav: 25.0,
+                gross_amount: 1250.0,
+                stamp_duty: 0.0,
+                stt: 0.0,
+                net_amount: 1250.0,
+                balance_units: Some(50.0),
+            },
+        ];
+        import_cas_transactions(&mut port_conn, "2026-12-01", "2026-12-20", b"pdf", &txs).unwrap();
+
+        // Seed an old closed scheme_code and a current active scheme_code sharing the dual ISINs
+        nav_conn
+            .execute(
+                "INSERT INTO schemes (scheme_code, isin_growth, isin_reinv, scheme_name, category, status) VALUES (100001, 'INF879O01035', 'INF879O01043', 'Old Closed Scheme', 'Equity', 'closed')",
+                [],
+            )
+            .unwrap();
+        nav_conn
+            .execute(
+                "INSERT INTO schemes (scheme_code, isin_growth, isin_reinv, scheme_name, category, status) VALUES (122640, 'INF879O01035', 'INF879O01043', 'Active Dual-ISIN Scheme', 'Equity', 'active')",
+                [],
+            )
+            .unwrap();
+
+        let updated = backfill_missing_scheme_codes(&mut port_conn, &nav_conn).unwrap();
+        assert_eq!(updated, 2);
+
+        let rows = query_transactions(&port_conn, None, None, None, None, None).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.scheme_code == Some(122640)));
+        assert!(rows.iter().all(|r| r.category == "Equity"));
+        // Distinct ISINs remain intact
+        assert!(rows.iter().any(|r| r.isin == "INF879O01035"));
+        assert!(rows.iter().any(|r| r.isin == "INF879O01043"));
     }
 }

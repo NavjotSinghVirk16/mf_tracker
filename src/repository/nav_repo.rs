@@ -119,13 +119,15 @@ pub struct StalePortfolioScheme {
 pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
     let conn = Connection::open(db_path)?;
 
-    // Configure SQLite for concurrent reads alongside background sync writes
+    // Configure SQLite for concurrent reads alongside background sync writes,
+    // keeping temp B-trees (GROUP BY / ORDER BY) in RAM instead of container /tmp
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
         PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
+        PRAGMA temp_store = MEMORY;
         PRAGMA cache_size = -32000;
         ",
     )?;
@@ -481,10 +483,14 @@ pub fn get_sync_health_report(
     reference_date: NaiveDate,
     held_schemes: &[(String, Option<i64>, String)],
 ) -> Result<SyncHealthReport> {
-    let latest_nav_date: Option<String> =
-        conn.query_row("SELECT MAX(nav_date) FROM nav_history", [], |r| r.get(0))?;
+    let latest_nav_date: Option<String> = conn.query_row(
+        "SELECT MAX(nav_date) FROM nav_history",
+        [],
+        |r| r.get(0),
+    )?;
 
-    let total_schemes: i64 = conn.query_row("SELECT COUNT(*) FROM schemes", [], |r| r.get(0))?;
+    let total_schemes: i64 =
+        conn.query_row("SELECT COUNT(*) FROM schemes", [], |r| r.get(0))?;
     let active_schemes: i64 = conn.query_row(
         "SELECT COUNT(*) FROM schemes WHERE status = 'active'",
         [],
@@ -732,11 +738,7 @@ mod tests {
     #[test]
     fn test_conditional_nav_upsert_skips_unchanged_and_updates_revised() {
         let mut conn = setup_test_db();
-        let schemes = vec![make_scheme(
-            122639,
-            "INF879O01027",
-            "Parag Parikh Flexi Cap",
-        )];
+        let schemes = vec![make_scheme(122639, "INF879O01027", "Parag Parikh Flexi Cap")];
         let navs = vec![
             (122639, "2026-12-18".to_string(), 96.44, None, None),
             (122639, "2026-12-19".to_string(), 97.10, None, None),
@@ -828,11 +830,7 @@ mod tests {
     #[test]
     fn test_carry_forward_nav_on_weekend_and_staleness_flag() {
         let mut conn = setup_test_db();
-        let schemes = vec![make_scheme(
-            122639,
-            "INF879O01027",
-            "Parag Parikh Flexi Cap",
-        )];
+        let schemes = vec![make_scheme(122639, "INF879O01027", "Parag Parikh Flexi Cap")];
         let navs = vec![(122639, "2026-12-18".to_string(), 96.44, None, None)]; // Friday
         upsert_nav_batch(&mut conn, &schemes, &navs).unwrap();
 
@@ -858,15 +856,10 @@ mod tests {
         let mut conn = setup_test_db();
         let ref_date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
 
-        let run_id =
-            start_sync_run(&conn, "startup", Some("2026-09-27"), Some("2026-12-21")).unwrap();
+        let run_id = start_sync_run(&conn, "startup", Some("2026-09-27"), Some("2026-12-21")).unwrap();
         upsert_nav_batch(
             &mut conn,
-            &[make_scheme(
-                122639,
-                "INF879O01027",
-                "Parag Parikh Flexi Cap",
-            )],
+            &[make_scheme(122639, "INF879O01027", "Parag Parikh Flexi Cap")],
             &[(122639, "2026-12-20".to_string(), 96.44, None, None)],
         )
         .unwrap();

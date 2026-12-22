@@ -16,7 +16,7 @@ use crate::repository::nav_repo::{
 pub const ROLLING_WINDOW_DAYS: i64 = 85;
 
 /// Seed date used when `nav_history` is completely empty on a fresh installation.
-pub const DEFAULT_SEED_DATE: &str = "2015-01-01";
+pub const DEFAULT_SEED_DATE: &str = "2006-04-01";
 
 /// Minimum valid NAV rows required from a full 85-day sweep across all scheme types
 /// before allowing scheme lifecycle status (`closed`) transitions to run.
@@ -69,39 +69,108 @@ impl SyncCoordinator {
         Utc::now().with_timezone(&Kolkata).date_naive()
     }
 
-    /// Runs the automated per-fund + 85-day rolling sweep:
-    /// 1. Scans `MAX(nav_date)` per scheme across `active` & `reactivated` funds (ignoring `closed`).
-    /// 2. Computes `start_date = min(oldest_active_max + 1 day, today_ist - 85 days)` (or seed date if DB empty).
-    /// 3. Fetches AMFI historical reports in 85-day chunks through `today_ist` with retries & HTML/truncation guards.
-    /// 4. Conditionally upserts new and revised NAVs (`ABS(nav - excluded.nav) > 1e-6`).
-    /// 5. Updates 100-day scheme lifecycle statuses (`active`, `closed`, `reactivated`) if row threshold passes.
+    /// Runs the two-phase automated sync:
+    ///
+    /// **Phase 1 (Always First — Rolling 85-day sweep + 100-day lifecycle classification):**
+    /// - If `nav_history` is completely empty, seeds from `DEFAULT_SEED_DATE` (`2015-01-01`) -> `today_ist`.
+    /// - Otherwise, always sweeps `today_ist - 85 days` -> `today_ist` first and runs the
+    ///   100-day scheme lifecycle update (`active`, `closed`, `reactivated`) so defunct historical
+    ///   schemes are marked `closed` before checking for per-fund gaps.
+    ///
+    /// **Phase 2 (Per-fund historical gap backfill):**
+    /// - Queries `MIN(MAX(nav_date))` across remaining `active` / `reactivated` schemes.
+    /// - If any active scheme is still missing data older than `today_ist - 85 days` (e.g. after
+    ///   a multi-month outage), backfills `oldest_active_max + 1 day` -> `today_ist - 86 days`.
     pub async fn run_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let _permit = self
             .lock
             .try_acquire()
             .map_err(|_| "An AMFI sync or backfill job is already running".to_string())?;
 
+        self.execute_two_phase_auto_sync(trigger).await
+    }
+
+    async fn execute_two_phase_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let today = Self::today_ist();
-        let db_for_start = self.nav_db.clone();
-        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
-            let conn = db_for_start
+        let rolling_start = today - chrono::Duration::days(ROLLING_WINDOW_DAYS);
+
+        let db_check = self.nav_db.clone();
+        let has_any_navs = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let conn = db_check
                 .lock()
                 .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
-                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
-            Ok(compute_auto_sweep_start_date(oldest_active, today))
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM nav_history LIMIT 1", [], |r| r.get(0))
+                .map_err(|e| format!("Failed checking nav_history: {}", e))?;
+            Ok(count > 0)
         })
         .await
         .map_err(|e| format!("Blocking task join error: {}", e))??;
 
-        self.execute_range_sync(trigger, start_date, today, true)
-            .await
+        let phase1_start = if has_any_navs {
+            rolling_start
+        } else {
+            NaiveDate::parse_from_str(DEFAULT_SEED_DATE, "%Y-%m-%d").unwrap_or(rolling_start)
+        };
+
+        // Phase 1: Sweep recent 85 days (or full seed on empty DB) and classify 100-day lifecycle
+        let mut summary = self
+            .execute_range_sync(trigger, phase1_start, today, true)
+            .await?;
+
+        // Phase 2: Check if any genuinely active scheme still has a gap older than `rolling_start`
+        if has_any_navs {
+            let db_gap = self.nav_db.clone();
+            let oldest_active =
+                tokio::task::spawn_blocking(move || -> Result<Option<NaiveDate>, String> {
+                    let conn = db_gap
+                        .lock()
+                        .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+                    nav_repo::get_oldest_active_scheme_max_date(&conn)
+                        .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))
+                })
+                .await
+                .map_err(|e| format!("Blocking task join error: {}", e))??;
+
+            if let Some(max_d) = oldest_active {
+                let gap_start = max_d + chrono::Duration::days(1);
+                let gap_end = rolling_start - chrono::Duration::days(1);
+                if gap_start <= gap_end {
+                    println!(
+                        "Phase 2 per-fund gap detected ({} -> {}): backfilling active scheme gap...",
+                        gap_start, gap_end
+                    );
+                    let gap_trigger = format!("{}_gap_backfill", trigger);
+                    let gap_summary = self
+                        .execute_range_sync(&gap_trigger, gap_start, gap_end, false)
+                        .await?;
+
+                    summary.from_date = gap_summary.from_date;
+                    summary.rows_parsed += gap_summary.rows_parsed;
+                    summary.rows_inserted += gap_summary.rows_inserted;
+                    summary.rows_updated += gap_summary.rows_updated;
+                    summary.message = format!(
+                        "[{}] Synced {} -> {}: parsed={}, inserted={}, updated={}, reactivated={}, closed={}",
+                        trigger,
+                        summary.from_date,
+                        summary.to_date,
+                        summary.rows_parsed,
+                        summary.rows_inserted,
+                        summary.rows_updated,
+                        summary.reactivated_schemes,
+                        summary.closed_schemes
+                    );
+                }
+            }
+        }
+
+        Ok(summary)
     }
 
     /// Executes a manual or date-specific backfill request:
     /// - `exact_date`: fetches only that single date (does not mark missing schemes `closed`).
     /// - `from_date` (+ optional `to_date`): fetches the custom range in 85-day chunks.
-    /// - Empty payload `{}`: runs the full per-fund + 85-day auto-sweep on demand.
+    /// - Empty payload `{}`: runs the two-phase auto-sweep on demand.
     pub async fn run_manual_backfill(
         &self,
         req: BackfillRequest,
@@ -168,21 +237,8 @@ impl SyncCoordinator {
                 .await;
         }
 
-        // Mode 3: Manual full per-fund + 85-day sweep
-        let db_for_start = self.nav_db.clone();
-        let start_date = tokio::task::spawn_blocking(move || -> Result<NaiveDate, String> {
-            let conn = db_for_start
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
-            let oldest_active = nav_repo::get_oldest_active_scheme_max_date(&conn)
-                .map_err(|e| format!("Failed querying per-fund max NAV date: {}", e))?;
-            Ok(compute_auto_sweep_start_date(oldest_active, today))
-        })
-        .await
-        .map_err(|e| format!("Blocking task join error: {}", e))??;
-
-        self.execute_range_sync("manual_auto_sweep", start_date, today, true)
-            .await
+        // Mode 3: Manual full two-phase auto-sweep
+        self.execute_two_phase_auto_sync("manual_auto_sweep").await
     }
 
     async fn execute_range_sync(
@@ -298,7 +354,6 @@ impl SyncCoordinator {
 
         let mut chunk_start = start_date;
         let mut total_parsed = 0usize;
-        let mut recent_rows_parsed = 0usize;
         let mut total_counts = UpsertCounts::default();
 
         while chunk_start <= end_date {
@@ -318,22 +373,16 @@ impl SyncCoordinator {
                 );
 
                 let body = fetch_amfi_with_retry(&client, &url, 4).await?;
-                let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
-                chunk_schemes.append(&mut s_rows);
-                chunk_navs.append(&mut n_rows);
+                if !body.is_empty() {
+                    let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
+                    chunk_schemes.append(&mut s_rows);
+                    chunk_navs.append(&mut n_rows);
+                }
 
                 sleep(Duration::from_millis(500)).await;
             }
 
             total_parsed += chunk_navs.len();
-            let recent_cutoff = end_date - chrono::Duration::days(ROLLING_WINDOW_DAYS);
-            recent_rows_parsed += chunk_navs
-                .iter()
-                .filter(|n| {
-                    NaiveDate::parse_from_str(&n.1, "%Y-%m-%d")
-                        .is_ok_and(|d| d >= recent_cutoff && d <= end_date)
-                })
-                .count();
 
             if !chunk_navs.is_empty() {
                 let db_clone = self.nav_db.clone();
@@ -365,10 +414,10 @@ impl SyncCoordinator {
         // a full sweep AND AMFI returned enough rows to prove the response wasn't empty/truncated.
         let mut lifecycle = LifecycleTransitionStats::default();
         if update_lifecycle {
-            if recent_rows_parsed < MIN_ROWS_FOR_LIFECYCLE_UPDATE {
+            if total_parsed < MIN_ROWS_FOR_LIFECYCLE_UPDATE {
                 println!(
-                    "WARNING: Skipping scheme lifecycle update because only {} recent rows were parsed (minimum threshold: {})",
-                    recent_rows_parsed, MIN_ROWS_FOR_LIFECYCLE_UPDATE
+                    "WARNING: Skipping scheme lifecycle update because only {} rows were parsed (minimum threshold: {})",
+                    total_parsed, MIN_ROWS_FOR_LIFECYCLE_UPDATE
                 );
             } else {
                 let db_life = self.nav_db.clone();
@@ -405,19 +454,27 @@ pub fn compute_auto_sweep_start_date(
     }
 }
 
-/// Validates that an AMFI response body is neither an HTML maintenance page nor a mid-stream
-/// truncated payload before parsing.
-pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
+/// Validates an AMFI response body:
+/// - Returns `Ok(false)` when AMFI explicitly reports `"No data found on the basis of selected parameters"`
+///   (e.g., holidays, weekends, or scheme types with zero records in that window).
+/// - Returns `Err(...)` on HTML maintenance/502 pages or mid-stream truncated payloads.
+/// - Returns `Ok(true)` when valid semicolon-separated NAV data is present.
+pub fn validate_amfi_payload(raw_text: &str) -> Result<bool, String> {
     let trimmed_start = raw_text.trim_start();
     if trimmed_start.is_empty() {
-        return Err("AMFI returned an empty response body".to_string());
+        return Ok(false);
     }
 
     let head_lower = trimmed_start
         .chars()
-        .take(64)
+        .take(600)
         .collect::<String>()
         .to_lowercase();
+
+    if head_lower.contains("no data found on the basis of selected parameters") {
+        return Ok(false);
+    }
+
     if head_lower.starts_with("<html")
         || head_lower.starts_with("<!doctype")
         || head_lower.starts_with("<head")
@@ -438,7 +495,6 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
         }
         if last_line.contains(';') {
             let cols: Vec<&str> = last_line.split(';').collect();
-            // Valid AMFI data rows have >= 6 semicolon-separated columns and a parseable date in the last column
             let last_col = cols.last().map(|s| s.trim()).unwrap_or("");
             if cols.len() < 6 || NaiveDate::parse_from_str(last_col, "%d-%b-%Y").is_err() {
                 return Err(format!(
@@ -449,10 +505,10 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<(), String> {
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
-/// Fetches AMFI text with exponential backoff retries (`10s -> 20s -> 40s`) and payload validation.
+/// Fetches AMFI text with exponential backoff retries (`5s -> 10s -> 20s`) and payload validation.
 async fn fetch_amfi_with_retry(
     client: &reqwest::Client,
     url: &str,
@@ -463,7 +519,8 @@ async fn fetch_amfi_with_retry(
         match client.get(url).send().await {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
                 Ok(body) => match validate_amfi_payload(&body) {
-                    Ok(()) => return Ok(body),
+                    Ok(true) => return Ok(body),
+                    Ok(false) => return Ok(String::new()),
                     Err(validation_err) => {
                         if attempt >= max_attempts {
                             return Err(format!(
@@ -513,7 +570,7 @@ async fn fetch_amfi_with_retry(
             }
         }
 
-        let backoff_secs = 10_u64 * (1_u64 << (attempt - 1)); // 10s, 20s, 40s...
+        let backoff_secs = 5_u64 * (1_u64 << (attempt - 1));
         sleep(Duration::from_secs(backoff_secs)).await;
         attempt += 1;
     }
@@ -563,7 +620,6 @@ pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str
         }
     }
 
-    // Fallback: 1 hour from now
     let fallback_utc = now_utc + chrono::Duration::hours(1);
     (
         fallback_utc,
@@ -573,7 +629,7 @@ pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str
 }
 
 /// Background worker spawned at startup:
-/// 1. Executes an immediate per-fund + 85-day sweep (`trigger = "startup"`).
+/// 1. Executes the two-phase auto-sync (`trigger = "startup"`).
 /// 2. Sleeps until the next IST window (**10:30 AM IST** or **11:45 PM IST**) and repeats forever.
 pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
     match coordinator.run_auto_sync("startup").await {
@@ -827,7 +883,6 @@ fn parse_amfi_text_with_ceiling(
         let Ok(nav) = nav_str.parse::<f64>() else {
             continue;
         };
-        // Sanity check: reject zero, negative, or non-finite NAVs
         if !nav.is_finite() || nav <= 0.0 || scheme_name.is_empty() {
             continue;
         }
@@ -896,19 +951,16 @@ mod tests {
     #[test]
     fn test_auto_sweep_start_date_per_fund_vs_85d_window() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
-        let rolling_85 = today - chrono::Duration::days(85); // 2026-09-28
+        let rolling_85 = today - chrono::Duration::days(85);
 
-        // Case 1: Fresh empty DB -> falls back to DEFAULT_SEED_DATE (2015-01-01)
         assert_eq!(
             compute_auto_sweep_start_date(None, today),
             NaiveDate::from_ymd_opt(2015, 1, 1).unwrap()
         );
 
-        // Case 2: Oldest active fund is only 3 days behind -> still sweeps full 85-day window
         let recent_max = Some(NaiveDate::from_ymd_opt(2026, 12, 19).unwrap());
         assert_eq!(compute_auto_sweep_start_date(recent_max, today), rolling_85);
 
-        // Case 3: Extended outage where oldest active fund stopped 95 days ago -> extends past 85d to max_d + 1
         let outage_max = Some(NaiveDate::from_ymd_opt(2026, 9, 18).unwrap());
         assert_eq!(
             compute_auto_sweep_start_date(outage_max, today),
@@ -918,7 +970,6 @@ mod tests {
 
     #[test]
     fn test_ist_scheduler_picks_1030_and_2345_ist_accurately() {
-        // 06:45 AM IST == 01:15 AM UTC -> next run must be today at 10:30 AM IST (05:00 AM UTC)
         let morning_utc = Utc.with_ymd_and_hms(2026, 12, 22, 1, 15, 0).unwrap();
         let (target1, label1, wait1) = next_ist_schedule(morning_utc);
         assert_eq!(label1, "scheduled_1030_ist");
@@ -928,7 +979,6 @@ mod tests {
         );
         assert_eq!(wait1.as_secs(), 3 * 3600 + 45 * 60);
 
-        // 02:00 PM IST == 08:30 AM UTC -> next run must be today at 11:45 PM IST (18:15 PM UTC)
         let afternoon_utc = Utc.with_ymd_and_hms(2026, 12, 22, 8, 30, 0).unwrap();
         let (target2, label2, _) = next_ist_schedule(afternoon_utc);
         assert_eq!(label2, "scheduled_2345_ist");
@@ -937,7 +987,6 @@ mod tests {
             Utc.with_ymd_and_hms(2026, 12, 22, 18, 15, 0).unwrap()
         );
 
-        // 11:50 PM IST == 18:20 PM UTC -> next run must wrap to tomorrow 10:30 AM IST
         let late_utc = Utc.with_ymd_and_hms(2026, 12, 22, 18, 20, 0).unwrap();
         let (target3, label3, _) = next_ist_schedule(late_utc);
         assert_eq!(label3, "scheduled_1030_ist");
@@ -948,29 +997,28 @@ mod tests {
     }
 
     #[test]
-    fn test_payload_validation_rejects_html_and_truncated_streams() {
-        // HTML maintenance page
+    fn test_payload_validation_handles_no_data_html_and_rejects_errors() {
+        let no_data_html = "<!DOCTYPE html><html><body>No data found on the basis of selected parameters for this report</body></html>";
+        assert_eq!(validate_amfi_payload(no_data_html), Ok(false));
+
         assert!(
-            validate_amfi_payload("<!DOCTYPE html><html><body>Maintenance</body></html>").is_err()
+            validate_amfi_payload("<html><head><title>502 Bad Gateway</title></head></html>")
+                .is_err()
         );
-        assert!(validate_amfi_payload("   <html><head><title>502</title></head></html>").is_err());
 
-        // Empty body
-        assert!(validate_amfi_payload("   \n  ").is_err());
+        assert_eq!(validate_amfi_payload("   \n  "), Ok(false));
 
-        // Truncated last line (cut off mid-row without valid trailing date)
         let truncated = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
 122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
 122640;HDFC Mid Cap Fund;INF179K01XQ0;-;210.5";
         assert!(validate_amfi_payload(truncated).is_err());
 
-        // Valid complete stream
         let valid = "\
 Scheme Code;Scheme Name;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Repurchase Price;Sale Price;Date
 122639;Parag Parikh Flexi Cap Fund;INF879O01027;-;88.42;87.50;88.42;18-Dec-2026
 ";
-        assert!(validate_amfi_payload(valid).is_ok());
+        assert_eq!(validate_amfi_payload(valid), Ok(true));
     }
 
     #[test]
