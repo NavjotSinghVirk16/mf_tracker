@@ -3,7 +3,10 @@
     <div class="bg-card border border-border rounded-2xl p-3.5">
         <div class="text-[11px] text-slate-400">Current Value</div>
         <div id="kpiCurrent" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
-        <div id="kpiToday" class="text-xs mt-1 text-slate-400">1D: ₹0 (0.00%)</div>
+        <div id="kpiToday" onclick="cycleKpiDelta()" title="Tap to switch 1D / 1W / 1M"
+            class="text-xs mt-1 text-slate-400 flex items-center justify-between gap-1.5 cursor-pointer select-none">
+            <span>1D: ₹0 (0.00%)</span>
+        </div>
     </div>
     <div class="bg-card border border-border rounded-2xl p-3.5">
         <div class="text-[11px] text-slate-400">Net Invested</div>
@@ -39,16 +42,45 @@
     <div id="allocLegend" class="flex flex-wrap gap-3 mt-3 text-xs"></div>
 </div>
 
-<!-- Holdings Filter & Toggle -->
-<div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-1.5 bg-card border border-border p-1 rounded-xl">
-        <button onclick="setHoldingsFilter('active')" id="btnShowActive"
-            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">Active</button>
-        <button onclick="setHoldingsFilter('exited')" id="btnShowExited"
-            class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400">Exited</button>
+<!-- Holdings Filter, Sort & Group Toolbar -->
+<div class="flex flex-wrap items-center justify-between gap-1.5">
+    <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1 bg-card border border-border p-0.5 rounded-xl">
+            <button onclick="setHoldingsFilter('active')" id="btnShowActive"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white">Active</button>
+            <button onclick="setHoldingsFilter('exited')" id="btnShowExited"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400">Exited</button>
+        </div>
+        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-card border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500">
+            <input id="groupByAmcToggle" type="checkbox" onchange="renderHoldings()" class="rounded border-border bg-bg text-blue-500 focus:ring-0" />
+            <span>Group by AMC</span>
+        </label>
+        <span id="holdingsShownCount" class="text-[11px] text-slate-400"></span>
     </div>
-    <input id="holdingSearch" oninput="renderHoldings()" type="text" placeholder="Search fund or folio..."
-        class="w-full sm:w-64 px-3 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+
+    <div class="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+        <input id="holdingSearch" oninput="renderHoldings()" type="text" placeholder="Search fund, folio, ISIN..."
+            class="flex-1 sm:w-44 px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500" />
+        <div class="flex items-center bg-card border border-border rounded-xl overflow-hidden">
+            <select id="holdingSortSelect" onchange="onHoldingSortMetricChange()" style="color-scheme: dark;"
+                class="px-2 py-1.5 bg-card text-xs text-slate-100 focus:outline-none"></select>
+            <button type="button" id="btnHoldingSortDir" onclick="toggleHoldingSortDir()"
+                class="px-2 py-1.5 border-l border-border bg-card text-xs font-semibold text-blue-400 hover:bg-cardHover transition">
+                ↓ High→Low
+            </button>
+        </div>
+        <select id="holdingFilterSelect" onchange="onHoldingFilterSelectChange()" style="color-scheme: dark;"
+            class="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500"></select>
+        <div id="customXirrWrap" class="hidden flex items-center gap-1 bg-card border border-border rounded-xl px-2 py-1 text-xs">
+            <select id="customXirrOp" onchange="renderHoldings()" style="color-scheme: dark;" class="bg-card text-blue-400 font-semibold focus:outline-none">
+                <option value="gte" class="bg-card text-slate-100">&ge;</option>
+                <option value="lt" class="bg-card text-slate-100">&lt;</option>
+            </select>
+            <input id="customXirrVal" type="number" step="0.5" value="12" oninput="renderHoldings()"
+                class="w-12 bg-bg border border-border rounded-lg px-1.5 py-0.5 text-xs text-right text-slate-100 focus:outline-none focus:border-blue-500" />
+            <span class="text-slate-400">%</span>
+        </div>
+    </div>
 </div>
 
 <!-- Holdings List -->

@@ -1,6 +1,7 @@
 import { apiFetch, state } from './api.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
-import { loadDashboard, setHoldingsFilter, renderHoldings } from './overview.js';
+import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir } from './overview.js';
+import { cycleKpiDelta } from './fund-deltas.js';
 import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries } from './chart.js?v=4';
 import { toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
@@ -68,7 +69,7 @@ export async function switchSettingsSubtab(sub) {
 
 Object.assign(window, {
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
-    switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings,
+    switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     loadCapitalGains, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,

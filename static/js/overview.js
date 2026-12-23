@@ -1,7 +1,84 @@
 import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
+import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
+import { getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 
 let dashboardData = null;
 let holdingsFilter = 'active';
+let holdingSortDir = 'desc';
+const ALPHA_METRICS = new Set(['name', 'amc', 'isin', 'folio']);
+
+function updateSortDirButton() {
+    const btn = document.getElementById('btnHoldingSortDir');
+    const metric = document.getElementById('holdingSortSelect')?.value || 'xirr';
+    if (!btn) return;
+    if (ALPHA_METRICS.has(metric)) btn.textContent = holdingSortDir === 'asc' ? '↑ A→Z' : '↓ Z→A';
+    else btn.textContent = holdingSortDir === 'desc' ? '↓ High→Low' : '↑ Low→High';
+}
+
+export function onHoldingSortMetricChange() {
+    const metric = document.getElementById('holdingSortSelect')?.value || 'xirr';
+    holdingSortDir = ALPHA_METRICS.has(metric) ? 'asc' : 'desc';
+    updateSortDirButton();
+    renderHoldings();
+}
+
+export function toggleHoldingSortDir() {
+    holdingSortDir = holdingSortDir === 'desc' ? 'asc' : 'desc';
+    updateSortDirButton();
+    renderHoldings();
+}
+
+function initOverviewControls() {
+    const sortEl = document.getElementById('holdingSortSelect');
+    if (sortEl && sortEl.options.length === 0) {
+        sortEl.innerHTML = SORT_METRICS.map(o => `<option value="${o.value}" class="bg-card text-slate-100">${escHtml(o.label)}</option>`).join('');
+        updateSortDirButton();
+    }
+    const filterEl = document.getElementById('holdingFilterSelect');
+    if (!filterEl || !dashboardData) return;
+    const prevVal = filterEl.value || 'all';
+    const allFunds = [...(dashboardData.funds || []), ...(dashboardData.exited_funds || [])];
+    const amcs = extractUniqueFundHouses(allFunds);
+
+    filterEl.innerHTML = `
+        <option value="all" class="bg-card text-slate-100">Filter: All Funds</option>
+        <optgroup label="Asset Category" class="bg-card text-slate-400">
+            <option value="cat:Equity" class="bg-card text-slate-100">Equity</option>
+            <option value="cat:Debt" class="bg-card text-slate-100">Debt</option>
+            <option value="cat:Hybrid" class="bg-card text-slate-100">Hybrid</option>
+            <option value="cat:Other" class="bg-card text-slate-100">Other</option>
+        </optgroup>
+        <optgroup label="Plan Type" class="bg-card text-slate-400">
+            <option value="plan:Direct" class="bg-card text-slate-100">Direct Plan</option>
+            <option value="plan:Regular" class="bg-card text-slate-100">Regular Plan</option>
+        </optgroup>
+        <optgroup label="Performance & XIRR" class="bg-card text-slate-400">
+            <option value="perf:profit" class="bg-card text-slate-100">Profit Making (&gt; ₹0)</option>
+            <option value="perf:loss" class="bg-card text-slate-100">Loss Making (&lt; ₹0)</option>
+            <option value="perf:today_gain" class="bg-card text-slate-100">1D Gainers (&gt; ₹0)</option>
+            <option value="perf:today_loss" class="bg-card text-slate-100">1D Losers (&lt; ₹0)</option>
+            <option value="perf:custom_xirr" class="bg-card text-slate-100">Custom XIRR %...</option>
+        </optgroup>
+        <optgroup label="Top Rankings" class="bg-card text-slate-400">
+            <option value="top:value:5" class="bg-card text-slate-100">Top 5 by Current Value</option>
+            <option value="top:value:10" class="bg-card text-slate-100">Top 10 by Current Value</option>
+            <option value="top:invested:5" class="bg-card text-slate-100">Top 5 by Net Invested</option>
+            <option value="top:invested:10" class="bg-card text-slate-100">Top 10 by Net Invested</option>
+            <option value="top:gain:5" class="bg-card text-slate-100">Top 5 by Gain ₹</option>
+            <option value="top:gain:10" class="bg-card text-slate-100">Top 10 by Gain ₹</option>
+        </optgroup>
+        <optgroup label="Fund House (AMC)" class="bg-card text-slate-400">
+            ${amcs.map(a => `<option value="amc:${escHtml(a)}" class="bg-card text-slate-100">${escHtml(a)}</option>`).join('')}
+        </optgroup>
+    `;
+    filterEl.value = prevVal;
+}
+
+export function onHoldingFilterSelectChange() {
+    const val = document.getElementById('holdingFilterSelect')?.value || 'all';
+    document.getElementById('customXirrWrap')?.classList.toggle('hidden', val !== 'perf:custom_xirr');
+    renderHoldings();
+}
 
 export async function loadDashboard() {
     const res = await apiFetch('/api/dashboard');
@@ -12,11 +89,9 @@ export async function loadDashboard() {
     document.getElementById('kpiActiveCount').textContent = `${dashboardData.funds.length} Active Funds`;
 
     const todayPct = dashboardData.overall_current_value > 0
-        ? (dashboardData.overall_todays_gain / dashboardData.overall_current_value) * 100
+        ? (dashboardData.overall_todays_gain / Math.max(dashboardData.overall_current_value - dashboardData.overall_todays_gain, 1)) * 100
         : 0;
-    const todayEl = document.getElementById('kpiToday');
-    todayEl.textContent = `1D: ${fmtINR(dashboardData.overall_todays_gain)} (${todayPct.toFixed(2)}%)`;
-    todayEl.className = `text-xs mt-1 ${signClass(dashboardData.overall_todays_gain)}`;
+    startKpiDeltaRotator(dashboardData.overall_todays_gain, todayPct);
 
     const unEl = document.getElementById('kpiUnrealised');
     unEl.textContent = fmtINR(dashboardData.overall_unrealised_gain);
@@ -35,8 +110,10 @@ export async function loadDashboard() {
     xirrEl.textContent = `${dashboardData.overall_xirr.toFixed(2)}%`;
     xirrEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_xirr)}`;
 
+    initOverviewControls();
     renderAllocation(dashboardData.funds, dashboardData.overall_current_value);
     renderHoldings();
+    hydrateFundDeltas(dashboardData.funds, renderHoldings);
 }
 
 function renderAllocation(funds, totalVal) {
@@ -67,34 +144,72 @@ export function setHoldingsFilter(mode) {
     renderHoldings();
 }
 
+function fmtDeltaCell(d) {
+    if (!d) return `<span class="text-slate-500 font-medium">--</span>`;
+    return `<span class="font-medium ${signClass(d.gain)}">${fmtINR(d.gain)} <span class="text-[10px]">(${d.pct.toFixed(1)}%)</span></span>`;
+}
+
+function renderFundCard(f, nested) {
+    const { w1, m1 } = f.is_active ? getFundDeltas(f.isin) : { w1: null, m1: null };
+    const d1Pct = f.is_active && f.current_value > 0
+        ? (f.todays_gain / Math.max(f.current_value - f.todays_gain, 1)) * 100 : 0;
+    const d1Cell = f.is_active
+        ? `<span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)} <span class="text-[10px]">(${d1Pct.toFixed(1)}%)</span></span>`
+        : `<span class="font-medium text-slate-400">₹0.00</span>`;
+
+    return `<div class="bg-card hover:bg-cardHover border border-border rounded-xl ${nested ? 'p-3' : 'p-3.5'} transition">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-sm font-semibold leading-snug">${escHtml(f.fund_name)}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${escHtml(f.folio)} • ${escHtml(f.category)} • ${escHtml(f.isin)} • Units: ${f.active_units.toFixed(3)}</div>
+        </div>
+        <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold shrink-0 ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2.5 pt-2.5 border-t border-border/70 text-xs">
+        <div><span class="text-[10px] text-slate-400 block">${f.is_active ? 'Current Value' : 'Realised Gain'}</span><span class="font-bold">${fmtINR(f.is_active ? f.current_value : f.realised_gain)}</span></div>
+        <div><span class="text-[10px] text-slate-400 block">${f.is_active ? 'Invested' : 'Units'}</span><span class="font-medium">${f.is_active ? fmtINR(f.amount_invested) : '0.000'}</span></div>
+        <div><span class="text-[10px] text-slate-400 block">Unrealised P&L</span><span class="font-bold ${signClass(f.unrealised_gain)}">${fmtINR(f.unrealised_gain)} (${f.unrealised_gain_pct.toFixed(1)}%)</span></div>
+        <div><span class="text-[10px] text-slate-400 block">1D Change</span>${d1Cell}</div>
+        <div><span class="text-[10px] text-slate-400 block">1W Change</span>${fmtDeltaCell(w1)}</div>
+        <div><span class="text-[10px] text-slate-400 block">1M Change</span>${fmtDeltaCell(m1)}</div>
+      </div>
+    </div>`;
+}
+
 export function renderHoldings() {
     if (!dashboardData) return;
-    const q = document.getElementById('holdingSearch').value.toLowerCase();
-    const list = (holdingsFilter === 'active' ? dashboardData.funds : dashboardData.exited_funds)
-        .filter(f => f.fund_name.toLowerCase().includes(q) || f.folio.toLowerCase().includes(q) || f.isin.toLowerCase().includes(q));
-
+    const sortMetric = document.getElementById('holdingSortSelect')?.value || 'xirr';
+    const baseList = holdingsFilter === 'active' ? dashboardData.funds : dashboardData.exited_funds;
+    const list = applySortAndFilter(baseList, {
+        search: document.getElementById('holdingSearch')?.value, sortMetric, sortDir: holdingSortDir,
+        filterBy: document.getElementById('holdingFilterSelect')?.value || 'all',
+        xirrOp: document.getElementById('customXirrOp')?.value || 'gte',
+        xirrVal: parseFloat(document.getElementById('customXirrVal')?.value),
+    });
+    const countEl = document.getElementById('holdingsShownCount');
+    if (countEl) countEl.textContent = `Showing ${list.length} of ${baseList.length}`;
     const container = document.getElementById('holdingsContainer');
     if (list.length === 0) {
-        container.innerHTML = `<div class="bg-card border border-border rounded-2xl p-6 text-center text-xs text-slate-400">No holdings found. Upload a CAMS/KFintech CAS PDF in the Import tab.</div>`;
+        container.innerHTML = `<div class="bg-card border border-border rounded-2xl p-6 text-center text-xs text-slate-400">No holdings matched your filter criteria.</div>`;
         return;
     }
-
-    container.innerHTML = list.map(f => `
-        <div class="bg-card hover:bg-cardHover border border-border rounded-2xl p-4 transition">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="text-sm font-semibold leading-snug">${escHtml(f.fund_name)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${escHtml(f.folio)} • ${escHtml(f.category)} • ${escHtml(f.isin)}</div>
+    if (!document.getElementById('groupByAmcToggle')?.checked) {
+        container.innerHTML = list.map(f => renderFundCard(f, false)).join('');
+        return;
+    }
+    container.innerHTML = groupHoldingsByAmc(list, { sortMetric, sortDir: holdingSortDir }).map(g => {
+        const gainPct = g.invested > 0 ? (g.gain / g.invested) * 100 : 0;
+        return `<div class="bg-card/50 border border-border rounded-2xl p-2.5 sm:p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/80">
+            <div class="flex items-center gap-2"><span class="text-sm font-bold text-blue-300">${escHtml(g.amc)}</span><span class="px-2 py-0.5 rounded-full bg-bg border border-border text-[10px] text-slate-300">${g.funds.length} fund${g.funds.length > 1 ? 's' : ''}</span></div>
+            <div class="flex flex-wrap items-center gap-3 text-[11px]">
+              <span><span class="text-slate-400">Val:</span> <b class="text-slate-100">${fmtINR(g.value)}</b></span>
+              <span><span class="text-slate-400">Inv:</span> <b class="text-slate-200">${fmtINR(g.invested)}</b></span>
+              <span><span class="text-slate-400">Gain:</span> <b class="${signClass(g.gain)}">${fmtINR(g.gain)} (${gainPct.toFixed(1)}%)</b></span>
+              <span class="hidden sm:inline"><span class="text-slate-400">1D:</span> <b class="${signClass(g.today)}">${fmtINR(g.today)}</b></span>
             </div>
-            <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
           </div>
-          <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-3 pt-3 border-t border-border/70 text-xs">
-            <div><span class="text-[10px] text-slate-400 block">${f.is_active ? 'Current Value' : 'Realised Gain'}</span><span class="font-bold">${fmtINR(f.is_active ? f.current_value : f.realised_gain)}</span></div>
-            <div><span class="text-[10px] text-slate-400 block">${f.is_active ? 'Invested' : 'Units'}</span><span class="font-medium">${f.is_active ? fmtINR(f.amount_invested) : '0.000'}</span></div>
-            <div><span class="text-[10px] text-slate-400 block">Unrealised P&L</span><span class="font-bold ${signClass(f.unrealised_gain)}">${fmtINR(f.unrealised_gain)} (${f.unrealised_gain_pct.toFixed(1)}%)</span></div>
-            <div class="hidden sm:block"><span class="text-[10px] text-slate-400 block">1D Change</span><span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)}</span></div>
-            <div class="hidden sm:block"><span class="text-[10px] text-slate-400 block">Active Units</span><span class="font-medium">${f.active_units.toFixed(3)}</span></div>
-          </div>
-        </div>
-    `).join('');
+          <div class="space-y-2">${g.funds.map(f => renderFundCard(f, true)).join('')}</div>
+        </div>`;
+    }).join('');
 }
