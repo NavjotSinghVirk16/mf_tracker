@@ -1,40 +1,83 @@
-<div class="bg-card border border-border rounded-2xl p-4 space-y-4">
+<div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-            <h2 class="text-base font-bold">Section 112A Tax Harvesting</h2>
-            <p class="text-xs text-slate-400">FIFO-safe Equity LTCG candidates (&gt;12 months) up to annual limit</p>
+            <h2 class="text-sm sm:text-base font-bold leading-tight">Tax &amp; Capital Gains</h2>
+            <p class="text-[11px] text-slate-400">Section 112A LTCG harvesting &amp; FIFO realised ledger</p>
         </div>
-        <div class="flex items-center gap-2">
-            <select id="taxFySelect" onchange="loadCapitalGains()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"></select>
+        <div class="flex items-center gap-1.5">
+            <select id="taxFySelect" onchange="loadCapitalGains()" style="color-scheme: dark;"
+                class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500"></select>
             <input id="taxLimitInput" type="number" value="125000" step="25000" onchange="loadCapitalGains()"
-                class="w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"
+                class="w-24 sm:w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-right text-slate-100 focus:outline-none focus:border-blue-500"
                 title="Annual LTCG Exemption Limit (INR)" />
         </div>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div class="bg-bg border border-border rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">Eligible Unrealised LTCG</div>
-            <div id="thEligible" class="text-base font-bold text-emerald-400 mt-0.5">₹0</div>
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Harvestable LTCG</div>
+            <div id="thEligible" class="text-base sm:text-lg font-bold text-emerald-400 mt-0.5">₹0</div>
+            <div id="thHeadroomSub" class="text-[11px] text-slate-400 mt-0.5">Headroom: ₹0</div>
         </div>
         <div class="bg-bg border border-border rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">Remaining Headroom</div>
-            <div id="thHeadroom" class="text-base font-bold text-blue-400 mt-0.5">₹0</div>
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Recommended Harvest</div>
+            <div id="thRecommended" class="text-base sm:text-lg font-bold text-yellow-400 mt-0.5">₹0</div>
+            <div id="thRedeemSub" class="text-[11px] text-slate-400 mt-0.5">Redeem: ₹0</div>
         </div>
         <div class="bg-bg border border-border rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">Recommended Harvest</div>
-            <div id="thRecommended" class="text-base font-bold text-yellow-400 mt-0.5">₹0</div>
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Realised Equity</div>
+            <div id="cgEqTotal" class="text-base sm:text-lg font-bold mt-0.5">₹0</div>
+            <div id="cgEqSplit" class="text-[11px] text-slate-400 mt-0.5">STCG ₹0 • LTCG ₹0</div>
         </div>
         <div class="bg-bg border border-border rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">Redemption Value</div>
-            <div id="thRedeemVal" class="text-base font-bold mt-0.5">₹0</div>
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Realised Debt &amp; Other</div>
+            <div id="cgDebtTotal" class="text-base sm:text-lg font-bold mt-0.5">₹0</div>
+            <div id="cgDebtSplit" class="text-[11px] text-slate-400 mt-0.5">STCG ₹0 • LTCG ₹0</div>
+        </div>
+        <div class="col-span-2 lg:col-span-1 bg-bg border border-border rounded-xl p-3">
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Taxes &amp; Charges Paid</div>
+            <div id="cgTaxesTotal" class="text-base sm:text-lg font-bold text-rose-400 mt-0.5">₹0</div>
+            <div id="cgTaxesSplit" class="text-[11px] text-slate-400 mt-0.5">Stamp ₹0 • STT ₹0</div>
+        </div>
+    </div>
+</div>
+<div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/80">
+        <div class="flex items-center gap-1 bg-bg border border-border p-0.5 rounded-xl">
+            <button type="button" id="btnTaxPaneHarvest" onclick="switchTaxPane('harvest')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition">
+                Harvest Plan <span id="harvestCountBadge" class="opacity-80">(0)</span>
+            </button>
+            <button type="button" id="btnTaxPaneRealised" onclick="switchTaxPane('realised')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
+                Realised FIFO Lots <span id="realisedCountBadge" class="opacity-80">(0)</span>
+            </button>
+        </div>
+
+        <div id="realisedToolbar" class="hidden flex flex-wrap items-center gap-1.5">
+            <div class="flex items-center gap-0.5 bg-bg border border-border p-0.5 rounded-xl">
+                <button type="button" onclick="setTaxLotTermFilter('all')" data-term="all"
+                    class="lot-term-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white">All</button>
+                <button type="button" onclick="setTaxLotTermFilter('STCG')" data-term="STCG"
+                    class="lot-term-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">STCG</button>
+                <button type="button" onclick="setTaxLotTermFilter('LTCG')" data-term="LTCG"
+                    class="lot-term-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">LTCG</button>
+            </div>
+            <input id="taxLotSearch" oninput="renderTaxLots()" type="text" placeholder="Search fund, folio..."
+                class="w-40 sm:w-52 px-2.5 py-1 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500" />
         </div>
     </div>
 
-    <div id="harvestCandidates" class="space-y-2.5"></div>
-</div>
+    <div id="taxPane-harvest" class="space-y-2.5">
+        <div id="harvestCandidates" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+        <details class="pt-1 text-[11px] text-slate-400">
+            <summary class="cursor-pointer hover:text-slate-200 select-none">Tax Harvesting Rules &amp; Notes</summary>
+            <ul id="harvestNotesList" class="mt-2 space-y-1 pl-4 list-disc text-slate-400"></ul>
+        </details>
+    </div>
 
-<div class="bg-card border border-border rounded-2xl p-4 space-y-3">
-    <h3 class="text-sm font-bold">Realised Capital Gains Summary</h3>
-    <div id="cgSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"></div>
+    <div id="taxPane-realised" class="hidden space-y-2">
+        <div id="taxLotsCount" class="text-[11px] text-slate-400">Grouped by redemption event</div>
+        <div id="taxLotsList" class="space-y-2"></div>
+    </div>
 </div>

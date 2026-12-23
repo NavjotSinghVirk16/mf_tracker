@@ -1,54 +1,105 @@
-import { apiFetch, fmtINR, signClass, escHtml } from './api.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
+import { setTaxLotsData } from './tax-lots.js';
+
+export function switchTaxPane(pane) {
+    const isHarvest = pane === 'harvest';
+    document.getElementById('taxPane-harvest')?.classList.toggle('hidden', !isHarvest);
+    document.getElementById('taxPane-realised')?.classList.toggle('hidden', isHarvest);
+    document.getElementById('realisedToolbar')?.classList.toggle('hidden', isHarvest);
+
+    document.getElementById('btnTaxPaneHarvest').className = isHarvest
+        ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+    document.getElementById('btnTaxPaneRealised').className = !isHarvest
+        ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+}
 
 export async function loadCapitalGains() {
     const fySelect = document.getElementById('taxFySelect');
     const limit = document.getElementById('taxLimitInput').value || 125000;
     const params = new URLSearchParams({ limit });
-    if (fySelect.value) params.set('fy', fySelect.value);
+    if (fySelect.value && fySelect.value !== 'ALL') params.set('fy', fySelect.value);
 
     const res = await apiFetch(`/api/capital-gains?${params.toString()}`);
     if (!res.ok) return;
     const data = await res.json();
 
     if (fySelect.options.length === 0) {
-        fySelect.innerHTML = `<option value="">All FYs</option>` +
-            data.available_financial_years.map(fy => `<option value="${escHtml(fy)}">FY ${escHtml(fy)}</option>`).join('');
+        const curFy = data.tax_harvesting?.current_fy || '';
+        fySelect.innerHTML = `<option value="ALL" class="bg-card text-slate-100">All FYs</option>` +
+            data.available_financial_years.map(fy =>
+                `<option value="${escHtml(fy)}" class="bg-card text-slate-100" ${fy === curFy ? 'selected' : ''}>FY ${escHtml(fy)}</option>`
+            ).join('');
+        if (curFy) return loadCapitalGains();
     }
 
     const th = data.tax_harvesting;
     document.getElementById('thEligible').textContent = fmtINR(th.total_eligible_unrealised_ltcg);
-    document.getElementById('thHeadroom').textContent = fmtINR(th.remaining_exemption_headroom);
+    document.getElementById('thHeadroomSub').textContent = `Headroom: ${fmtINR(th.remaining_exemption_headroom)}`;
     document.getElementById('thRecommended').textContent = fmtINR(th.recommended_harvest_gain);
-    document.getElementById('thRedeemVal').textContent = fmtINR(th.recommended_redemption_amount);
+    document.getElementById('thRedeemSub').textContent = `Redeem: ${fmtINR(th.recommended_redemption_amount)}`;
+    document.getElementById('harvestCountBadge').textContent = `(${th.candidates.length})`;
+    document.getElementById('realisedCountBadge').textContent = `(${(data.lots || []).length})`;
+    const s = data.summary;
+    const eqTot = (s.equity_stcg || 0) + (s.equity_ltcg || 0);
+    const dbTot = (s.debt_stcg || 0) + (s.debt_ltcg || 0) + (s.other_stcg || 0) + (s.other_ltcg || 0);
+    const eqEl = document.getElementById('cgEqTotal');
+    eqEl.textContent = fmtINR(eqTot);
+    eqEl.className = `text-base sm:text-lg font-bold mt-0.5 ${signClass(eqTot)}`;
+    document.getElementById('cgEqSplit').textContent = `STCG ${inrCompact.format(s.equity_stcg)} • LTCG ${inrCompact.format(s.equity_ltcg)}`;
+
+    const dbEl = document.getElementById('cgDebtTotal');
+    dbEl.textContent = fmtINR(dbTot);
+    dbEl.className = `text-base sm:text-lg font-bold mt-0.5 ${signClass(dbTot)}`;
+    document.getElementById('cgDebtSplit').textContent = `STCG ${inrCompact.format(s.debt_stcg + s.other_stcg)} • LTCG ${inrCompact.format(s.debt_ltcg + s.other_ltcg)}`;
 
     const candEl = document.getElementById('harvestCandidates');
-    if (th.candidates.length === 0) {
-        candEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-4 text-xs text-slate-400">No FIFO-safe LTCG harvest candidates available right now.</div>`;
-    } else {
-        candEl.innerHTML = th.candidates.map(c => `
-          <div class="bg-bg border border-border rounded-xl p-3.5 text-xs space-y-2">
+    candEl.innerHTML = th.candidates.length === 0
+        ? `<div class="bg-bg border border-border rounded-xl p-3.5 text-xs text-slate-400">No FIFO-safe LTCG harvest candidates available right now.</div>`
+        : th.candidates.map(c => `<div class="bg-bg border border-border rounded-xl p-2.5 text-xs space-y-1.5">
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="font-semibold text-slate-100">${escHtml(c.fund_name)}</div>
-                <div class="text-[11px] text-slate-400">Folio: ${escHtml(c.folio)} • Bought ${escHtml(c.purchase_date)} (${c.holding_days}d)</div>
-              </div>
-              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">+${fmtINR(c.estimated_ltcg_harvested)} LTCG</span>
+                <div class="min-w-0">
+                    <div class="font-semibold text-slate-100 leading-snug truncate">${escHtml(c.fund_name)}</div>
+                    <div class="text-[11px] text-slate-400">Folio: ${escHtml(c.folio)} • Bought ${escHtml(c.purchase_date)} (${c.holding_days}d)</div>
+                </div>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold shrink-0">+${fmtINR(c.estimated_ltcg_harvested)}</span>
             </div>
-            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-border/60">
-              <div><span class="text-slate-400 block text-[10px]">Redeem Units</span><b>${c.suggested_redeem_units.toFixed(4)}</b> ${c.is_partial_lot ? '(Partial)' : ''}</div>
-              <div><span class="text-slate-400 block text-[10px]">Redeem Value</span><b>${fmtINR(c.redemption_value_of_suggested)}</b></div>
-              <div><span class="text-slate-400 block text-[10px]">Cost Basis</span><b>${fmtINR(c.cost_basis_of_suggested)}</b></div>
+            <div class="flex items-center justify-between text-[11px] text-slate-300 pt-1.5 border-t border-border/60">
+                <span>Redeem: <b>${c.suggested_redeem_units.toFixed(4)}</b>u${c.is_partial_lot ? ' (Partial)' : ''}</span>
+                <span>Val: <b>${fmtINR(c.redemption_value_of_suggested)}</b> <span class="text-slate-400">(Cost ${inrCompact.format(c.cost_basis_of_suggested)})</span></span>
             </div>
-          </div>
-        `).join('');
-    }
+        </div>`).join('');
 
-    const s = data.summary;
-    document.getElementById('cgSummaryGrid').innerHTML = `
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity STCG</span><b class="${signClass(s.equity_stcg)}">${fmtINR(s.equity_stcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity LTCG</span><b class="${signClass(s.equity_ltcg)}">${fmtINR(s.equity_ltcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt STCG</span><b class="${signClass(s.debt_stcg)}">${fmtINR(s.debt_stcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt LTCG</span><b class="${signClass(s.debt_ltcg)}">${fmtINR(s.debt_ltcg)}</b></div>
-    `;
+    const notesEl = document.getElementById('harvestNotesList');
+    if (notesEl) notesEl.innerHTML = (th.notes || []).map(n => `<li>${escHtml(n)}</li>`).join('');
+    setTaxLotsData(data.lots);
+    updateTaxChargesCard(fySelect.value, s.total_stt_paid || 0);
 }
 
+async function updateTaxChargesCard(selectedFy, lotsStt) {
+    const totEl = document.getElementById('cgTaxesTotal');
+    const splitEl = document.getElementById('cgTaxesSplit');
+    if (!totEl || !splitEl) return;
+
+    const txParams = new URLSearchParams({ days: '0' });
+    if (selectedFy && selectedFy !== 'ALL') {
+        const startYr = parseInt(selectedFy.split('-')[0], 10);
+        if (!isNaN(startYr)) {
+            txParams.set('from', `${startYr}-04-01`);
+            txParams.set('to', `${startYr + 1}-03-31`);
+        }
+    }
+    try {
+        const res = await apiFetch(`/api/transactions?${txParams.toString()}`);
+        if (!res.ok) return;
+        const txs = await res.json();
+        const stamp = txs.reduce((acc, t) => acc + (t.stamp_duty || 0), 0);
+        const stt = txs.reduce((acc, t) => acc + (t.stt || 0), 0) || lotsStt;
+        totEl.textContent = fmtINR(stamp + stt);
+        splitEl.textContent = `Stamp ${fmtINR(stamp)} • STT ${fmtINR(stt)}`;
+    } catch {
+        totEl.textContent = fmtINR(lotsStt);
+        splitEl.textContent = `Stamp ₹0.00 • STT ${fmtINR(lotsStt)}`;
+    }
+}

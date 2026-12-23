@@ -6,7 +6,9 @@ import { cycleKpiDelta } from './fund-deltas.js';
 import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js?v=4';
 import { toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
-import { loadCapitalGains } from './tax.js';
+import { loadCapitalGains, switchTaxPane } from './tax.js';
+import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup } from './tax-lots.js';
+import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter } from './transactions.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql } from './admin.js';
@@ -30,7 +32,7 @@ async function ensurePartialLoaded(tab) {
 
 export async function switchTab(tab) {
     await ensurePartialLoaded(tab);
-    ['overview', 'chart', 'tax', 'import', 'settings'].forEach(t => {
+    ['overview', 'chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
         document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(b => {
@@ -49,6 +51,8 @@ export async function switchTab(tab) {
         setTimeout(resizeChart, 80);
     } else if (tab === 'tax') {
         await loadCapitalGains();
+    } else if (tab === 'transactions') {
+        await loadTransactionsExplorer();
     } else if (tab === 'settings') {
         await switchSettingsSubtab('profile');
     }
@@ -73,7 +77,8 @@ Object.assign(window, {
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
-    loadCapitalGains, exportExcel, handleCasUpload,
+    loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup,
+    loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql,

@@ -1,0 +1,30 @@
+<div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-sm sm:text-base font-bold leading-tight">Transactions Explorer</h2>
+            <p id="txExplorerCount" class="text-[11px] text-slate-400">Loading ledger...</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex items-center gap-0.5 bg-bg border border-border p-0.5 rounded-xl">
+                <button type="button" onclick="setTxPeriod('30')" data-days="30" class="tx-day-btn px-2 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white">30D</button>
+                <button type="button" onclick="setTxPeriod('90')" data-days="90" class="tx-day-btn px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">90D</button>
+                <button type="button" onclick="setTxPeriod('365')" data-days="365" class="tx-day-btn px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">1Y</button>
+                <button type="button" onclick="setTxPeriod('0')" data-days="0" class="tx-day-btn px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">ALL</button>
+            </div>
+            <input id="txFromDate" type="date" onchange="loadTransactionsExplorer()" title="From Date"
+                class="px-2 py-1 rounded-xl bg-bg border border-border text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" />
+            <input id="txToDate" type="date" onchange="loadTransactionsExplorer()" title="To Date"
+                class="px-2 py-1 rounded-xl bg-bg border border-border text-[11px] text-slate-200 focus:outline-none focus:border-blue-500" />
+        </div>
+    </div>
+
+    <div id="txSummaryGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div id="txTypeFilterBar" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+        <input id="txSearchInput" oninput="renderTransactionsExplorer()" type="text" placeholder="Search fund, folio, ISIN, note..."
+            class="w-full sm:w-64 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500" />
+    </div>
+
+    <div id="txExplorerList" class="space-y-2"></div>
+</div>
