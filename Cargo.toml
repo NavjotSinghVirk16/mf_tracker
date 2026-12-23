@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.2.1-beta.2"
+version = "0.2.1-beta.3"
 edition = "2024"
 
 [dependencies]
