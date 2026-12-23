@@ -1,9 +1,50 @@
 import { apiFetch, fmtINR, escHtml } from './api.js';
+import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcTxGroups } from './tx-sort.js?v=2';
 
 let txRows = [];
 let txDays = '30';
 let txTypeFilter = 'all';
+let expandedTxKeys = new Set();
+let lastRenderedGroupKeys = [];
+let txSortDir = 'desc';
 
+function syncTxSortControls() {
+    const sel = document.getElementById('txSortSelect');
+    if (sel && sel.options.length === 0) {
+        sel.innerHTML = TX_SORT_METRICS.map(m => `<option value="${m.value}" class="bg-bg text-slate-100">${escHtml(m.label)}</option>`).join('');
+    }
+    const metric = sel?.value || 'date';
+    const btn = document.getElementById('btnTxSortDir');
+    if (btn) btn.textContent = ALPHA_TX_METRICS.has(metric)
+        ? (txSortDir === 'asc' ? '↑ A→Z' : '↓ Z→A')
+        : (txSortDir === 'desc' ? '↓ High→Low' : '↑ Low→High');
+}
+
+export function onTxSortMetricChange() {
+    const metric = document.getElementById('txSortSelect')?.value || 'date';
+    txSortDir = ALPHA_TX_METRICS.has(metric) ? 'asc' : 'desc';
+    syncTxSortControls();
+    renderTransactionsExplorer();
+}
+
+export function toggleTxSortDir() {
+    txSortDir = txSortDir === 'desc' ? 'asc' : 'desc';
+    syncTxSortControls();
+    renderTransactionsExplorer();
+}
+
+export function toggleTxFundGroup(key) {
+    if (expandedTxKeys.has(key)) expandedTxKeys.delete(key);
+    else expandedTxKeys.add(key);
+    renderTransactionsExplorer();
+}
+
+export function toggleAllTxFundGroups() {
+    const allOpen = lastRenderedGroupKeys.length > 0 && lastRenderedGroupKeys.every(k => expandedTxKeys.has(k));
+    if (allOpen) expandedTxKeys.clear();
+    else lastRenderedGroupKeys.forEach(k => expandedTxKeys.add(k));
+    renderTransactionsExplorer();
+}
 function classifyTx(t) {
     const type = (t.tx_type || '').toLowerCase();
     const desc = (t.description || '').toLowerCase();
@@ -48,10 +89,12 @@ export async function loadTransactionsExplorer() {
     renderTransactionsExplorer();
 }
 export function renderTransactionsExplorer() {
+    syncTxSortControls();
     const listEl = document.getElementById('txExplorerList');
     const countEl = document.getElementById('txExplorerCount');
     if (!listEl) return;
 
+    const sortMetric = document.getElementById('txSortSelect')?.value || 'date';
     const q = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
     const counts = { all: 0, purchase: 0, redemption: 0, reversal: 0, other: 0 };
     const searchMatched = txRows.filter(t => !q || `${t.fund_name} ${t.folio_no} ${t.isin} ${t.tx_type} ${t.description}`.toLowerCase().includes(q));
@@ -88,27 +131,105 @@ export function renderTransactionsExplorer() {
         listEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-4 text-xs text-slate-400">No transactions matched your filters.</div>`;
         return;
     }
-
-    listEl.innerHTML = filtered.map(t => {
+    const renderTxRow = (t, compact) => {
         const kind = classifyTx(t);
         const isRev = kind === 'reversal';
         const badge = isRev ? 'bg-red-500/20 text-red-300' : (kind === 'redemption' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300');
         const feeTxt = [t.stamp_duty > 0 ? `Stamp ₹${t.stamp_duty.toFixed(2)}` : '', t.stt > 0 ? `STT ₹${t.stt.toFixed(2)}` : ''].filter(Boolean).join(' • ');
-        return `<div class="bg-bg border border-border rounded-xl p-3 text-xs space-y-1.5 ${isRev ? 'opacity-75 border-red-500/30' : ''}">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-                <div class="min-w-0">
-                    <div class="font-semibold text-slate-100 leading-snug">${escHtml(t.fund_name)}</div>
-                    <div class="text-[11px] text-slate-400">${escHtml(t.tx_date)} • Folio ${escHtml(t.folio_no)} • ${escHtml(t.isin)}</div>
-                </div>
+        const titleHtml = compact
+            ? `<div class="text-[11px] text-slate-300 font-semibold">${escHtml(t.tx_date)}</div>`
+            : `<div class="font-semibold text-slate-100 leading-snug">${escHtml(t.fund_name)}</div><div class="text-[11px] text-slate-400">${escHtml(t.tx_date)} • Folio ${escHtml(t.folio_no)} • ${escHtml(t.isin)}</div>`;
+        return `<div class="${compact ? 'bg-card/80' : 'bg-bg'} border border-border rounded-xl p-2.5 text-xs space-y-1 ${isRev ? 'opacity-75 border-red-500/30' : ''}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">${titleHtml}</div>
                 <div class="flex items-center gap-2 shrink-0">
                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${escHtml(t.tx_type)}</span>
-                    <span class="font-bold text-sm ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
+                    <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1.5 border-t border-border/60">
-                <span>Units: <b class="text-slate-200">${t.units.toFixed(4)}</b> @ NAV ₹${t.nav.toFixed(4)}</span>
-                <span>${feeTxt || escHtml(t.description)}</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-border/50">
+                <span>Units: <b class="text-slate-200">${t.units.toFixed(4)}</b> @ ₹${t.nav.toFixed(4)}</span>
+                <span class="truncate max-w-full">${feeTxt || escHtml(t.description)}</span>
             </div>
+        </div>`;
+    };
+
+    const byAmc = Boolean(document.getElementById('txGroupByAmcToggle')?.checked);
+    const byFund = Boolean(document.getElementById('txGroupByFundToggle')?.checked);
+    const expBtn = document.getElementById('btnTxExpandAll');
+    if (expBtn) expBtn.classList.toggle('hidden', !byFund);
+
+    const sortedItems = sortTxItems(filtered, sortMetric, txSortDir);
+    if (!byAmc && !byFund) {
+        lastRenderedGroupKeys = [];
+        listEl.innerHTML = sortedItems.map(t => renderTxRow(t, false)).join('');
+        return;
+    }
+
+    const groups = new Map();
+    for (const t of sortedItems) {
+        const key = `${t.folio_no}|${t.isin}`;
+        if (!groups.has(key)) groups.set(key, { key, fund_name: t.fund_name, amc: t.amc_name, folio: t.folio_no, isin: t.isin, latestDate: t.tx_date, items: [], inAmt: 0, outAmt: 0, netUnits: 0, totalGross: 0, totalFees: 0, totalStamp: 0, totalStt: 0 });
+        const g = groups.get(key);
+        g.items.push(t);
+        if (t.tx_date > g.latestDate) g.latestDate = t.tx_date;
+        const k = classifyTx(t);
+        if (k === 'purchase') g.inAmt += Math.abs(t.net_amount);
+        else if (k === 'redemption') g.outAmt += Math.abs(t.net_amount);
+        if (k !== 'reversal') g.netUnits += t.units;
+        g.totalGross += Math.abs(t.gross_amount);
+        g.totalStamp += t.stamp_duty || 0;
+        g.totalStt += t.stt || 0;
+        g.totalFees += (t.stamp_duty || 0) + (t.stt || 0);
+    }
+
+    const sortedFundGroups = sortTxGroups(Array.from(groups.values()), sortMetric, txSortDir);
+    lastRenderedGroupKeys = byFund ? sortedFundGroups.map(g => g.key) : [];
+    const allOpen = lastRenderedGroupKeys.length > 0 && lastRenderedGroupKeys.every(k => expandedTxKeys.has(k));
+    if (expBtn) expBtn.textContent = allOpen ? 'Collapse All' : 'Expand All';
+
+    const renderFundCard = (g) => {
+        const isOpen = expandedTxKeys.has(g.key);
+        const flowBadges = [
+            g.inAmt > 0 ? `<span class="text-blue-400">In: <b>${fmtINR(g.inAmt)}</b></span>` : '',
+            g.outAmt > 0 ? `<span class="text-amber-300">Out: <b>${fmtINR(g.outAmt)}</b></span>` : '',
+        ].filter(Boolean).join(' • ');
+        return `<div onclick="toggleTxFundGroup('${escHtml(g.key)}')" role="button" tabindex="0"
+            class="bg-bg hover:bg-cardHover border ${isOpen ? 'border-blue-500/60' : 'border-border'} rounded-xl p-2.5 text-xs cursor-pointer transition space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="font-semibold text-slate-100 leading-snug">${escHtml(g.fund_name)}</div>
+                    <div class="text-[11px] text-slate-400">Folio ${escHtml(g.folio)} • ${escHtml(g.isin)} • <b>${g.items.length}</b> entr${g.items.length === 1 ? 'y' : 'ies'}</div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                    ${flowBadges}
+                    <span class="px-1.5 py-0.5 rounded bg-card border border-border font-mono">${g.netUnits >= 0 ? '+' : ''}${g.netUnits.toFixed(3)}u</span>
+                    <span class="text-slate-400 text-[10px]">${isOpen ? '▲' : '▼'}</span>
+                </div>
+            </div>
+            ${isOpen ? `<div onclick="event.stopPropagation()" class="pt-2 border-t border-border/70 space-y-1.5 cursor-default">${g.items.map(t => renderTxRow(t, true)).join('')}</div>` : ''}
+        </div>`;
+    };
+
+    if (!byAmc && byFund) {
+        listEl.innerHTML = sortedFundGroups.map(renderFundCard).join('');
+        return;
+    }
+
+    listEl.innerHTML = buildAmcTxGroups(sortedFundGroups, sortMetric, txSortDir).map(a => {
+        const amcFlows = [
+            a.inAmt > 0 ? `<span><span class="text-slate-400">In:</span> <b class="text-blue-400">${fmtINR(a.inAmt)}</b></span>` : '',
+            a.outAmt > 0 ? `<span><span class="text-amber-300">Out:</span> <b class="text-amber-300">${fmtINR(a.outAmt)}</b></span>` : '',
+        ].filter(Boolean).join('');
+        const bodyHtml = byFund
+            ? a.funds.map(renderFundCard).join('')
+            : sortTxItems(a.funds.flatMap(f => f.items), sortMetric, txSortDir).map(t => renderTxRow(t, false)).join('');
+        return `<div class="bg-card/50 border border-border rounded-2xl p-2.5 sm:p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/80">
+                <div class="flex items-center gap-2"><span class="text-sm font-bold text-blue-300">${escHtml(a.amc)}</span><span class="px-2 py-0.5 rounded-full bg-bg border border-border text-[10px] text-slate-300">${a.funds.length} fund${a.funds.length > 1 ? 's' : ''}</span></div>
+                <div class="flex flex-wrap items-center gap-3 text-[11px]">${amcFlows}</div>
+            </div>
+            <div class="space-y-2">${bodyHtml}</div>
         </div>`;
     }).join('');
 }

@@ -8,7 +8,7 @@ import { toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
 import { loadCapitalGains, switchTaxPane } from './tax.js';
 import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup } from './tax-lots.js';
-import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter } from './transactions.js';
+import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql } from './admin.js';
@@ -78,7 +78,7 @@ Object.assign(window, {
     switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup,
-    loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, exportExcel, handleCasUpload,
+    loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql,

@@ -22,8 +22,30 @@
 
     <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div id="txTypeFilterBar" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
-        <input id="txSearchInput" oninput="renderTransactionsExplorer()" type="text" placeholder="Search fund, folio, ISIN, note..."
-            class="w-full sm:w-64 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500" />
+        <div class="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500 shrink-0">
+                <input id="txGroupByAmcToggle" type="checkbox" onchange="renderTransactionsExplorer()" checked class="rounded border-border bg-bg text-blue-500 focus:ring-0" />
+                <span>Group by AMC</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500 shrink-0">
+                <input id="txGroupByFundToggle" type="checkbox" onchange="renderTransactionsExplorer()" checked class="rounded border-border bg-bg text-blue-500 focus:ring-0" />
+                <span>Group by Fund</span>
+            </label>
+            <button type="button" id="btnTxExpandAll" onclick="toggleAllTxFundGroups()"
+                class="px-2.5 py-1.5 rounded-xl bg-bg hover:bg-cardHover border border-border text-xs font-medium text-slate-200 shrink-0">
+                Expand All
+            </button>
+            <div class="flex items-center bg-bg border border-border rounded-xl overflow-hidden shrink-0">
+                <select id="txSortSelect" onchange="onTxSortMetricChange()" style="color-scheme: dark;"
+                    class="px-2 py-1.5 bg-bg text-xs text-slate-100 focus:outline-none"></select>
+                <button type="button" id="btnTxSortDir" onclick="toggleTxSortDir()"
+                    class="px-2 py-1.5 border-l border-border bg-bg text-xs font-semibold text-blue-400 hover:bg-cardHover transition">
+                    ↓ High→Low
+                </button>
+            </div>
+            <input id="txSearchInput" oninput="renderTransactionsExplorer()" type="text" placeholder="Search fund, folio, ISIN, note..."
+                class="flex-1 sm:w-52 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500" />
+        </div>
     </div>
 
     <div id="txExplorerList" class="space-y-2"></div>
