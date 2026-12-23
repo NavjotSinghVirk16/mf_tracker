@@ -1,8 +1,9 @@
+use std::fs;
 use std::sync::{Arc, Mutex};
 
 use axum::{
     Json,
-    extract::{FromRequestParts, State},
+    extract::{FromRequestParts, Path, State},
     http::{HeaderMap, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
@@ -15,6 +16,16 @@ use crate::state::AppState;
 const SESSION_COOKIE_NAME: &str = "mf_session";
 
 #[derive(Deserialize)]
+pub struct RegisterRequest {
+    pub user_id: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Deserialize)]
 pub struct AuthCredentials {
     pub user_id: String,
     pub password: String,
@@ -23,6 +34,7 @@ pub struct AuthCredentials {
 #[derive(Serialize)]
 pub struct AuthResponse {
     pub user_id: String,
+    pub role: String,
     pub token: String,
     pub message: String,
 }
@@ -76,6 +88,53 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
     }
 }
 
+/// Axum extractor that guarantees the authenticated caller holds `role == "admin"` in `auth.db`.
+pub struct AdminUser {
+    pub auth: AuthenticatedUser,
+}
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = (StatusCode, Json<ErrorResponse>);
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let auth = AuthenticatedUser::from_request_parts(parts, state).await?;
+        let auth_db = state.auth_db.clone();
+        let uid = auth.user_id.clone();
+
+        let is_admin = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let conn = auth_db
+                .lock()
+                .map_err(|_| "Auth database lock poisoned".to_string())?;
+            let profile = auth_repo::get_user_profile(&conn, &uid)?;
+            Ok(profile.role == "admin")
+        })
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: "Role verification worker panicked".to_string(),
+                }),
+            )
+        })?
+        .map_err(|e| (StatusCode::FORBIDDEN, Json(ErrorResponse { error: e })))?;
+
+        if !is_admin {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(ErrorResponse {
+                    error: "Administrator privileges required".to_string(),
+                }),
+            ));
+        }
+
+        Ok(AdminUser { auth })
+    }
+}
+
 fn extract_session_token(headers: &HeaderMap) -> Option<String> {
     if let Some(auth_header) = headers
         .get(header::AUTHORIZATION)
@@ -111,43 +170,56 @@ fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
 }
 
 /// `POST /api/auth/register`
-/// Creates a new user in `auth.db`, initializes their encrypted `users/portfolio_<id>.db`,
-/// caches the unlocked connection in `AppState`, and returns a session token + cookie.
 pub async fn register(
     State(state): State<AppState>,
-    Json(payload): Json<AuthCredentials>,
+    Json(payload): Json<RegisterRequest>,
 ) -> Response {
     let auth_db = state.auth_db.clone();
     let data_dir = state.data_dir.clone();
     let raw_user_id = payload.user_id;
+    let display_name = payload.display_name;
+    let email = payload.email;
     let password = payload.password;
 
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, Connection), String> {
-        let clean_id = auth_repo::normalize_user_id(&raw_user_id)?;
-        let hex_key = {
-            let conn = auth_db
-                .lock()
-                .map_err(|_| "Auth database lock poisoned".to_string())?;
-            auth_repo::register_user(&conn, &clean_id, &password)?
-        };
+    let result =
+        tokio::task::spawn_blocking(move || -> Result<(String, String, Connection), String> {
+            let clean_id = auth_repo::normalize_user_id(&raw_user_id)?;
+            let (role, hex_key) = {
+                let conn = auth_db
+                    .lock()
+                    .map_err(|_| "Auth database lock poisoned".to_string())?;
+                auth_repo::register_user_with_details(
+                    &conn,
+                    &clean_id,
+                    &display_name,
+                    &email,
+                    &password,
+                )?
+            };
 
-        let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &clean_id);
-        let portfolio_conn = portfolio_repo::init_user_portfolio_db(&db_path, &hex_key)?;
-        Ok((clean_id, portfolio_conn))
-    })
-    .await;
+            let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &clean_id);
+            let portfolio_conn = portfolio_repo::init_user_portfolio_db(&db_path, &hex_key)?;
+            Ok((clean_id, role, portfolio_conn))
+        })
+        .await;
 
     match result {
-        Ok(Ok((clean_id, portfolio_conn))) => {
+        Ok(Ok((clean_id, role, portfolio_conn))) => {
             let token = state.create_session(clean_id.clone(), portfolio_conn);
             let cookie = build_session_cookie(&token, 12 * 60 * 60);
+            let msg = if role == "admin" {
+                "Administrator account created and encrypted portfolio initialized".to_string()
+            } else {
+                "Account created and encrypted portfolio initialized".to_string()
+            };
             (
                 StatusCode::CREATED,
                 [(header::SET_COOKIE, cookie)],
                 Json(AuthResponse {
                     user_id: clean_id,
+                    role,
                     token,
-                    message: "Account created and encrypted portfolio initialized".to_string(),
+                    message: msg,
                 }),
             )
                 .into_response()
@@ -168,8 +240,6 @@ pub async fn register(
 }
 
 /// `POST /api/auth/login`
-/// Verifies credentials against `auth.db`, derives the user's SQLCipher key,
-/// unlocks `users/portfolio_<id>.db`, and starts an active session.
 pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<AuthCredentials>,
@@ -179,22 +249,23 @@ pub async fn login(
     let raw_user_id = payload.user_id;
     let password = payload.password;
 
-    let result = tokio::task::spawn_blocking(move || -> Result<(String, Connection), String> {
-        let (clean_id, hex_key) = {
-            let conn = auth_db
-                .lock()
-                .map_err(|_| "Auth database lock poisoned".to_string())?;
-            auth_repo::verify_login_and_derive_key(&conn, &raw_user_id, &password)?
-        };
+    let result =
+        tokio::task::spawn_blocking(move || -> Result<(String, String, Connection), String> {
+            let (clean_id, role, hex_key) = {
+                let conn = auth_db
+                    .lock()
+                    .map_err(|_| "Auth database lock poisoned".to_string())?;
+                auth_repo::verify_login_and_derive_key(&conn, &raw_user_id, &password)?
+            };
 
-        let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &clean_id);
-        let portfolio_conn = portfolio_repo::init_user_portfolio_db(&db_path, &hex_key)?;
-        Ok((clean_id, portfolio_conn))
-    })
-    .await;
+            let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &clean_id);
+            let portfolio_conn = portfolio_repo::init_user_portfolio_db(&db_path, &hex_key)?;
+            Ok((clean_id, role, portfolio_conn))
+        })
+        .await;
 
     match result {
-        Ok(Ok((clean_id, portfolio_conn))) => {
+        Ok(Ok((clean_id, role, portfolio_conn))) => {
             let token = state.create_session(clean_id.clone(), portfolio_conn);
             let cookie = build_session_cookie(&token, 12 * 60 * 60);
             (
@@ -202,6 +273,7 @@ pub async fn login(
                 [(header::SET_COOKIE, cookie)],
                 Json(AuthResponse {
                     user_id: clean_id,
+                    role,
                     token,
                     message: "Login successful".to_string(),
                 }),
@@ -224,7 +296,6 @@ pub async fn login(
 }
 
 /// `POST /api/auth/logout`
-/// Removes the session from memory (closing the user's unlocked SQLCipher DB handle) and clears the cookie.
 pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> Response {
     state.remove_session(&auth.token);
     let clear_cookie = build_session_cookie("", 0);
@@ -237,12 +308,37 @@ pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> R
 }
 
 /// `GET /api/auth/me`
-/// Confirms whether the current session cookie/token is active.
-pub async fn me(auth: AuthenticatedUser) -> Json<serde_json::Value> {
-    Json(serde_json::json!({
+pub async fn me(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let uid = auth.user_id.clone();
+
+    let profile = tokio::task::spawn_blocking(move || -> Result<auth_repo::UserProfile, String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        auth_repo::get_user_profile(&conn, &uid)
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Session check worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({
         "authenticated": true,
-        "user_id": auth.user_id
-    }))
+        "user_id": profile.user_id,
+        "display_name": profile.display_name,
+        "email": profile.email,
+        "role": profile.role
+    })))
 }
 
 #[derive(Serialize)]
@@ -377,5 +473,205 @@ pub async fn change_password(
 
     Ok(Json(serde_json::json!({
         "message": "Vault password updated and SQLCipher portfolio database re-encrypted"
+    })))
+}
+
+// ============================================================================
+// ADMIN USER MANAGEMENT ENDPOINTS
+// ============================================================================
+
+#[derive(Serialize)]
+pub struct AdminUserListItem {
+    #[serde(flatten)]
+    pub profile: auth_repo::UserProfile,
+    pub db_size_bytes: u64,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUserRoleRequest {
+    pub role: String,
+}
+
+#[derive(Deserialize)]
+pub struct AdminResetPasswordRequest {
+    pub new_password: String,
+}
+
+/// `GET /api/admin/users`
+pub async fn admin_list_users(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<Vec<AdminUserListItem>>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let data_dir = state.data_dir.clone();
+
+    let users = tokio::task::spawn_blocking(move || -> Result<Vec<AdminUserListItem>, String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        let profiles = auth_repo::list_all_users(&conn)?;
+
+        let items = profiles
+            .into_iter()
+            .map(|profile| {
+                let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &profile.user_id);
+                let db_size_bytes = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+                AdminUserListItem {
+                    profile,
+                    db_size_bytes,
+                }
+            })
+            .collect();
+
+        Ok(items)
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Admin user list worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(users))
+}
+
+/// `POST /api/admin/users/{user_id}/role`
+pub async fn admin_update_user_role(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(target_user_id): Path<String>,
+    Json(payload): Json<UpdateUserRoleRequest>,
+) -> Result<Json<auth_repo::UserProfile>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let role = payload.role;
+
+    let updated = tokio::task::spawn_blocking(move || -> Result<auth_repo::UserProfile, String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        auth_repo::set_user_role(&conn, &target_user_id, &role)
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Admin role update worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(updated))
+}
+
+/// `POST /api/admin/users/{user_id}/reset-password`
+pub async fn admin_reset_user_password(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(target_user_id): Path<String>,
+    Json(payload): Json<AdminResetPasswordRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let clean_target = auth_repo::normalize_user_id(&target_user_id)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    state.revoke_other_sessions(&clean_target, "");
+
+    let auth_db = state.auth_db.clone();
+    let data_dir = state.data_dir.clone();
+    let new_password = payload.new_password;
+    let target_clone = clean_target.clone();
+
+    let rekeyed_existing = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &target_clone);
+        auth_repo::admin_reset_user_password_and_rekey(
+            &conn,
+            &db_path,
+            &target_clone,
+            &new_password,
+        )
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Admin password reset worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    let msg = if rekeyed_existing {
+        format!(
+            "Password reset for '{}' and existing SQLCipher portfolio DB re-encrypted with zero data loss.",
+            clean_target
+        )
+    } else {
+        format!(
+            "Password reset for '{}' (portfolio DB will be initialized on next login).",
+            clean_target
+        )
+    };
+
+    Ok(Json(serde_json::json!({ "message": msg })))
+}
+
+/// `DELETE /api/admin/users/{user_id}`
+pub async fn admin_delete_user(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path(target_user_id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let clean_target = auth_repo::normalize_user_id(&target_user_id)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    if clean_target == admin.auth.user_id {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "You cannot delete your own currently active admin account".to_string(),
+            }),
+        ));
+    }
+
+    state.revoke_other_sessions(&clean_target, "");
+
+    let auth_db = state.auth_db.clone();
+    let data_dir = state.data_dir.clone();
+    let target_clone = clean_target.clone();
+
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db
+            .lock()
+            .map_err(|_| "Auth database lock poisoned".to_string())?;
+        auth_repo::delete_user_record(&conn, &target_clone)?;
+
+        let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &target_clone);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(format!("{}-wal", db_path.display()));
+        let _ = fs::remove_file(format!("{}-shm", db_path.display()));
+        Ok(())
+    })
+    .await
+    .map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: "Admin user deletion worker panicked".to_string(),
+            }),
+        )
+    })?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({
+        "message": format!("User '{}' and their encrypted portfolio database were deleted", clean_target)
     })))
 }

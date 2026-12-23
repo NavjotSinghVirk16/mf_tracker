@@ -10,20 +10,24 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     response::Html,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::api::{
-    auth_handler::{change_password, get_profile, login, logout, me, register, update_profile},
+    auth_handler::{
+        admin_delete_user, admin_list_users, admin_reset_user_password, admin_update_user_role,
+        change_password, get_profile, login, logout, me, register, update_profile,
+    },
     cas_handler::upload_cas_pdf,
     dashboard_handler::{
         export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
         get_transactions,
     },
-    sync_handler::{get_sync_health, trigger_backfill},
+    sync_handler::{get_sync_health, run_admin_sql, run_maintenance_action, trigger_backfill},
 };
+
 use crate::config::AppConfig;
 use crate::repository::{auth_repo, nav_repo};
 use crate::services::nav_sync;
@@ -61,14 +65,29 @@ async fn main() {
         .allow_headers(Any);
 
     const INDEX_HTML: &str = include_str!("../static/index.html");
+    const APP_JS: &str = include_str!("../static/app.js");
 
     async fn serve_index() -> Html<&'static str> {
         Html(INDEX_HTML)
     }
 
+    async fn serve_app_js() -> (
+        [(axum::http::header::HeaderName, &'static str); 1],
+        &'static str,
+    ) {
+        (
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            )],
+            APP_JS,
+        )
+    }
+
     // 7. Build Axum router
     let app = Router::new()
         .route("/", get(serve_index))
+        .route("/app.js", get(serve_app_js))
         .route("/api/health", get(|| async { "OK" }))
         // AMFI NAV sync health diagnostics & manual/date-specific backfill endpoints
         .route("/api/health/sync", get(get_sync_health))
@@ -86,6 +105,16 @@ async fn main() {
         .route("/api/portfolio-history", get(get_portfolio_history))
         .route("/api/auth/profile", get(get_profile).post(update_profile))
         .route("/api/auth/change-password", post(change_password))
+        // Admin-only user management & DB maintenance endpoints
+        .route("/api/admin/users", get(admin_list_users))
+        .route("/api/admin/users/{user_id}", delete(admin_delete_user))
+        .route("/api/admin/users/{user_id}/role", post(admin_update_user_role))
+        .route(
+            "/api/admin/users/{user_id}/reset-password",
+            post(admin_reset_user_password),
+        )
+        .route("/api/admin/maintenance/action", post(run_maintenance_action))
+        .route("/api/admin/maintenance/sql", post(run_admin_sql))
         .route(
             "/api/cas/upload",
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF

@@ -77,12 +77,14 @@
                 <button onclick="switchTab('import')" data-tab="import"
                     class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">CAS
                     Import</button>
-                <button onclick="switchTab('account')" data-tab="account"
-                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Account</button>
+                <button onclick="switchTab('settings')" data-tab="settings"
+                    class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Settings</button>
             </nav>
 
             <!-- Actions -->
             <div id="headerActions" class="hidden flex items-center gap-2">
+                <span id="headerRoleBadge"
+                    class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[11px] font-semibold uppercase"></span>
                 <button onclick="exportExcel()" id="btnExportXlsx"
                     class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 text-xs font-semibold flex items-center gap-1.5">
                     <span>Export .XLSX</span>
@@ -96,32 +98,78 @@
     </header>
 
     <!-- AUTH VIEW -->
-    <main id="authView" class="max-w-md mx-auto px-4 pt-10">
+    <main id="authView" class="max-w-md mx-auto px-4 pt-8 pb-12">
         <div class="bg-card border border-border rounded-2xl p-6 shadow-xl">
             <div class="mb-5">
-                <h2 class="text-xl font-bold">Portfolio Vault</h2>
-                <p class="text-xs text-slate-400 mt-1">Your SQLCipher database is encrypted with your password.</p>
+                <h2 id="authHeading" class="text-xl font-bold">Welcome Back</h2>
+                <p id="authSubheading" class="text-xs text-slate-400 mt-1">Sign in to unlock your SQLCipher-encrypted
+                    portfolio vault.</p>
             </div>
 
             <div class="grid grid-cols-2 gap-1 bg-bg p-1 rounded-xl border border-border mb-5">
-                <button id="tabLoginMode" onclick="setAuthMode('login')"
-                    class="py-2 text-xs font-semibold rounded-lg bg-card text-white">Unlock Vault</button>
-                <button id="tabRegisterMode" onclick="setAuthMode('register')"
-                    class="py-2 text-xs font-semibold rounded-lg text-slate-400">Create Vault</button>
+                <button id="tabLoginMode" type="button" onclick="setAuthMode('login')"
+                    class="py-2 text-xs font-semibold rounded-lg bg-card text-white">Sign In</button>
+                <button id="tabRegisterMode" type="button" onclick="setAuthMode('register')"
+                    class="py-2 text-xs font-semibold rounded-lg text-slate-400">Create Account</button>
             </div>
 
-            <form id="authForm" onsubmit="handleAuth(event)" class="space-y-4">
+            <form id="authForm" onsubmit="handleAuth(event)" class="space-y-3.5">
+                <div id="regExtraFields" class="hidden space-y-3.5">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Full Name <span
+                                class="text-red-400">*</span></label>
+                        <input id="authFullName" type="text" autocomplete="name" placeholder="e.g. Navjot Singh"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Email Address <span
+                                class="text-red-400">*</span></label>
+                        <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                </div>
+
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">User ID</label>
+                    <label class="block text-xs text-slate-400 mb-1">Username / User ID <span
+                            class="text-red-400">*</span></label>
                     <input id="authUser" type="text" required autocomplete="username" placeholder="e.g. navjot"
                         class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <p id="regUserHint" class="hidden text-[11px] text-slate-500 mt-1">Letters, numbers, dots,
+                        underscores, or @ allowed.</p>
                 </div>
+
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Vault Password</label>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs text-slate-400">Password <span class="text-red-400">*</span></label>
+                        <button type="button" onclick="togglePassVisibility('authPass', this)"
+                            class="text-[11px] text-blue-400 hover:underline">Show</button>
+                    </div>
                     <input id="authPass" type="password" required minlength="8" autocomplete="current-password"
-                        placeholder="Min 8 characters"
+                        oninput="updatePasswordStrength()" placeholder="Minimum 8 characters"
                         class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <div id="pwStrengthWrap" class="hidden mt-1.5 space-y-1">
+                        <div class="w-full h-1.5 rounded-full bg-bg overflow-hidden">
+                            <div id="pwStrengthBar" class="h-full w-0 transition-all duration-200 bg-red-500"></div>
+                        </div>
+                        <div id="pwStrengthLabel" class="text-[11px] text-slate-400">Password strength</div>
+                    </div>
                 </div>
+
+                <div id="regConfirmWrap" class="hidden space-y-3">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Confirm Password <span
+                                class="text-red-400">*</span></label>
+                        <input id="authPassConfirm" type="password" minlength="8" autocomplete="new-password"
+                            placeholder="Re-enter your password"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    </div>
+                    <div
+                        class="rounded-xl bg-blue-950/30 border border-blue-800/40 p-2.5 text-[11px] text-blue-200 leading-relaxed">
+                        Your portfolio database is encrypted with SQLCipher. The <b>first user</b> registered on this
+                        instance is automatically granted <b>Administrator</b> privileges.
+                    </div>
+                </div>
+
                 <div id="authError"
                     class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2.5"></div>
                 <button type="submit" id="authSubmitBtn"
@@ -131,6 +179,7 @@
             </form>
         </div>
     </main>
+
 
     <!-- APP VIEW -->
     <main id="appView" class="hidden max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-5">
@@ -371,85 +420,349 @@
             </div>
         </section>
 
-        <!-- TAB 5: ACCOUNT & VAULT SETTINGS -->
-        <section id="section-account" class="hidden max-w-3xl mx-auto space-y-4">
-            <!-- User Profile Card -->
-            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                <div class="flex items-center justify-between gap-2">
-                    <div>
-                        <h2 class="text-base font-bold">User Profile & Vault Details</h2>
-                        <p id="accMetaDates" class="text-[11px] text-slate-400 mt-0.5"></p>
+        <!-- TAB 5: SETTINGS HUB -->
+        <section id="section-settings" class="hidden max-w-5xl mx-auto space-y-4">
+            <div class="flex flex-wrap items-center gap-1.5 bg-card border border-border p-1.5 rounded-2xl">
+                <button type="button" onclick="switchSettingsSubtab('profile')" data-subtab="profile"
+                    class="subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white">
+                    Profile & Security
+                </button>
+                <button type="button" id="btnSubtabUsers" onclick="switchSettingsSubtab('users')" data-subtab="users"
+                    class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
+                    User Management
+                </button>
+                <button type="button" id="btnSubtabMaintenance" onclick="switchSettingsSubtab('maintenance')"
+                    data-subtab="maintenance"
+                    class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
+                    DB Maintenance & NAV Sync
+                </button>
+            </div>
+
+            <!-- SUBSECTION A: PROFILE & SECURITY -->
+            <div id="subtab-profile" class="max-w-3xl space-y-4">
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-bold">User Profile & Vault Details</h2>
+                            <p id="accMetaDates" class="text-[11px] text-slate-400 mt-0.5"></p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span id="accRoleBadge"
+                                class="px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 text-xs font-semibold uppercase"></span>
+                            <span id="accUserIdBadge"
+                                class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold"></span>
+                        </div>
                     </div>
-                    <span id="accUserIdBadge"
-                        class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold"></span>
+
+                    <form onsubmit="handleSaveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                            <label class="block text-slate-400 mb-1">Display Name</label>
+                            <input id="accDisplayName" type="text" placeholder="Your full name"
+                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">Email Address</label>
+                            <input id="accEmail" type="email" placeholder="you@example.com"
+                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        </div>
+                        <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
+                            <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
+                            <button type="submit"
+                                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
+                                Save Profile
+                            </button>
+                        </div>
+                    </form>
                 </div>
 
-                <form onsubmit="handleSaveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <!-- Change SQLCipher Vault Password Card -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
                     <div>
-                        <label class="block text-slate-400 mb-1">Display Name</label>
-                        <input id="accDisplayName" type="text" placeholder="Your full name"
-                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        <h3 class="text-base font-bold">Change Vault Password</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in
+                            place using a new Argon2id salt.</p>
                     </div>
+
+                    <form onsubmit="handleChangePassword(event)" class="space-y-3 text-xs">
+                        <div>
+                            <label class="block text-slate-400 mb-1">Current Password</label>
+                            <input id="pwCurrent" type="password" required
+                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-slate-400 mb-1">New Password (min 8 chars)</label>
+                                <input id="pwNew" type="password" required minlength="8"
+                                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1">Confirm New Password</label>
+                                <input id="pwConfirm" type="password" required minlength="8"
+                                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                            </div>
+                        </div>
+                        <div id="pwStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
+                        <div class="flex justify-end">
+                            <button type="submit" id="pwSubmitBtn"
+                                class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
+                                Update Password & Re-Encrypt DB
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Vault Statistics & Linked Folios -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+                    <h3 class="text-sm font-bold">Vault Summary & Linked Folios</h3>
+                    <div id="accStatsGrid" class="grid grid-cols-3 gap-2.5 text-xs"></div>
+                    <div id="accFoliosList" class="space-y-2 pt-2"></div>
+                </div>
+            </div>
+
+            <!-- SUBSECTION B: ADMIN USER MANAGEMENT -->
+            <div id="subtab-users" class="hidden space-y-4">
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-bold">User Management</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Promote/demote admins, reset passwords, or remove
+                                accounts.</p>
+                        </div>
+                        <button type="button" onclick="loadAdminUsers()"
+                            class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
+                            Refresh Users
+                        </button>
+                    </div>
+                    <div id="adminUserAlert" class="hidden rounded-xl p-3 text-xs border"></div>
+                    <div id="adminUsersList" class="space-y-2.5"></div>
+                </div>
+            </div>
+
+            <!-- SUBSECTION C: ADMIN DB MAINTENANCE & AMFI NAV SYNC -->
+            <div id="subtab-maintenance" class="hidden space-y-4">
+                <!-- AMFI NAV Sync Health & Lifecycle Overview -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 class="text-base font-bold">AMFI NAV Sync Health & Scheme Lifecycle</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Live status of shared <code>amfi_nav.db</code>,
+                                100-day scheme lifecycle tracking, and held-scheme staleness checks.</p>
+                        </div>
+                        <button type="button" onclick="loadSyncHealth()"
+                            class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
+                            Refresh Health
+                        </button>
+                    </div>
+
+                    <div id="syncHealthKpis" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs"></div>
+                    <div id="staleSchemesBox"
+                        class="hidden rounded-xl bg-amber-950/30 border border-amber-700/50 p-3 text-xs space-y-1">
+                    </div>
+                </div>
+
+                <!-- Manual NAV Fetch & Auto-Sweep Controls -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
                     <div>
-                        <label class="block text-slate-400 mb-1">Email Address</label>
-                        <input id="accEmail" type="email" placeholder="you@example.com"
-                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                        <h3 class="text-base font-bold">Manual AMFI NAV Fetch & Auto-Sweep</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Trigger an immediate two-phase auto-sweep, fetch a
+                            specific date, or backfill a custom date range (automatically chunked in 85-day windows).
+                        </p>
                     </div>
-                    <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
-                        <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
-                        <button type="submit"
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+                        <!-- Mode 1: Manual Auto-Sweep -->
+                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                            <div>
+                                <div class="font-semibold text-slate-100">1. Two-Phase Auto-Sweep</div>
+                                <p class="text-[11px] text-slate-400 mt-1">Sweeps the rolling 85-day window, updates
+                                    100-day scheme statuses, and fills any per-fund historical gaps.</p>
+                            </div>
+                            <button type="button" id="btnAutoSweep" onclick="triggerManualBackfill('auto')"
+                                class="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white">
+                                Run Auto-Sweep Now
+                            </button>
+                        </div>
+
+                        <!-- Mode 2: Single Exact Date -->
+                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                            <div class="space-y-2">
+                                <div class="font-semibold text-slate-100">2. Single Exact Date</div>
+                                <input id="bfExactDate" type="date"
+                                    class="w-full px-3 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                            </div>
+                            <button type="button" id="btnExactFetch" onclick="triggerManualBackfill('exact')"
+                                class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">
+                                Fetch Exact Date
+                            </button>
+                        </div>
+
+                        <!-- Mode 3: Custom Date Range -->
+                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                            <div class="space-y-2">
+                                <div class="font-semibold text-slate-100">3. Custom Date Range</div>
+                                <div class="grid grid-cols-2 gap-1.5">
+                                    <input id="bfFromDate" type="date" title="From Date"
+                                        class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                                    <input id="bfToDate" type="date" title="To Date (defaults to today)"
+                                        class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                                </div>
+                            </div>
+                            <button type="button" id="btnRangeFetch" onclick="triggerManualBackfill('range')"
+                                class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-white">
+                                Backfill Date Range
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="backfillStatusBox" class="hidden rounded-xl p-3 text-xs border"></div>
+
+                    <!-- Recent Sync Runs Table -->
+                    <div class="space-y-2 pt-1">
+                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Recent Sync Runs</h4>
+                        <div class="overflow-x-auto border border-border rounded-xl">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-bg text-slate-400 border-b border-border">
+                                    <tr>
+                                        <th class="px-3 py-2">Trigger</th>
+                                        <th class="px-3 py-2">Window</th>
+                                        <th class="px-3 py-2">Parsed / Ins / Upd</th>
+                                        <th class="px-3 py-2">Status</th>
+                                        <th class="px-3 py-2">Started (UTC)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="syncRunsTableBody" class="divide-y divide-border/60"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Database Maintenance Fixes -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+                    <div>
+                        <h3 class="text-base font-bold">Quick Database Maintenance Fixes</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Repair unmapped scheme codes, recalculate scheme
+                            statuses, or compact SQLite WAL files.</p>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                        <button type="button" onclick="runMaintenanceFix('relink_schemes')"
+                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                            <div class="font-semibold text-blue-400">Relink Missing Scheme Codes</div>
+                            <div class="text-[11px] text-slate-400">Match NULL scheme_codes & categories in your
+                                portfolio against AMFI schemes.</div>
+                        </button>
+                        <button type="button" onclick="runMaintenanceFix('refresh_lifecycle')"
+                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                            <div class="font-semibold text-emerald-400">Refresh 100-Day Lifecycle</div>
+                            <div class="text-[11px] text-slate-400">Reclassify schemes into active, closed, or
+                                reactivated.</div>
+                        </button>
+                        <button type="button" onclick="runMaintenanceFix('wal_checkpoint')"
+                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                            <div class="font-semibold text-amber-400">WAL Checkpoint & Vacuum</div>
+                            <div class="text-[11px] text-slate-400">Flush SQLite write-ahead logs and reclaim unused
+                                space on amfi_nav.db.</div>
+                        </button>
+                    </div>
+                    <div id="maintFixMsg" class="hidden rounded-xl p-3 text-xs border"></div>
+                </div>
+
+                <!-- Manual SQL Console -->
+                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-base font-bold">Manual SQL Console</h3>
+                            <p class="text-xs text-slate-400 mt-0.5">Execute diagnostic <code>SELECT</code>,
+                                <code>PRAGMA</code>, or maintenance SQL directly on unlocked databases.
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <select id="sqlTargetDb"
+                                class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                                <option value="nav">amfi_nav.db (Shared NAVs)</option>
+                                <option value="auth">auth.db (Users & Roles)</option>
+                                <option value="portfolio">My portfolio.db</option>
+                            </select>
+                            <select onchange="applySqlPreset(this.value); this.value='';"
+                                class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-300">
+                                <option value="">Preset Queries...</option>
+                                <option value="nav|SELECT status, COUNT(*) AS schemes FROM schemes GROUP BY status;">
+                                    Scheme Lifecycle Counts</option>
+                                <option value="nav|SELECT * FROM sync_runs ORDER BY id DESC LIMIT 15;">Recent Sync Runs
+                                </option>
+                                <option
+                                    value="nav|SELECT scheme_code, scheme_name, isin_growth, status FROM schemes WHERE scheme_name LIKE '%Parag Parikh%' LIMIT 20;">
+                                    Search Scheme by Name</option>
+                                <option
+                                    value="auth|SELECT user_id, display_name, email, role, created_at, updated_at FROM users;">
+                                    List All Users</option>
+                                <option
+                                    value="portfolio|SELECT isin, fund_name, ROUND(SUM(units), 4) AS units FROM transactions GROUP BY isin HAVING units > 0.0001;">
+                                    Portfolio Holdings Summary</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <textarea id="sqlQueryInput" rows="4"
+                        onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); executeAdminSql(); }"
+                        placeholder="SELECT status, COUNT(*) FROM schemes GROUP BY status;"
+                        class="w-full p-3 rounded-xl bg-bg border border-border font-mono text-xs text-slate-100 focus:outline-none focus:border-blue-500"></textarea>
+
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="sqlExecMeta" class="text-[11px] text-slate-400">Tip: Press Ctrl+Enter to run</span>
+                        <button type="button" id="btnRunSql" onclick="executeAdminSql()"
                             class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
-                            Save Profile
+                            Execute SQL
                         </button>
                     </div>
-                </form>
-            </div>
 
-            <!-- Change SQLCipher Vault Password Card -->
-            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                <div>
-                    <h3 class="text-base font-bold">Change Vault Password</h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in
-                        place using a new Argon2id salt.</p>
+                    <div id="sqlErrorBox"
+                        class="hidden rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300 font-mono">
+                    </div>
+
+                    <div id="sqlResultWrap" class="hidden overflow-x-auto max-h-80 border border-border rounded-xl">
+                        <table class="w-full text-left text-xs font-mono">
+                            <thead id="sqlResultHead" class="bg-bg text-slate-300 border-b border-border sticky top-0">
+                            </thead>
+                            <tbody id="sqlResultBody" class="divide-y divide-border/50"></tbody>
+                        </table>
+                    </div>
                 </div>
-
-                <form onsubmit="handleChangePassword(event)" class="space-y-3 text-xs">
-                    <div>
-                        <label class="block text-slate-400 mb-1">Current Password</label>
-                        <input id="pwCurrent" type="password" required
-                            class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-slate-400 mb-1">New Password (min 8 chars)</label>
-                            <input id="pwNew" type="password" required minlength="8"
-                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Confirm New Password</label>
-                            <input id="pwConfirm" type="password" required minlength="8"
-                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                        </div>
-                    </div>
-                    <div id="pwStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
-                    <div class="flex justify-end">
-                        <button type="submit" id="pwSubmitBtn"
-                            class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
-                            Update Password & Re-Encrypt DB
-                        </button>
-                    </div>
-                </form>
-            </div>
-
-            <!-- Vault Statistics & Linked Folios -->
-            <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
-                <h3 class="text-sm font-bold">Vault Summary & Linked Folios</h3>
-                <div id="accStatsGrid" class="grid grid-cols-3 gap-2.5 text-xs"></div>
-                <div id="accFoliosList" class="space-y-2 pt-2"></div>
             </div>
         </section>
 
     </main>
+
+    <!-- ADMIN PASSWORD RESET MODAL -->
+    <div id="adminResetModal"
+        class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-card border border-border rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div>
+                <h3 class="text-base font-bold">Reset User Password</h3>
+                <p id="resetModalSubtitle" class="text-xs text-slate-400 mt-0.5"></p>
+            </div>
+            <form onsubmit="submitAdminPasswordReset(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="resetTargetUserId" />
+                <div>
+                    <label class="block text-slate-400 mb-1">New Password (minimum 8 characters)</label>
+                    <input id="resetNewPassword" type="password" required minlength="8" placeholder="Enter new password"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    The user's SQLCipher portfolio DB will be re-encrypted in place with zero data loss.
+                </p>
+                <div id="resetModalError"
+                    class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeResetModal()"
+                        class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300">Cancel</button>
+                    <button type="submit" id="btnSubmitResetModal"
+                        class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
+                        Reset & Re-Encrypt Vault
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- MOBILE BOTTOM NAVIGATION BAR -->
     <nav id="mobileNav"
@@ -470,647 +783,13 @@
             class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
             <span>Import</span>
         </button>
-        <button onclick="switchTab('account')" data-tab="account"
+        <button onclick="switchTab('settings')" data-tab="settings"
             class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
-            <span>Account</span>
+            <span>Settings</span>
         </button>
     </nav>
 
-    <script>
-        let authMode = 'login';
-        let token = localStorage.getItem('mf_token') || '';
-        let dashboardData = null;
-        let holdingsFilter = 'active';
-        let chartInstance = null;
-        let chartPeriod = 'ALL';
-        let selectedIsins = new Set();
-
-        const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
-        const inrCompact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 2 });
-
-        function fmtINR(v) { return inrFmt.format(v || 0); }
-        function signClass(v) { return v > 0 ? 'text-gain' : (v < 0 ? 'text-loss' : 'text-slate-300'); }
-
-        async function apiFetch(url, options = {}) {
-            const headers = options.headers || {};
-            if (token) headers['Authorization'] = `Bearer ${token}`;
-            const res = await fetch(url, { ...options, headers });
-            if (res.status === 401) {
-                logout();
-                throw new Error('Session expired');
-            }
-            return res;
-        }
-
-        function setAuthMode(mode) {
-            authMode = mode;
-            document.getElementById('tabLoginMode').className = mode === 'login'
-                ? 'py-2 text-xs font-semibold rounded-lg bg-card text-white'
-                : 'py-2 text-xs font-semibold rounded-lg text-slate-400';
-            document.getElementById('tabRegisterMode').className = mode === 'register'
-                ? 'py-2 text-xs font-semibold rounded-lg bg-card text-white'
-                : 'py-2 text-xs font-semibold rounded-lg text-slate-400';
-            document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Unlock Portfolio' : 'Create Encrypted Vault';
-        }
-
-        async function handleAuth(e) {
-            e.preventDefault();
-            const errBox = document.getElementById('authError');
-            errBox.classList.add('hidden');
-            const user_id = document.getElementById('authUser').value.trim();
-            const password = document.getElementById('authPass').value;
-            const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
-
-            try {
-                const res = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id, password })
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Authentication failed');
-                token = data.token;
-                localStorage.setItem('mf_token', token);
-                enterApp();
-            } catch (err) {
-                errBox.textContent = err.message;
-                errBox.classList.remove('hidden');
-            }
-        }
-
-        async function logout() {
-            if (token) {
-                fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => { });
-            }
-            token = '';
-            localStorage.removeItem('mf_token');
-            document.getElementById('appView').classList.add('hidden');
-            document.getElementById('desktopNav').classList.add('hidden');
-            document.getElementById('mobileNav').classList.add('hidden');
-            document.getElementById('headerActions').classList.add('hidden');
-            document.getElementById('headerStatus').classList.add('hidden');
-            document.getElementById('authView').classList.remove('hidden');
-        }
-
-        async function enterApp() {
-            document.getElementById('authView').classList.add('hidden');
-            document.getElementById('appView').classList.remove('hidden');
-            document.getElementById('desktopNav').classList.remove('hidden');
-            document.getElementById('mobileNav').classList.remove('hidden');
-            document.getElementById('headerActions').classList.remove('hidden');
-            document.getElementById('headerStatus').classList.remove('hidden');
-            await loadDashboard();
-        }
-
-        function switchTab(tab) {
-            ['overview', 'chart', 'tax', 'import', 'account'].forEach(t => {
-                document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
-            });
-            document.querySelectorAll('.nav-btn').forEach(b => {
-                b.className = b.dataset.tab === tab
-                    ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400'
-                    : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white';
-            });
-            document.querySelectorAll('.mnav-btn').forEach(b => {
-                b.className = b.dataset.tab === tab
-                    ? 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400'
-                    : 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400';
-            });
-
-            if (tab === 'chart') {
-                loadChartData();
-                setTimeout(() => chartInstance && chartInstance.resize(), 80);
-            } else if (tab === 'tax') {
-                loadCapitalGains();
-            } else if (tab === 'account') {
-                loadAccountProfile();
-            }
-        }
-
-        async function loadDashboard() {
-            const res = await apiFetch('/api/dashboard');
-            dashboardData = await res.json();
-
-            document.getElementById('kpiCurrent').textContent = fmtINR(dashboardData.overall_current_value);
-            document.getElementById('kpiInvested').textContent = fmtINR(dashboardData.overall_invested);
-            document.getElementById('kpiActiveCount').textContent = `${dashboardData.funds.length} Active Funds`;
-
-            const todayPct = dashboardData.overall_current_value > 0
-                ? (dashboardData.overall_todays_gain / dashboardData.overall_current_value) * 100
-                : 0;
-            const todayEl = document.getElementById('kpiToday');
-            todayEl.textContent = `1D: ${fmtINR(dashboardData.overall_todays_gain)} (${todayPct.toFixed(2)}%)`;
-            todayEl.className = `text-xs mt-1 ${signClass(dashboardData.overall_todays_gain)}`;
-
-            const unEl = document.getElementById('kpiUnrealised');
-            unEl.textContent = fmtINR(dashboardData.overall_unrealised_gain);
-            unEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_unrealised_gain)}`;
-            const unPct = dashboardData.overall_invested > 0
-                ? (dashboardData.overall_unrealised_gain / dashboardData.overall_invested) * 100
-                : 0;
-            document.getElementById('kpiUnrealisedPct').textContent = `${unPct.toFixed(2)}%`;
-
-            const totEl = document.getElementById('kpiTotalGain');
-            totEl.textContent = fmtINR(dashboardData.overall_gain);
-            totEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_gain)}`;
-            document.getElementById('kpiRealised').textContent = `Realised: ${fmtINR(dashboardData.overall_realised_gain)}`;
-
-            const xirrEl = document.getElementById('kpiXirr');
-            xirrEl.textContent = `${dashboardData.overall_xirr.toFixed(2)}%`;
-            xirrEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_xirr)}`;
-
-            renderAllocation(dashboardData.funds, dashboardData.overall_current_value);
-            renderHoldings();
-        }
-
-        function renderAllocation(funds, totalVal) {
-            const totals = {};
-            funds.forEach(f => {
-                totals[f.category] = (totals[f.category] || 0) + f.current_value;
-            });
-            const colors = { Equity: '#3b82f6', Debt: '#10b981', Hybrid: '#f59e0b', Other: '#8b5cf6' };
-            const bar = document.getElementById('allocBar');
-            const legend = document.getElementById('allocLegend');
-            bar.innerHTML = '';
-            legend.innerHTML = '';
-
-            Object.entries(totals).sort((a, b) => b[1] - a[1]).forEach(([cat, val]) => {
-                const pct = totalVal > 0 ? (val / totalVal) * 100 : 0;
-                const col = colors[cat] || '#64748b';
-                bar.innerHTML += `<div style="width:${pct}%;background:${col}" title="${cat}: ${pct.toFixed(1)}%"></div>`;
-                legend.innerHTML += `<div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${col}"></span><span>${cat}: <b>${pct.toFixed(1)}%</b> (${inrCompact.format(val)})</span></div>`;
-            });
-        }
-
-        function setHoldingsFilter(mode) {
-            holdingsFilter = mode;
-            document.getElementById('btnShowActive').className = mode === 'active'
-                ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white'
-                : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400';
-            document.getElementById('btnShowExited').className = mode === 'exited'
-                ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white'
-                : 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400';
-            renderHoldings();
-        }
-
-        function renderHoldings() {
-            if (!dashboardData) return;
-            const q = document.getElementById('holdingSearch').value.toLowerCase();
-            const list = (holdingsFilter === 'active' ? dashboardData.funds : dashboardData.exited_funds)
-                .filter(f => f.fund_name.toLowerCase().includes(q) || f.folio.toLowerCase().includes(q) || f.isin.toLowerCase().includes(q));
-
-            const container = document.getElementById('holdingsContainer');
-            if (list.length === 0) {
-                container.innerHTML = `<div class="bg-card border border-border rounded-2xl p-6 text-center text-xs text-slate-400">No holdings found. Upload a CAMS/KFintech CAS PDF in the Import tab.</div>`;
-                return;
-            }
-
-            container.innerHTML = list.map(f => `
-        <div class="bg-card hover:bg-cardHover border border-border rounded-2xl p-4 transition">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="text-sm font-semibold leading-snug">${f.fund_name}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${f.folio} • ${f.category} • ${f.isin}</div>
-            </div>
-            <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">
-              XIRR ${f.xirr.toFixed(1)}%
-            </span>
-          </div>
-
-          <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-3 pt-3 border-t border-border/70 text-xs">
-            <div>
-              <span class="text-[10px] text-slate-400 block">${f.is_active ? 'Current Value' : 'Realised Gain'}</span>
-              <span class="font-bold">${fmtINR(f.is_active ? f.current_value : f.realised_gain)}</span>
-            </div>
-            <div>
-              <span class="text-[10px] text-slate-400 block">${f.is_active ? 'Invested' : 'Units'}</span>
-              <span class="font-medium">${f.is_active ? fmtINR(f.amount_invested) : '0.000'}</span>
-            </div>
-            <div>
-              <span class="text-[10px] text-slate-400 block">Unrealised P&L</span>
-              <span class="font-bold ${signClass(f.unrealised_gain)}">${fmtINR(f.unrealised_gain)} (${f.unrealised_gain_pct.toFixed(1)}%)</span>
-            </div>
-            <div class="hidden sm:block">
-              <span class="text-[10px] text-slate-400 block">1D Change</span>
-              <span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)}</span>
-            </div>
-            <div class="hidden sm:block">
-              <span class="text-[10px] text-slate-400 block">Active Units</span>
-              <span class="font-medium">${f.active_units.toFixed(3)}</span>
-            </div>
-          </div>
-        </div>
-      `).join('');
-        }
-
-        // =========================================================================
-        // INTERACTIVE ECHARTS DUAL-AXIS COMBO CHART + QUARTER SLICER
-        // =========================================================================
-        function setChartPeriod(p) {
-            chartPeriod = p;
-            document.querySelectorAll('.period-btn').forEach(b => {
-                b.className = b.dataset.period === p
-                    ? 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white'
-                    : 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400';
-            });
-            loadChartData();
-        }
-
-        function onChartFilterChange() {
-            selectedIsins.clear();
-            loadChartData();
-        }
-
-        function toggleChartFund(isin) {
-            if (selectedIsins.has(isin)) selectedIsins.delete(isin);
-            else selectedIsins.add(isin);
-            loadChartData();
-        }
-
-        function clearSelectedChartFunds() {
-            selectedIsins.clear();
-            loadChartData();
-        }
-
-        async function loadChartData() {
-            const params = new URLSearchParams();
-            if (chartPeriod && chartPeriod !== 'ALL') params.set('period', chartPeriod);
-            const interval = document.getElementById('chartInterval').value;
-            if (interval) params.set('interval', interval);
-            const cat = document.getElementById('chartCategory').value;
-            if (cat) params.set('category', cat);
-            const activeOnly = document.getElementById('chartStatus').value;
-            if (activeOnly) params.set('active_only', activeOnly);
-            if (selectedIsins.size > 0) params.set('isin', Array.from(selectedIsins).join(','));
-
-            const res = await apiFetch(`/api/portfolio-history?${params.toString()}`);
-            if (!res.ok) return;
-            const data = await res.json();
-
-            document.getElementById('chartUpdateBadge').textContent = data.summary.update_status;
-            document.getElementById('chInvested').textContent = fmtINR(data.summary.ending_invested);
-            document.getElementById('chValue').textContent = fmtINR(data.summary.ending_value);
-            const pnlEl = document.getElementById('chPnl');
-            pnlEl.textContent = `${fmtINR(data.summary.ending_profit_loss)} (${data.summary.ending_absolute_gain_pct.toFixed(1)}%)`;
-            pnlEl.className = `font-bold ${signClass(data.summary.ending_profit_loss)}`;
-            document.getElementById('chXirr').textContent = `${data.summary.ending_xirr.toFixed(2)}%`;
-
-            // Render Multi-Fund Filter Chips (wrapped neatly inside container)
-            const uniqueFunds = new Map();
-            data.available_funds.forEach(f => {
-                if (!uniqueFunds.has(f.isin)) uniqueFunds.set(f.isin, f);
-            });
-            const chipsEl = document.getElementById('chartFundChips');
-            chipsEl.innerHTML = Array.from(uniqueFunds.values()).map(f => {
-                const active = selectedIsins.has(f.isin);
-                const shortName = f.fund_name.split('-')[0].trim();
-                return `<button onclick="toggleChartFund('${f.isin}')"
-          title="${f.fund_name}"
-          class="max-w-full truncate px-2.5 py-1 rounded-full text-[11px] border transition ${active
-                        ? 'bg-blue-600/25 border-blue-500 text-blue-300 font-semibold'
-                        : 'bg-bg border-border text-slate-400 hover:text-white'
-                    }">${shortName}</button>`;
-            }).join('');
-
-            renderComboChart(data.series);
-        }
-
-        function renderComboChart(series) {
-            const dom = document.getElementById('performanceChart');
-            if (!chartInstance) {
-                chartInstance = echarts.init(dom, 'dark');
-                window.addEventListener('resize', () => chartInstance && chartInstance.resize());
-            }
-
-            const dates = series.map(p => `${p.date} (${p.quarter})`);
-            const shortDates = series.map(p => p.date);
-            const invested = series.map(p => p.invested_amount);
-            const values = series.map(p => p.current_value);
-            const dailyChg = series.map(p => ({
-                value: p.daily_change,
-                itemStyle: { color: p.daily_change >= 0 ? '#4ade80' : '#f87171' }
-            }));
-
-            chartInstance.setOption({
-                backgroundColor: 'transparent',
-                tooltip: {
-                    trigger: 'axis',
-                    axisPointer: { type: 'cross' },
-                    backgroundColor: '#181b23',
-                    borderColor: '#2a2f3d',
-                    textStyle: { color: '#e6e9ef', fontSize: 12 },
-                    formatter: function (params) {
-                        const idx = params[0].dataIndex;
-                        const pt = series[idx];
-                        return `
-              <div style="font-weight:700;margin-bottom:4px">${pt.date} <span style="color:#94a3b8">(${pt.quarter})</span></div>
-              <div>Current Value: <b style="color:#facc15">${fmtINR(pt.current_value)}</b></div>
-              <div>Invested: <b style="color:#60a5fa">${fmtINR(pt.invested_amount)}</b></div>
-              <div>Profit / Loss: <b style="color:${pt.profit_loss >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.profit_loss)} (${pt.absolute_gain_pct.toFixed(1)}%)</b></div>
-              <div>Period Change: <b style="color:${pt.daily_change >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.daily_change)}</b></div>
-              <div>Rolling XIRR: <b>${pt.xirr.toFixed(2)}%</b></div>
-            `;
-                    }
-                },
-                legend: {
-                    top: 0,
-                    textStyle: { color: '#cbd5e1', fontSize: 11 },
-                    data: ['Daily Change', 'Invested Amount', 'Current Value']
-                },
-                grid: { left: 54, right: 56, top: 38, bottom: 72 },
-                xAxis: {
-                    type: 'category',
-                    data: shortDates,
-                    axisLabel: { color: '#94a3b8', fontSize: 10 }
-                },
-                yAxis: [
-                    {
-                        type: 'value',
-                        name: 'Daily Δ',
-                        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
-                        axisLabel: {
-                            color: '#94a3b8',
-                            fontSize: 10,
-                            formatter: v => inrCompact.format(v)
-                        },
-                        splitLine: { lineStyle: { color: '#262b38' } }
-                    },
-                    {
-                        type: 'value',
-                        name: 'Portfolio',
-                        nameTextStyle: { color: '#94a3b8', fontSize: 10 },
-                        axisLabel: {
-                            color: '#94a3b8',
-                            fontSize: 10,
-                            formatter: v => inrCompact.format(v)
-                        },
-                        splitLine: { show: false }
-                    }
-                ],
-                dataZoom: [
-                    { type: 'inside', start: 0, end: 100 },
-                    {
-                        type: 'slider',
-                        height: 28,
-                        bottom: 8,
-                        borderColor: '#2a2f3d',
-                        fillerColor: 'rgba(59,130,246,0.22)',
-                        textStyle: { color: '#94a3b8', fontSize: 10 },
-                        labelFormatter: idx => dates[idx] || ''
-                    }
-                ],
-                series: [
-                    {
-                        name: 'Daily Change',
-                        type: 'bar',
-                        yAxisIndex: 0,
-                        data: dailyChg,
-                        barMaxWidth: 8
-                    },
-                    {
-                        name: 'Invested Amount',
-                        type: 'line',
-                        yAxisIndex: 1,
-                        data: invested,
-                        showSymbol: false,
-                        lineStyle: { width: 2, color: '#3b82f6' },
-                        itemStyle: { color: '#3b82f6' }
-                    },
-                    {
-                        name: 'Current Value',
-                        type: 'line',
-                        yAxisIndex: 1,
-                        data: values,
-                        showSymbol: false,
-                        lineStyle: { width: 2.5, color: '#facc15' },
-                        itemStyle: { color: '#facc15' }
-                    }
-                ]
-            }, true);
-        }
-
-        // =========================================================================
-        // CAPITAL GAINS & SECTION 112A TAX HARVESTING
-        // =========================================================================
-        async function loadCapitalGains() {
-            const fySelect = document.getElementById('taxFySelect');
-            const limit = document.getElementById('taxLimitInput').value || 125000;
-            const params = new URLSearchParams({ limit });
-            if (fySelect.value) params.set('fy', fySelect.value);
-
-            const res = await apiFetch(`/api/capital-gains?${params.toString()}`);
-            if (!res.ok) return;
-            const data = await res.json();
-
-            if (fySelect.options.length === 0) {
-                fySelect.innerHTML = `<option value="">All FYs</option>` +
-                    data.available_financial_years.map(fy => `<option value="${fy}">FY ${fy}</option>`).join('');
-            }
-
-            const th = data.tax_harvesting;
-            document.getElementById('thEligible').textContent = fmtINR(th.total_eligible_unrealised_ltcg);
-            document.getElementById('thHeadroom').textContent = fmtINR(th.remaining_exemption_headroom);
-            document.getElementById('thRecommended').textContent = fmtINR(th.recommended_harvest_gain);
-            document.getElementById('thRedeemVal').textContent = fmtINR(th.recommended_redemption_amount);
-
-            const candEl = document.getElementById('harvestCandidates');
-            if (th.candidates.length === 0) {
-                candEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-4 text-xs text-slate-400">No FIFO-safe LTCG harvest candidates available right now.</div>`;
-            } else {
-                candEl.innerHTML = th.candidates.map(c => `
-          <div class="bg-bg border border-border rounded-xl p-3.5 text-xs space-y-2">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="font-semibold text-slate-100">${c.fund_name}</div>
-                <div class="text-[11px] text-slate-400">Folio: ${c.folio} • Bought ${c.purchase_date} (${c.holding_days}d)</div>
-              </div>
-              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold">
-                +${fmtINR(c.estimated_ltcg_harvested)} LTCG
-              </span>
-            </div>
-            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-border/60">
-              <div><span class="text-slate-400 block text-[10px]">Redeem Units</span><b>${c.suggested_redeem_units.toFixed(4)}</b> ${c.is_partial_lot ? '(Partial)' : ''}</div>
-              <div><span class="text-slate-400 block text-[10px]">Redeem Value</span><b>${fmtINR(c.redemption_value_of_suggested)}</b></div>
-              <div><span class="text-slate-400 block text-[10px]">Cost Basis</span><b>${fmtINR(c.cost_basis_of_suggested)}</b></div>
-            </div>
-          </div>
-        `).join('');
-            }
-
-            const s = data.summary;
-            document.getElementById('cgSummaryGrid').innerHTML = `
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity STCG</span><b class="${signClass(s.equity_stcg)}">${fmtINR(s.equity_stcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Equity LTCG</span><b class="${signClass(s.equity_ltcg)}">${fmtINR(s.equity_ltcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt STCG</span><b class="${signClass(s.debt_stcg)}">${fmtINR(s.debt_stcg)}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Debt LTCG</span><b class="${signClass(s.debt_ltcg)}">${fmtINR(s.debt_ltcg)}</b></div>
-      `;
-        }
-
-        // =========================================================================
-        // ACCOUNT PROFILE & VAULT PASSWORD CHANGE
-        // =========================================================================
-        async function loadAccountProfile() {
-            const res = await apiFetch('/api/auth/profile');
-            if (!res.ok) return;
-            const data = await res.json();
-            const p = data.profile;
-            const st = data.portfolio_stats;
-
-            document.getElementById('accUserIdBadge').textContent = `@${p.user_id}`;
-            document.getElementById('accDisplayName').value = p.display_name || '';
-            document.getElementById('accEmail').value = p.email || '';
-            document.getElementById('accMetaDates').textContent = `Created: ${p.created_at} • Updated: ${p.updated_at}`;
-
-            document.getElementById('accStatsGrid').innerHTML = `
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Folios</span><b>${st.total_folios}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Transactions</span><b>${st.total_transactions}</b></div>
-        <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">CAS Imports</span><b>${st.total_cas_imports}</b></div>
-      `;
-
-            document.getElementById('accFoliosList').innerHTML = st.folios.map(f => `
-        <div class="bg-bg border border-border rounded-xl p-3 text-xs flex items-center justify-between gap-2">
-          <div>
-            <div class="font-semibold">${f.amc_name || 'AMC'} — Folio ${f.folio_no}</div>
-            <div class="text-[11px] text-slate-400">${f.investor_name || 'Investor'} ${f.pan ? `• PAN: ${f.pan}` : ''}</div>
-          </div>
-          ${f.kyc_status ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px]">${f.kyc_status}</span>` : ''}
-        </div>
-      `).join('');
-        }
-
-        async function handleSaveProfile(e) {
-            e.preventDefault();
-            const msg = document.getElementById('accProfileMsg');
-            msg.textContent = 'Saving...';
-            const display_name = document.getElementById('accDisplayName').value;
-            const email = document.getElementById('accEmail').value;
-
-            const res = await apiFetch('/api/auth/profile', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ display_name, email })
-            });
-            const data = await res.json();
-            if (res.ok) {
-                msg.className = 'text-xs text-emerald-400';
-                msg.textContent = 'Profile saved.';
-            } else {
-                msg.className = 'text-xs text-red-400';
-                msg.textContent = data.error || 'Failed saving profile';
-            }
-        }
-
-        async function handleChangePassword(e) {
-            e.preventDefault();
-            const msg = document.getElementById('pwStatusMsg');
-            const btn = document.getElementById('pwSubmitBtn');
-            const current_password = document.getElementById('pwCurrent').value;
-            const new_password = document.getElementById('pwNew').value;
-            const confirm = document.getElementById('pwConfirm').value;
-
-            msg.classList.add('hidden');
-            if (new_password !== confirm) {
-                msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
-                msg.textContent = 'New password and confirmation do not match.';
-                msg.classList.remove('hidden');
-                return;
-            }
-
-            btn.disabled = true;
-            btn.textContent = 'Re-Encrypting Vault...';
-            try {
-                const res = await apiFetch('/api/auth/change-password', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ current_password, new_password })
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Password change failed');
-
-                msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-                msg.textContent = data.message;
-                msg.classList.remove('hidden');
-                document.getElementById('pwCurrent').value = '';
-                document.getElementById('pwNew').value = '';
-                document.getElementById('pwConfirm').value = '';
-            } catch (err) {
-                msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
-                msg.textContent = err.message;
-                msg.classList.remove('hidden');
-            } finally {
-                btn.disabled = false;
-                btn.textContent = 'Update Password & Re-Encrypt DB';
-            }
-        }
-
-        // =========================================================================
-        // EXCEL DOWNLOAD & CAS PDF UPLOAD
-        // =========================================================================
-        async function exportExcel() {
-            const btn = document.getElementById('btnExportXlsx');
-            btn.textContent = 'Generating...';
-            try {
-                const res = await apiFetch('/api/export/xlsx');
-                if (!res.ok) throw new Error('Export failed');
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `mf_portfolio_ledger_${new Date().toISOString().slice(0, 10)}.xlsx`;
-                a.click();
-                URL.revokeObjectURL(url);
-            } finally {
-                btn.innerHTML = '<span>Export .XLSX</span>';
-            }
-        }
-
-        async function handleCasUpload(e) {
-            e.preventDefault();
-            const btn = document.getElementById('casUploadBtn');
-            const resBox = document.getElementById('casUploadResult');
-            const fileInput = document.getElementById('casFileInput');
-            if (!fileInput.files.length) return;
-
-            const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
-            const pwd = document.getElementById('casPdfPass').value.trim();
-            if (pwd) formData.append('password', pwd);
-
-            btn.disabled = true;
-            btn.textContent = 'Parsing & Importing...';
-            resBox.classList.add('hidden');
-
-            try {
-                const res = await apiFetch('/api/cas/upload', { method: 'POST', body: formData });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'CAS upload failed');
-
-                resBox.className = 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-                resBox.innerHTML = `<b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).`;
-                resBox.classList.remove('hidden');
-                await loadDashboard();
-            } catch (err) {
-                resBox.className = 'rounded-xl p-3.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
-                resBox.textContent = err.message;
-                resBox.classList.remove('hidden');
-            } finally {
-                btn.disabled = false;
-                btn.textContent = 'Upload & Reconcile CAS';
-            }
-        }
-
-        // Boot: verify existing session token
-        (async function init() {
-            if (!token) return;
-            try {
-                const res = await apiFetch('/api/auth/me');
-                if (res.ok) enterApp();
-                else logout();
-            } catch {
-                logout();
-            }
-        })();
-    </script>
+    <script src="/app.js"></script>
 </body>
 
 </html>
