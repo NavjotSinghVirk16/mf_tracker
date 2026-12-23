@@ -3,6 +3,7 @@ import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, update
 import { loadDashboard, setHoldingsFilter, renderHoldings } from './overview.js';
 import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries } from './chart.js?v=4';
 import { toggleMultiSelectMenu } from './multi-select.js?v=4';
+import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
 import { loadCapitalGains } from './tax.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
@@ -35,10 +36,11 @@ export async function switchTab(tab) {
             ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400'
             : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white';
     });
+    closeMobileActionMenu();
     document.querySelectorAll('.mnav-btn').forEach(b => {
         b.className = b.dataset.tab === tab
-            ? 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400'
-            : 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400';
+            ? 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold text-blue-400 bg-bg/70 transition'
+            : 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-slate-400 transition';
     });
     if (tab === 'chart') {
         await loadChartData();
@@ -67,7 +69,7 @@ export async function switchSettingsSubtab(sub) {
 Object.assign(window, {
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings,
-    loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries,
+    loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     loadCapitalGains, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,

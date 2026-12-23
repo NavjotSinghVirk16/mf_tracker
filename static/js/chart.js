@@ -263,16 +263,16 @@ function renderComboChart(series) {
             }
         },
         legend: { show: false, data: ['Period Change', 'Invested Amount', 'Current Value'] },
-        grid: { left: 54, right: 56, top: 34, bottom: 72 },
-        xAxis: { type: 'category', data: shortDates, axisLabel: { color: '#94a3b8', fontSize: 10 } },
+        grid: { left: 42, right: 44, top: 30, bottom: 54 },
+        xAxis: { type: 'category', data: shortDates, axisLabel: { color: '#94a3b8', fontSize: 10, margin: 6 } },
         yAxis: [
-            { type: 'value', name: deltaLabel, nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: v => inrCompact.format(v) }, splitLine: { lineStyle: { color: '#262b38' } } },
-            { type: 'value', name: 'Portfolio', nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: v => inrCompact.format(v) }, splitLine: { show: false } }
+            { type: 'value', name: deltaLabel, nameGap: 8, nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, margin: 4, formatter: v => inrCompact.format(v) }, splitLine: { lineStyle: { color: '#262b38' } } },
+            { type: 'value', name: 'Portfolio', nameGap: 8, nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, margin: 4, formatter: v => inrCompact.format(v) }, splitLine: { show: false } }
         ],
         dataZoom: [
             { type: 'inside', start: 0, end: 100 },
             {
-                type: 'slider', height: 28, bottom: 8, left: 68, right: 68,
+                type: 'slider', height: 22, bottom: 4, left: 44, right: 46,
                 borderColor: '#2a2f3d', fillerColor: 'rgba(59,130,246,0.25)',
                 textStyle: { color: '#f1f5f9', fontWeight: 'bold', fontSize: 10 },
                 handleStyle: { color: '#3b82f6', borderColor: '#93c5fd' },

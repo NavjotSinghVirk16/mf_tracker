@@ -122,7 +122,7 @@
                 <h2 class="text-base font-bold">AMFI NAV Sync Health & Scheme Lifecycle</h2>
                 <p class="text-xs text-slate-400 mt-0.5">Live status of shared <code>amfi_nav.db</code>, 100-day scheme lifecycle tracking, and held-scheme staleness checks.</p>
             </div>
-            <button type="button" onclick="loadSyncHealth()"
+            <button type="button" id="btnRefreshHealth" onclick="loadSyncHealth()"
                 class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
                 Refresh Health
             </button>
@@ -207,18 +207,18 @@
             <p class="text-xs text-slate-400 mt-0.5">Repair unmapped scheme codes, recalculate scheme statuses, or compact SQLite WAL files.</p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <button type="button" onclick="runMaintenanceFix('relink_schemes')"
-                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+            <button type="button" data-maint-btn="relink_schemes" onclick="runMaintenanceFix('relink_schemes')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1 transition">
                 <div class="font-semibold text-blue-400">Relink Missing Scheme Codes</div>
                 <div class="text-[11px] text-slate-400">Match NULL scheme_codes & categories in your portfolio against AMFI schemes.</div>
             </button>
-            <button type="button" onclick="runMaintenanceFix('refresh_lifecycle')"
-                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+            <button type="button" data-maint-btn="refresh_lifecycle" onclick="runMaintenanceFix('refresh_lifecycle')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1 transition">
                 <div class="font-semibold text-emerald-400">Refresh 100-Day Lifecycle</div>
                 <div class="text-[11px] text-slate-400">Reclassify schemes into active, closed, or reactivated.</div>
             </button>
-            <button type="button" onclick="runMaintenanceFix('wal_checkpoint')"
-                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+            <button type="button" data-maint-btn="wal_checkpoint" onclick="runMaintenanceFix('wal_checkpoint')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1 transition">
                 <div class="font-semibold text-amber-400">WAL Checkpoint & Vacuum</div>
                 <div class="text-[11px] text-slate-400">Flush SQLite write-ahead logs and reclaim unused space on amfi_nav.db.</div>
             </button>

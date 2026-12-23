@@ -173,18 +173,18 @@ pub async fn run_maintenance_action(
                         .lock()
                         .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
                     nconn
-                        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
-                        .map_err(|e| format!("amfi_nav.db checkpoint/vacuum failed: {}", e))?;
+                        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;")
+                        .map_err(|e| format!("amfi_nav.db checkpoint failed: {}", e))?;
                 }
                 {
                     let aconn = auth_db
                         .lock()
                         .map_err(|_| "Auth database lock poisoned".to_string())?;
                     aconn
-                        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;")
                         .map_err(|e| format!("auth.db checkpoint failed: {}", e))?;
                 }
-                Ok("WAL checkpoint & VACUUM completed cleanly on amfi_nav.db and auth.db.".to_string())
+                Ok("WAL checkpoint & query planner optimization completed cleanly.".to_string())
             }
             _ => Err("Unknown maintenance action. Supported: relink_schemes, refresh_lifecycle, wal_checkpoint".to_string()),
         }

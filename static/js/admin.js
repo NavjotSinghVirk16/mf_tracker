@@ -1,5 +1,6 @@
 import { apiFetch, state, escHtml, formatBytes } from './api.js';
 import { loadDashboard } from './overview.js';
+import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
 export async function loadAdminUsers() {
     const listEl = document.getElementById('adminUsersList');
@@ -113,9 +114,12 @@ export async function deleteUserAccount(userId) {
     await loadAdminUsers();
 }
 export async function loadSyncHealth() {
-    const res = await apiFetch('/api/health/sync');
-    if (!res.ok) return;
-    const h = await res.json();
+    const btn = document.getElementById('btnRefreshHealth');
+    setButtonBusy(btn, true, 'Refreshing...', 'Refresh Health');
+    try {
+        const res = await apiFetch('/api/health/sync');
+        if (!res.ok) return;
+        const h = await res.json();
 
     document.getElementById('syncHealthKpis').innerHTML = `
       <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Latest NAV Date</span><b class="text-blue-400">${escHtml(h.latest_nav_date || 'None')}</b></div>
@@ -148,6 +152,9 @@ export async function loadSyncHealth() {
           <td class="px-3 py-2 text-slate-400">${escHtml(r.started_at)}</td>
         </tr>`;
     }).join('');
+    } finally {
+        setButtonBusy(btn, false, '', 'Refresh Health');
+    }
 }
 
 export async function triggerManualBackfill(mode) {
@@ -164,10 +171,10 @@ export async function triggerManualBackfill(mode) {
         if (!from_date) return alert('Please select a From Date.');
         payload = to_date ? { from_date, to_date } : { from_date };
     }
-    btns.forEach(b => b.disabled = true);
-    statusBox.className = 'rounded-xl p-3 text-xs border bg-blue-950/40 border-blue-700/50 text-blue-200';
-    statusBox.textContent = 'Running AMFI NAV sync/backfill... This may take a moment for multi-month ranges.';
-    statusBox.classList.remove('hidden');
+    const activeBtn = mode === 'exact' ? btns[1] : (mode === 'range' ? btns[2] : btns[0]);
+    btns.forEach(b => { if (b) b.disabled = true; });
+    setButtonBusy(activeBtn, true, 'Syncing AMFI...');
+    showBoxSpinner(statusBox, 'Running AMFI NAV sync/backfill... This may take a moment for multi-month ranges.');
     try {
         const res = await apiFetch('/api/sync/backfill', {
             method: 'POST',
@@ -184,22 +191,30 @@ export async function triggerManualBackfill(mode) {
         statusBox.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         statusBox.textContent = err.message;
     } finally {
-        btns.forEach(b => b.disabled = false);
+        setButtonBusy(activeBtn, false);
+        btns.forEach(b => { if (b) b.disabled = false; });
     }
 }
 
 export async function runMaintenanceFix(action) {
     const msgBox = document.getElementById('maintFixMsg');
-    msgBox.className = 'rounded-xl p-3 text-xs border bg-blue-950/40 border-blue-700/50 text-blue-200';
-    msgBox.textContent = `Running ${action}...`;
-    msgBox.classList.remove('hidden');
+    const maintBtns = Array.from(document.querySelectorAll('[data-maint-btn]'));
+    maintBtns.forEach(b => { b.disabled = true; b.classList.add('opacity-60', 'cursor-not-allowed'); });
+    showBoxSpinner(msgBox, `Running ${action.replace('_', ' ')}... Please wait.`);
     try {
         const res = await apiFetch('/api/admin/maintenance/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action })
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch {
+            if (res.status === 524 || res.status === 504) {
+                throw new Error('Proxy timed out (100s), but the database operation continues finishing in the background.');
+            }
+            throw new Error(`Server returned HTTP ${res.status}`);
+        }
         if (!res.ok) throw new Error(data.error || 'Maintenance fix failed');
         msgBox.className = 'rounded-xl p-3 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
         msgBox.textContent = data.message;
@@ -208,6 +223,8 @@ export async function runMaintenanceFix(action) {
     } catch (err) {
         msgBox.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         msgBox.textContent = err.message;
+    } finally {
+        maintBtns.forEach(b => { b.disabled = false; b.classList.remove('opacity-60', 'cursor-not-allowed'); });
     }
 }
 
@@ -229,8 +246,7 @@ export async function executeAdminSql() {
     if (!sql) return;
     errBox.classList.add('hidden');
     resWrap.classList.add('hidden');
-    btn.disabled = true;
-    btn.textContent = 'Running...';
+    setButtonBusy(btn, true, 'Running SQL...', 'Execute SQL');
     try {
         const res = await apiFetch('/api/admin/maintenance/sql', {
             method: 'POST',
@@ -252,7 +268,6 @@ export async function executeAdminSql() {
         errBox.classList.remove('hidden');
         metaEl.textContent = 'Query failed';
     } finally {
-        btn.disabled = false;
-        btn.textContent = 'Execute SQL';
+        setButtonBusy(btn, false, '', 'Execute SQL');
     }
 }
