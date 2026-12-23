@@ -1,0 +1,86 @@
+import { apiFetch, state } from './api.js';
+import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
+import { loadDashboard, setHoldingsFilter, renderHoldings } from './overview.js';
+import { loadChartData, setChartPeriod, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, resizeChart } from './chart.js';
+import { loadCapitalGains } from './tax.js';
+import { exportExcel, handleCasUpload } from './import.js';
+import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql } from './admin.js';
+
+const loadedPartials = new Set();
+
+async function ensurePartialLoaded(tab) {
+    if (loadedPartials.has(tab)) return;
+    const container = document.getElementById(`section-${tab}`);
+    if (!container || container.innerHTML.trim() !== '') {
+        loadedPartials.add(tab);
+        return;
+    }
+    const res = await fetch(`/partials/${tab}.html`);
+    if (res.ok) {
+        container.innerHTML = await res.text();
+        loadedPartials.add(tab);
+        if (tab === 'settings') applyRolePermissions();
+    }
+}
+
+export async function switchTab(tab) {
+    await ensurePartialLoaded(tab);
+    ['overview', 'chart', 'tax', 'import', 'settings'].forEach(t => {
+        document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
+    });
+    document.querySelectorAll('.nav-btn').forEach(b => {
+        b.className = b.dataset.tab === tab
+            ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400'
+            : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white';
+    });
+    document.querySelectorAll('.mnav-btn').forEach(b => {
+        b.className = b.dataset.tab === tab
+            ? 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400'
+            : 'mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400';
+    });
+    if (tab === 'chart') {
+        await loadChartData();
+        setTimeout(resizeChart, 80);
+    } else if (tab === 'tax') {
+        await loadCapitalGains();
+    } else if (tab === 'settings') {
+        await switchSettingsSubtab('profile');
+    }
+}
+export async function switchSettingsSubtab(sub) {
+    ['profile', 'users', 'maintenance'].forEach(s => {
+        document.getElementById(`subtab-${s}`)?.classList.toggle('hidden', s !== sub);
+    });
+    document.querySelectorAll('.subtab-btn').forEach(b => {
+        if (b.classList.contains('hidden')) return;
+        b.className = b.dataset.subtab === sub
+            ? 'subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white'
+            : 'subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white';
+    });
+    if (sub === 'profile') await loadAccountProfile();
+    else if (sub === 'users') await loadAdminUsers();
+    else if (sub === 'maintenance') await loadSyncHealth();
+}
+
+Object.assign(window, {
+    setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
+    switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings,
+    loadChartData, setChartPeriod, onChartFilterChange, toggleChartFund, clearSelectedChartFunds,
+    loadCapitalGains, exportExcel, handleCasUpload,
+    handleSaveProfile, handleChangePassword,
+    loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
+    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql,
+});
+
+(async function init() {
+    await ensurePartialLoaded('overview');
+    if (!state.token) return;
+    try {
+        const res = await apiFetch('/api/auth/me');
+        if (res.ok) await enterApp();
+        else await logout();
+    } catch {
+        await logout();
+    }
+})();

@@ -5,8 +5,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>MF Tracker — Encrypted Portfolio & Tax Analytics</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+    <script src="https://tailwindcss.com"></script>
+    <script src="https://jsdelivr.net"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -64,7 +64,6 @@
                 </div>
             </div>
 
-            <!-- Desktop Navigation -->
             <nav id="desktopNav" class="hidden md:flex items-center gap-1 bg-bg p-1 rounded-xl border border-border">
                 <button onclick="switchTab('overview')" data-tab="overview"
                     class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400">Overview</button>
@@ -81,7 +80,6 @@
                     class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Settings</button>
             </nav>
 
-            <!-- Actions -->
             <div id="headerActions" class="hidden flex items-center gap-2">
                 <span id="headerRoleBadge"
                     class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[11px] font-semibold uppercase"></span>
@@ -90,9 +88,7 @@
                     <span>Export .XLSX</span>
                 </button>
                 <button onclick="logout()"
-                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-border">
-                    Lock
-                </button>
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-border">Lock</button>
             </div>
         </div>
     </header>
@@ -180,556 +176,13 @@
         </div>
     </main>
 
-
-    <!-- APP VIEW -->
+    <!-- APP VIEW (Partials loaded dynamically into each section) -->
     <main id="appView" class="hidden max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-5">
-
-        <!-- TAB 1: OVERVIEW -->
-        <section id="section-overview" class="space-y-5">
-            <!-- KPI Grid -->
-            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                <div class="bg-card border border-border rounded-2xl p-3.5">
-                    <div class="text-[11px] text-slate-400">Current Value</div>
-                    <div id="kpiCurrent" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
-                    <div id="kpiToday" class="text-xs mt-1 text-slate-400">1D: ₹0 (0.00%)</div>
-                </div>
-                <div class="bg-card border border-border rounded-2xl p-3.5">
-                    <div class="text-[11px] text-slate-400">Net Invested</div>
-                    <div id="kpiInvested" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
-                    <div id="kpiActiveCount" class="text-xs mt-1 text-slate-400">0 Active Funds</div>
-                </div>
-                <div class="bg-card border border-border rounded-2xl p-3.5">
-                    <div class="text-[11px] text-slate-400">Unrealised Gain</div>
-                    <div id="kpiUnrealised" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
-                    <div id="kpiUnrealisedPct" class="text-xs mt-1 text-slate-400">0.00%</div>
-                </div>
-                <div class="bg-card border border-border rounded-2xl p-3.5">
-                    <div class="text-[11px] text-slate-400">Total Gain (Inc. Realised)</div>
-                    <div id="kpiTotalGain" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
-                    <div id="kpiRealised" class="text-xs mt-1 text-slate-400">Realised: ₹0</div>
-                </div>
-                <div
-                    class="col-span-2 lg:col-span-1 bg-card border border-border rounded-2xl p-3.5 flex lg:block items-center justify-between">
-                    <div>
-                        <div class="text-[11px] text-slate-400">Portfolio XIRR</div>
-                        <div id="kpiXirr" class="text-lg sm:text-xl font-bold text-blue-400 mt-1">0.00%</div>
-                    </div>
-                    <div class="text-[11px] text-slate-400 lg:mt-1">Annualised Return</div>
-                </div>
-            </div>
-
-            <!-- Category Allocation Strip -->
-            <div class="bg-card border border-border rounded-2xl p-4">
-                <div class="flex items-center justify-between mb-2.5">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Category Allocation</h3>
-                    <span id="allocTotalLabel" class="text-xs text-slate-400"></span>
-                </div>
-                <div id="allocBar" class="w-full h-3 rounded-full bg-bg overflow-hidden flex gap-0.5"></div>
-                <div id="allocLegend" class="flex flex-wrap gap-3 mt-3 text-xs"></div>
-            </div>
-
-            <!-- Holdings Filter & Toggle -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 bg-card border border-border p-1 rounded-xl">
-                    <button onclick="setHoldingsFilter('active')" id="btnShowActive"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">Active</button>
-                    <button onclick="setHoldingsFilter('exited')" id="btnShowExited"
-                        class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400">Exited</button>
-                </div>
-                <input id="holdingSearch" oninput="renderHoldings()" type="text" placeholder="Search fund or folio..."
-                    class="w-full sm:w-64 px-3 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
-            </div>
-
-            <!-- Holdings List (Cards on Mobile, Table on Desktop) -->
-            <div id="holdingsContainer" class="space-y-2.5"></div>
-        </section>
-
-        <!-- TAB 2: ANALYTICS COMBO CHART + SLICE & DICE -->
-        <section id="section-chart" class="hidden space-y-4">
-            <div class="bg-card border border-border rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 class="text-base font-bold">Performance & Daily P&L Ledger</h2>
-                        <p class="text-xs text-slate-400">Invested vs. Market Value with daily P&L delta bars</p>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <span id="chartUpdateBadge"
-                            class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-medium">
-                            All Fund Values Updated
-                        </span>
-                    </div>
-                </div>
-
-                <!-- Timeline Presets & Interval -->
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div
-                        class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-bg p-1 rounded-xl border border-border">
-                        <button onclick="setChartPeriod('1M')" data-period="1M"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1M</button>
-                        <button onclick="setChartPeriod('3M')" data-period="3M"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3M</button>
-                        <button onclick="setChartPeriod('6M')" data-period="6M"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">6M</button>
-                        <button onclick="setChartPeriod('YTD')" data-period="YTD"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">YTD</button>
-                        <button onclick="setChartPeriod('1Y')" data-period="1Y"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1Y</button>
-                        <button onclick="setChartPeriod('3Y')" data-period="3Y"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3Y</button>
-                        <button onclick="setChartPeriod('ALL')" data-period="ALL"
-                            class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white">ALL</button>
-                    </div>
-
-                    <div class="flex items-center gap-2">
-                        <select id="chartInterval" onchange="loadChartData()"
-                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                            <option value="daily">Daily</option>
-                            <option value="weekly">Weekly</option>
-                            <option value="monthly">Monthly</option>
-                        </select>
-                        <select id="chartCategory" onchange="onChartFilterChange()"
-                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                            <option value="">All Categories</option>
-                            <option value="Equity">Equity</option>
-                            <option value="Debt">Debt</option>
-                            <option value="Hybrid">Hybrid</option>
-                            <option value="Other">Other</option>
-                        </select>
-                        <select id="chartStatus" onchange="onChartFilterChange()"
-                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                            <option value="">Active + Exited</option>
-                            <option value="true">Active Only</option>
-                            <option value="false">Exited Only</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Multi-Fund Slice & Dice Chip Bar (Wrapped cleanly on mobile & desktop) -->
-                <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                        <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching
-                            funds):</span>
-                        <button onclick="clearSelectedChartFunds()"
-                            class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
-                    </div>
-                    <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
-                </div>
-
-                <!-- Chart Summary Strip -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-bg/80 border border-border rounded-xl p-3 text-xs">
-                    <div>
-                        <span class="text-slate-400 block text-[11px]">Window Invested</span>
-                        <span id="chInvested" class="font-bold text-blue-400">₹0</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[11px]">Window Value</span>
-                        <span id="chValue" class="font-bold text-yellow-400">₹0</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[11px]">Window P&L</span>
-                        <span id="chPnl" class="font-bold">₹0</span>
-                    </div>
-                    <div>
-                        <span class="text-slate-400 block text-[11px]">Window XIRR</span>
-                        <span id="chXirr" class="font-bold text-slate-200">0.00%</span>
-                    </div>
-                </div>
-
-                <!-- ECharts Container -->
-                <div id="performanceChart" class="w-full h-[380px] sm:h-[460px]"></div>
-            </div>
-        </section>
-
-        <!-- TAB 3: CAPITAL GAINS & TAX HARVESTING -->
-        <section id="section-tax" class="hidden space-y-4">
-            <div class="bg-card border border-border rounded-2xl p-4 space-y-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 class="text-base font-bold">Section 112A Tax Harvesting</h2>
-                        <p class="text-xs text-slate-400">FIFO-safe Equity LTCG candidates (>12 months) up to annual
-                            limit</p>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <select id="taxFySelect" onchange="loadCapitalGains()"
-                            class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"></select>
-                        <input id="taxLimitInput" type="number" value="125000" step="25000"
-                            onchange="loadCapitalGains()"
-                            class="w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"
-                            title="Annual LTCG Exemption Limit (INR)" />
-                    </div>
-                </div>
-
-                <!-- Tax Harvest KPIs -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div class="bg-bg border border-border rounded-xl p-3">
-                        <div class="text-[11px] text-slate-400">Eligible Unrealised LTCG</div>
-                        <div id="thEligible" class="text-base font-bold text-emerald-400 mt-0.5">₹0</div>
-                    </div>
-                    <div class="bg-bg border border-border rounded-xl p-3">
-                        <div class="text-[11px] text-slate-400">Remaining Headroom</div>
-                        <div id="thHeadroom" class="text-base font-bold text-blue-400 mt-0.5">₹0</div>
-                    </div>
-                    <div class="bg-bg border border-border rounded-xl p-3">
-                        <div class="text-[11px] text-slate-400">Recommended Harvest</div>
-                        <div id="thRecommended" class="text-base font-bold text-yellow-400 mt-0.5">₹0</div>
-                    </div>
-                    <div class="bg-bg border border-border rounded-xl p-3">
-                        <div class="text-[11px] text-slate-400">Redemption Value</div>
-                        <div id="thRedeemVal" class="text-base font-bold mt-0.5">₹0</div>
-                    </div>
-                </div>
-
-                <!-- Harvest Candidates -->
-                <div id="harvestCandidates" class="space-y-2.5"></div>
-            </div>
-
-            <!-- Realised Capital Gains Breakdown -->
-            <div class="bg-card border border-border rounded-2xl p-4 space-y-3">
-                <h3 class="text-sm font-bold">Realised Capital Gains Summary</h3>
-                <div id="cgSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"></div>
-            </div>
-        </section>
-
-        <!-- TAB 4: CAMS / KFINTECH CAS PDF IMPORT -->
-        <section id="section-import" class="hidden max-w-xl mx-auto">
-            <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                <div>
-                    <h2 class="text-base font-bold">Import CAMS / KFintech CAS PDF</h2>
-                    <p class="text-xs text-slate-400 mt-1">Idempotent SHA-256 deduplication—safe to upload overlapping
-                        or historical statements in any order.</p>
-                </div>
-
-                <form onsubmit="handleCasUpload(event)" class="space-y-4">
-                    <div>
-                        <label class="block text-xs text-slate-400 mb-1">CAS PDF File</label>
-                        <input id="casFileInput" type="file" accept="application/pdf" required
-                            class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 bg-bg border border-border rounded-xl p-1.5" />
-                    </div>
-                    <div>
-                        <label class="block text-xs text-slate-400 mb-1">PDF Password (if encrypted)</label>
-                        <input id="casPdfPass" type="password" placeholder="e.g. PAN + DOB"
-                            class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                    </div>
-                    <button type="submit" id="casUploadBtn"
-                        class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white">
-                        Upload & Reconcile CAS
-                    </button>
-                </form>
-
-                <div id="casUploadResult" class="hidden rounded-xl p-3.5 text-xs border"></div>
-            </div>
-        </section>
-
-        <!-- TAB 5: SETTINGS HUB -->
-        <section id="section-settings" class="hidden max-w-5xl mx-auto space-y-4">
-            <div class="flex flex-wrap items-center gap-1.5 bg-card border border-border p-1.5 rounded-2xl">
-                <button type="button" onclick="switchSettingsSubtab('profile')" data-subtab="profile"
-                    class="subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white">
-                    Profile & Security
-                </button>
-                <button type="button" id="btnSubtabUsers" onclick="switchSettingsSubtab('users')" data-subtab="users"
-                    class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
-                    User Management
-                </button>
-                <button type="button" id="btnSubtabMaintenance" onclick="switchSettingsSubtab('maintenance')"
-                    data-subtab="maintenance"
-                    class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
-                    DB Maintenance & NAV Sync
-                </button>
-            </div>
-
-            <!-- SUBSECTION A: PROFILE & SECURITY -->
-            <div id="subtab-profile" class="max-w-3xl space-y-4">
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 class="text-base font-bold">User Profile & Vault Details</h2>
-                            <p id="accMetaDates" class="text-[11px] text-slate-400 mt-0.5"></p>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span id="accRoleBadge"
-                                class="px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 text-xs font-semibold uppercase"></span>
-                            <span id="accUserIdBadge"
-                                class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold"></span>
-                        </div>
-                    </div>
-
-                    <form onsubmit="handleSaveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Display Name</label>
-                            <input id="accDisplayName" type="text" placeholder="Your full name"
-                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                        </div>
-                        <div>
-                            <label class="block text-slate-400 mb-1">Email Address</label>
-                            <input id="accEmail" type="email" placeholder="you@example.com"
-                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                        </div>
-                        <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
-                            <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
-                            <button type="submit"
-                                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
-                                Save Profile
-                            </button>
-                        </div>
-                    </form>
-                </div>
-
-                <!-- Change SQLCipher Vault Password Card -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                    <div>
-                        <h3 class="text-base font-bold">Change Vault Password</h3>
-                        <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in
-                            place using a new Argon2id salt.</p>
-                    </div>
-
-                    <form onsubmit="handleChangePassword(event)" class="space-y-3 text-xs">
-                        <div>
-                            <label class="block text-slate-400 mb-1">Current Password</label>
-                            <input id="pwCurrent" type="password" required
-                                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label class="block text-slate-400 mb-1">New Password (min 8 chars)</label>
-                                <input id="pwNew" type="password" required minlength="8"
-                                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                            </div>
-                            <div>
-                                <label class="block text-slate-400 mb-1">Confirm New Password</label>
-                                <input id="pwConfirm" type="password" required minlength="8"
-                                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-                            </div>
-                        </div>
-                        <div id="pwStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
-                        <div class="flex justify-end">
-                            <button type="submit" id="pwSubmitBtn"
-                                class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
-                                Update Password & Re-Encrypt DB
-                            </button>
-                        </div>
-                    </form>
-                </div>
-
-                <!-- Vault Statistics & Linked Folios -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
-                    <h3 class="text-sm font-bold">Vault Summary & Linked Folios</h3>
-                    <div id="accStatsGrid" class="grid grid-cols-3 gap-2.5 text-xs"></div>
-                    <div id="accFoliosList" class="space-y-2 pt-2"></div>
-                </div>
-            </div>
-
-            <!-- SUBSECTION B: ADMIN USER MANAGEMENT -->
-            <div id="subtab-users" class="hidden space-y-4">
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 class="text-base font-bold">User Management</h2>
-                            <p class="text-xs text-slate-400 mt-0.5">Promote/demote admins, reset passwords, or remove
-                                accounts.</p>
-                        </div>
-                        <button type="button" onclick="loadAdminUsers()"
-                            class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
-                            Refresh Users
-                        </button>
-                    </div>
-                    <div id="adminUserAlert" class="hidden rounded-xl p-3 text-xs border"></div>
-                    <div id="adminUsersList" class="space-y-2.5"></div>
-                </div>
-            </div>
-
-            <!-- SUBSECTION C: ADMIN DB MAINTENANCE & AMFI NAV SYNC -->
-            <div id="subtab-maintenance" class="hidden space-y-4">
-                <!-- AMFI NAV Sync Health & Lifecycle Overview -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 class="text-base font-bold">AMFI NAV Sync Health & Scheme Lifecycle</h2>
-                            <p class="text-xs text-slate-400 mt-0.5">Live status of shared <code>amfi_nav.db</code>,
-                                100-day scheme lifecycle tracking, and held-scheme staleness checks.</p>
-                        </div>
-                        <button type="button" onclick="loadSyncHealth()"
-                            class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
-                            Refresh Health
-                        </button>
-                    </div>
-
-                    <div id="syncHealthKpis" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs"></div>
-                    <div id="staleSchemesBox"
-                        class="hidden rounded-xl bg-amber-950/30 border border-amber-700/50 p-3 text-xs space-y-1">
-                    </div>
-                </div>
-
-                <!-- Manual NAV Fetch & Auto-Sweep Controls -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-                    <div>
-                        <h3 class="text-base font-bold">Manual AMFI NAV Fetch & Auto-Sweep</h3>
-                        <p class="text-xs text-slate-400 mt-0.5">Trigger an immediate two-phase auto-sweep, fetch a
-                            specific date, or backfill a custom date range (automatically chunked in 85-day windows).
-                        </p>
-                    </div>
-
-                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                        <!-- Mode 1: Manual Auto-Sweep -->
-                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
-                            <div>
-                                <div class="font-semibold text-slate-100">1. Two-Phase Auto-Sweep</div>
-                                <p class="text-[11px] text-slate-400 mt-1">Sweeps the rolling 85-day window, updates
-                                    100-day scheme statuses, and fills any per-fund historical gaps.</p>
-                            </div>
-                            <button type="button" id="btnAutoSweep" onclick="triggerManualBackfill('auto')"
-                                class="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white">
-                                Run Auto-Sweep Now
-                            </button>
-                        </div>
-
-                        <!-- Mode 2: Single Exact Date -->
-                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
-                            <div class="space-y-2">
-                                <div class="font-semibold text-slate-100">2. Single Exact Date</div>
-                                <input id="bfExactDate" type="date"
-                                    class="w-full px-3 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
-                            </div>
-                            <button type="button" id="btnExactFetch" onclick="triggerManualBackfill('exact')"
-                                class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">
-                                Fetch Exact Date
-                            </button>
-                        </div>
-
-                        <!-- Mode 3: Custom Date Range -->
-                        <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
-                            <div class="space-y-2">
-                                <div class="font-semibold text-slate-100">3. Custom Date Range</div>
-                                <div class="grid grid-cols-2 gap-1.5">
-                                    <input id="bfFromDate" type="date" title="From Date"
-                                        class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
-                                    <input id="bfToDate" type="date" title="To Date (defaults to today)"
-                                        class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
-                                </div>
-                            </div>
-                            <button type="button" id="btnRangeFetch" onclick="triggerManualBackfill('range')"
-                                class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-white">
-                                Backfill Date Range
-                            </button>
-                        </div>
-                    </div>
-
-                    <div id="backfillStatusBox" class="hidden rounded-xl p-3 text-xs border"></div>
-
-                    <!-- Recent Sync Runs Table -->
-                    <div class="space-y-2 pt-1">
-                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Recent Sync Runs</h4>
-                        <div class="overflow-x-auto border border-border rounded-xl">
-                            <table class="w-full text-left text-xs">
-                                <thead class="bg-bg text-slate-400 border-b border-border">
-                                    <tr>
-                                        <th class="px-3 py-2">Trigger</th>
-                                        <th class="px-3 py-2">Window</th>
-                                        <th class="px-3 py-2">Parsed / Ins / Upd</th>
-                                        <th class="px-3 py-2">Status</th>
-                                        <th class="px-3 py-2">Started (UTC)</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="syncRunsTableBody" class="divide-y divide-border/60"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Quick Database Maintenance Fixes -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
-                    <div>
-                        <h3 class="text-base font-bold">Quick Database Maintenance Fixes</h3>
-                        <p class="text-xs text-slate-400 mt-0.5">Repair unmapped scheme codes, recalculate scheme
-                            statuses, or compact SQLite WAL files.</p>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                        <button type="button" onclick="runMaintenanceFix('relink_schemes')"
-                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
-                            <div class="font-semibold text-blue-400">Relink Missing Scheme Codes</div>
-                            <div class="text-[11px] text-slate-400">Match NULL scheme_codes & categories in your
-                                portfolio against AMFI schemes.</div>
-                        </button>
-                        <button type="button" onclick="runMaintenanceFix('refresh_lifecycle')"
-                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
-                            <div class="font-semibold text-emerald-400">Refresh 100-Day Lifecycle</div>
-                            <div class="text-[11px] text-slate-400">Reclassify schemes into active, closed, or
-                                reactivated.</div>
-                        </button>
-                        <button type="button" onclick="runMaintenanceFix('wal_checkpoint')"
-                            class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
-                            <div class="font-semibold text-amber-400">WAL Checkpoint & Vacuum</div>
-                            <div class="text-[11px] text-slate-400">Flush SQLite write-ahead logs and reclaim unused
-                                space on amfi_nav.db.</div>
-                        </button>
-                    </div>
-                    <div id="maintFixMsg" class="hidden rounded-xl p-3 text-xs border"></div>
-                </div>
-
-                <!-- Manual SQL Console -->
-                <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h3 class="text-base font-bold">Manual SQL Console</h3>
-                            <p class="text-xs text-slate-400 mt-0.5">Execute diagnostic <code>SELECT</code>,
-                                <code>PRAGMA</code>, or maintenance SQL directly on unlocked databases.
-                            </p>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <select id="sqlTargetDb"
-                                class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                                <option value="nav">amfi_nav.db (Shared NAVs)</option>
-                                <option value="auth">auth.db (Users & Roles)</option>
-                                <option value="portfolio">My portfolio.db</option>
-                            </select>
-                            <select onchange="applySqlPreset(this.value); this.value='';"
-                                class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-300">
-                                <option value="">Preset Queries...</option>
-                                <option value="nav|SELECT status, COUNT(*) AS schemes FROM schemes GROUP BY status;">
-                                    Scheme Lifecycle Counts</option>
-                                <option value="nav|SELECT * FROM sync_runs ORDER BY id DESC LIMIT 15;">Recent Sync Runs
-                                </option>
-                                <option
-                                    value="nav|SELECT scheme_code, scheme_name, isin_growth, status FROM schemes WHERE scheme_name LIKE '%Parag Parikh%' LIMIT 20;">
-                                    Search Scheme by Name</option>
-                                <option
-                                    value="auth|SELECT user_id, display_name, email, role, created_at, updated_at FROM users;">
-                                    List All Users</option>
-                                <option
-                                    value="portfolio|SELECT isin, fund_name, ROUND(SUM(units), 4) AS units FROM transactions GROUP BY isin HAVING units > 0.0001;">
-                                    Portfolio Holdings Summary</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <textarea id="sqlQueryInput" rows="4"
-                        onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); executeAdminSql(); }"
-                        placeholder="SELECT status, COUNT(*) FROM schemes GROUP BY status;"
-                        class="w-full p-3 rounded-xl bg-bg border border-border font-mono text-xs text-slate-100 focus:outline-none focus:border-blue-500"></textarea>
-
-                    <div class="flex items-center justify-between gap-2">
-                        <span id="sqlExecMeta" class="text-[11px] text-slate-400">Tip: Press Ctrl+Enter to run</span>
-                        <button type="button" id="btnRunSql" onclick="executeAdminSql()"
-                            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
-                            Execute SQL
-                        </button>
-                    </div>
-
-                    <div id="sqlErrorBox"
-                        class="hidden rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300 font-mono">
-                    </div>
-
-                    <div id="sqlResultWrap" class="hidden overflow-x-auto max-h-80 border border-border rounded-xl">
-                        <table class="w-full text-left text-xs font-mono">
-                            <thead id="sqlResultHead" class="bg-bg text-slate-300 border-b border-border sticky top-0">
-                            </thead>
-                            <tbody id="sqlResultBody" class="divide-y divide-border/50"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </section>
-
+        <section id="section-overview" class="space-y-5"></section>
+        <section id="section-chart" class="hidden space-y-4"></section>
+        <section id="section-tax" class="hidden space-y-4"></section>
+        <section id="section-import" class="hidden max-w-xl mx-auto"></section>
+        <section id="section-settings" class="hidden max-w-5xl mx-auto space-y-4"></section>
     </main>
 
     <!-- ADMIN PASSWORD RESET MODAL -->
@@ -768,28 +221,18 @@
     <nav id="mobileNav"
         class="hidden md:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur border-t border-border grid grid-cols-5 py-2">
         <button onclick="switchTab('overview')" data-tab="overview"
-            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400">
-            <span>Overview</span>
-        </button>
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-blue-400"><span>Overview</span></button>
         <button onclick="switchTab('chart')" data-tab="chart"
-            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
-            <span>Chart</span>
-        </button>
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400"><span>Chart</span></button>
         <button onclick="switchTab('tax')" data-tab="tax"
-            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
-            <span>Tax</span>
-        </button>
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400"><span>Tax</span></button>
         <button onclick="switchTab('import')" data-tab="import"
-            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
-            <span>Import</span>
-        </button>
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400"><span>Import</span></button>
         <button onclick="switchTab('settings')" data-tab="settings"
-            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400">
-            <span>Settings</span>
-        </button>
+            class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400"><span>Settings</span></button>
     </nav>
 
-    <script src="/app.js"></script>
+    <script type="module" src="/js/main.js"></script>
 </body>
 
 </html>

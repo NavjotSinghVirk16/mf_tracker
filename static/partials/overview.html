@@ -1,0 +1,55 @@
+<!-- KPI Grid -->
+<div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <div class="bg-card border border-border rounded-2xl p-3.5">
+        <div class="text-[11px] text-slate-400">Current Value</div>
+        <div id="kpiCurrent" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+        <div id="kpiToday" class="text-xs mt-1 text-slate-400">1D: ₹0 (0.00%)</div>
+    </div>
+    <div class="bg-card border border-border rounded-2xl p-3.5">
+        <div class="text-[11px] text-slate-400">Net Invested</div>
+        <div id="kpiInvested" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+        <div id="kpiActiveCount" class="text-xs mt-1 text-slate-400">0 Active Funds</div>
+    </div>
+    <div class="bg-card border border-border rounded-2xl p-3.5">
+        <div class="text-[11px] text-slate-400">Unrealised Gain</div>
+        <div id="kpiUnrealised" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+        <div id="kpiUnrealisedPct" class="text-xs mt-1 text-slate-400">0.00%</div>
+    </div>
+    <div class="bg-card border border-border rounded-2xl p-3.5">
+        <div class="text-[11px] text-slate-400">Total Gain (Inc. Realised)</div>
+        <div id="kpiTotalGain" class="text-lg sm:text-xl font-bold mt-1">₹0</div>
+        <div id="kpiRealised" class="text-xs mt-1 text-slate-400">Realised: ₹0</div>
+    </div>
+    <div class="col-span-2 lg:col-span-1 bg-card border border-border rounded-2xl p-3.5 flex lg:block items-center justify-between">
+        <div>
+            <div class="text-[11px] text-slate-400">Portfolio XIRR</div>
+            <div id="kpiXirr" class="text-lg sm:text-xl font-bold text-blue-400 mt-1">0.00%</div>
+        </div>
+        <div class="text-[11px] text-slate-400 lg:mt-1">Annualised Return</div>
+    </div>
+</div>
+
+<!-- Category Allocation Strip -->
+<div class="bg-card border border-border rounded-2xl p-4">
+    <div class="flex items-center justify-between mb-2.5">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Category Allocation</h3>
+        <span id="allocTotalLabel" class="text-xs text-slate-400"></span>
+    </div>
+    <div id="allocBar" class="w-full h-3 rounded-full bg-bg overflow-hidden flex gap-0.5"></div>
+    <div id="allocLegend" class="flex flex-wrap gap-3 mt-3 text-xs"></div>
+</div>
+
+<!-- Holdings Filter & Toggle -->
+<div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-1.5 bg-card border border-border p-1 rounded-xl">
+        <button onclick="setHoldingsFilter('active')" id="btnShowActive"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">Active</button>
+        <button onclick="setHoldingsFilter('exited')" id="btnShowExited"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400">Exited</button>
+    </div>
+    <input id="holdingSearch" oninput="renderHoldings()" type="text" placeholder="Search fund or folio..."
+        class="w-full sm:w-64 px-3 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+</div>
+
+<!-- Holdings List -->
+<div id="holdingsContainer" class="space-y-2.5"></div>

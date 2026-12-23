@@ -1,0 +1,61 @@
+<div class="bg-card border border-border rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-base font-bold">Performance & Daily P&L Ledger</h2>
+            <p class="text-xs text-slate-400">Invested vs. Market Value with daily P&L delta bars</p>
+        </div>
+        <span id="chartUpdateBadge"
+            class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-medium">
+            All Fund Values Updated
+        </span>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-bg p-1 rounded-xl border border-border">
+            <button onclick="setChartPeriod('1M')" data-period="1M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1M</button>
+            <button onclick="setChartPeriod('3M')" data-period="3M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3M</button>
+            <button onclick="setChartPeriod('6M')" data-period="6M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">6M</button>
+            <button onclick="setChartPeriod('YTD')" data-period="YTD" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">YTD</button>
+            <button onclick="setChartPeriod('1Y')" data-period="1Y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1Y</button>
+            <button onclick="setChartPeriod('3Y')" data-period="3Y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3Y</button>
+            <button onclick="setChartPeriod('ALL')" data-period="ALL" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white">ALL</button>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <select id="chartInterval" onchange="loadChartData()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+            </select>
+            <select id="chartCategory" onchange="onChartFilterChange()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                <option value="">All Categories</option>
+                <option value="Equity">Equity</option>
+                <option value="Debt">Debt</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="Other">Other</option>
+            </select>
+            <select id="chartStatus" onchange="onChartFilterChange()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                <option value="">Active + Exited</option>
+                <option value="true">Active Only</option>
+                <option value="false">Exited Only</option>
+            </select>
+        </div>
+    </div>
+
+    <div>
+        <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching funds):</span>
+            <button onclick="clearSelectedChartFunds()" class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
+        </div>
+        <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-bg/80 border border-border rounded-xl p-3 text-xs">
+        <div><span class="text-slate-400 block text-[11px]">Window Invested</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
+        <div><span class="text-slate-400 block text-[11px]">Window Value</span><span id="chValue" class="font-bold text-yellow-400">₹0</span></div>
+        <div><span class="text-slate-400 block text-[11px]">Window P&L</span><span id="chPnl" class="font-bold">₹0</span></div>
+        <div><span class="text-slate-400 block text-[11px]">Window XIRR</span><span id="chXirr" class="font-bold text-slate-200">0.00%</span></div>
+    </div>
+
+    <div id="performanceChart" class="w-full h-[380px] sm:h-[460px]"></div>
+</div>

@@ -1,0 +1,276 @@
+<!-- Sub-navigation Pills -->
+<div class="flex flex-wrap items-center gap-1.5 bg-card border border-border p-1.5 rounded-2xl">
+    <button type="button" onclick="switchSettingsSubtab('profile')" data-subtab="profile"
+        class="subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white">
+        Profile & Security
+    </button>
+    <button type="button" id="btnSubtabUsers" onclick="switchSettingsSubtab('users')" data-subtab="users"
+        class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
+        User Management
+    </button>
+    <button type="button" id="btnSubtabMaintenance" onclick="switchSettingsSubtab('maintenance')"
+        data-subtab="maintenance"
+        class="subtab-btn hidden px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
+        DB Maintenance & NAV Sync
+    </button>
+</div>
+
+<!-- SUBSECTION A: PROFILE & SECURITY -->
+<div id="subtab-profile" class="max-w-3xl space-y-4">
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-base font-bold">User Profile & Vault Details</h2>
+                <p id="accMetaDates" class="text-[11px] text-slate-400 mt-0.5"></p>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="accRoleBadge"
+                    class="px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 text-xs font-semibold uppercase"></span>
+                <span id="accUserIdBadge"
+                    class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold"></span>
+            </div>
+        </div>
+
+        <form onsubmit="handleSaveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+                <label class="block text-slate-400 mb-1">Display Name</label>
+                <input id="accDisplayName" type="text" placeholder="Your full name"
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+            </div>
+            <div>
+                <label class="block text-slate-400 mb-1">Email Address</label>
+                <input id="accEmail" type="email" placeholder="you@example.com"
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+            </div>
+            <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
+                <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
+                <button type="submit"
+                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
+                    Save Profile
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Change SQLCipher Vault Password Card -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div>
+            <h3 class="text-base font-bold">Change Vault Password</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in place using a new Argon2id salt.</p>
+        </div>
+
+        <form onsubmit="handleChangePassword(event)" class="space-y-3 text-xs">
+            <div>
+                <label class="block text-slate-400 mb-1">Current Password</label>
+                <input id="pwCurrent" type="password" required
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-slate-400 mb-1">New Password (min 8 chars)</label>
+                    <input id="pwNew" type="password" required minlength="8"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Confirm New Password</label>
+                    <input id="pwConfirm" type="password" required minlength="8"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+            </div>
+            <div id="pwStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
+            <div class="flex justify-end">
+                <button type="submit" id="pwSubmitBtn"
+                    class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
+                    Update Password & Re-Encrypt DB
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Vault Statistics & Linked Folios -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <h3 class="text-sm font-bold">Vault Summary & Linked Folios</h3>
+        <div id="accStatsGrid" class="grid grid-cols-3 gap-2.5 text-xs"></div>
+        <div id="accFoliosList" class="space-y-2 pt-2"></div>
+    </div>
+</div>
+
+<!-- SUBSECTION B: ADMIN USER MANAGEMENT -->
+<div id="subtab-users" class="hidden space-y-4">
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-base font-bold">User Management</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Promote/demote admins, reset passwords, or remove accounts.</p>
+            </div>
+            <button type="button" onclick="loadAdminUsers()"
+                class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
+                Refresh Users
+            </button>
+        </div>
+        <div id="adminUserAlert" class="hidden rounded-xl p-3 text-xs border"></div>
+        <div id="adminUsersList" class="space-y-2.5"></div>
+    </div>
+</div>
+
+<!-- SUBSECTION C: ADMIN DB MAINTENANCE & AMFI NAV SYNC -->
+<div id="subtab-maintenance" class="hidden space-y-4">
+    <!-- AMFI NAV Sync Health & Lifecycle Overview -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-base font-bold">AMFI NAV Sync Health & Scheme Lifecycle</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Live status of shared <code>amfi_nav.db</code>, 100-day scheme lifecycle tracking, and held-scheme staleness checks.</p>
+            </div>
+            <button type="button" onclick="loadSyncHealth()"
+                class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium">
+                Refresh Health
+            </button>
+        </div>
+
+        <div id="syncHealthKpis" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs"></div>
+        <div id="staleSchemesBox" class="hidden rounded-xl bg-amber-950/30 border border-amber-700/50 p-3 text-xs space-y-1"></div>
+    </div>
+
+    <!-- Manual NAV Fetch & Auto-Sweep Controls -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div>
+            <h3 class="text-base font-bold">Manual AMFI NAV Fetch & Auto-Sweep</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Trigger an immediate two-phase auto-sweep, fetch a specific date, or backfill a custom date range (automatically chunked in 85-day windows).</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+            <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                <div>
+                    <div class="font-semibold text-slate-100">1. Two-Phase Auto-Sweep</div>
+                    <p class="text-[11px] text-slate-400 mt-1">Sweeps the rolling 85-day window, updates 100-day scheme statuses, and fills any per-fund historical gaps.</p>
+                </div>
+                <button type="button" id="btnAutoSweep" onclick="triggerManualBackfill('auto')"
+                    class="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white">
+                    Run Auto-Sweep Now
+                </button>
+            </div>
+
+            <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                <div class="space-y-2">
+                    <div class="font-semibold text-slate-100">2. Single Exact Date</div>
+                    <input id="bfExactDate" type="date"
+                        class="w-full px-3 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                </div>
+                <button type="button" id="btnExactFetch" onclick="triggerManualBackfill('exact')"
+                    class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">
+                    Fetch Exact Date
+                </button>
+            </div>
+
+            <div class="bg-bg border border-border rounded-xl p-3.5 flex flex-col justify-between gap-3">
+                <div class="space-y-2">
+                    <div class="font-semibold text-slate-100">3. Custom Date Range</div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <input id="bfFromDate" type="date" title="From Date"
+                            class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                        <input id="bfToDate" type="date" title="To Date (defaults to today)"
+                            class="w-full px-2 py-1.5 rounded-lg bg-card border border-border text-xs focus:outline-none focus:border-blue-500" />
+                    </div>
+                </div>
+                <button type="button" id="btnRangeFetch" onclick="triggerManualBackfill('range')"
+                    class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-white">
+                    Backfill Date Range
+                </button>
+            </div>
+        </div>
+
+        <div id="backfillStatusBox" class="hidden rounded-xl p-3 text-xs border"></div>
+
+        <div class="space-y-2 pt-1">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Recent Sync Runs</h4>
+            <div class="overflow-x-auto border border-border rounded-xl">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-bg text-slate-400 border-b border-border">
+                        <tr>
+                            <th class="px-3 py-2">Trigger</th>
+                            <th class="px-3 py-2">Window</th>
+                            <th class="px-3 py-2">Parsed / Ins / Upd</th>
+                            <th class="px-3 py-2">Status</th>
+                            <th class="px-3 py-2">Started (UTC)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="syncRunsTableBody" class="divide-y divide-border/60"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <!-- Quick Database Maintenance Fixes -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <div>
+            <h3 class="text-base font-bold">Quick Database Maintenance Fixes</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Repair unmapped scheme codes, recalculate scheme statuses, or compact SQLite WAL files.</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <button type="button" onclick="runMaintenanceFix('relink_schemes')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                <div class="font-semibold text-blue-400">Relink Missing Scheme Codes</div>
+                <div class="text-[11px] text-slate-400">Match NULL scheme_codes & categories in your portfolio against AMFI schemes.</div>
+            </button>
+            <button type="button" onclick="runMaintenanceFix('refresh_lifecycle')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                <div class="font-semibold text-emerald-400">Refresh 100-Day Lifecycle</div>
+                <div class="text-[11px] text-slate-400">Reclassify schemes into active, closed, or reactivated.</div>
+            </button>
+            <button type="button" onclick="runMaintenanceFix('wal_checkpoint')"
+                class="p-3 rounded-xl bg-bg hover:bg-cardHover border border-border text-left space-y-1">
+                <div class="font-semibold text-amber-400">WAL Checkpoint & Vacuum</div>
+                <div class="text-[11px] text-slate-400">Flush SQLite write-ahead logs and reclaim unused space on amfi_nav.db.</div>
+            </button>
+        </div>
+        <div id="maintFixMsg" class="hidden rounded-xl p-3 text-xs border"></div>
+    </div>
+
+    <!-- Manual SQL Console -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h3 class="text-base font-bold">Manual SQL Console</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Execute diagnostic <code>SELECT</code>, <code>PRAGMA</code>, or maintenance SQL directly on unlocked databases.</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <select id="sqlTargetDb" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
+                    <option value="nav">amfi_nav.db (Shared NAVs)</option>
+                    <option value="auth">auth.db (Users & Roles)</option>
+                    <option value="portfolio">My portfolio.db</option>
+                </select>
+                <select onchange="applySqlPreset(this.value); this.value='';"
+                    class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-300">
+                    <option value="">Preset Queries...</option>
+                    <option value="nav|SELECT status, COUNT(*) AS schemes FROM schemes GROUP BY status;">Scheme Lifecycle Counts</option>
+                    <option value="nav|SELECT * FROM sync_runs ORDER BY id DESC LIMIT 15;">Recent Sync Runs</option>
+                    <option value="nav|SELECT scheme_code, scheme_name, isin_growth, status FROM schemes WHERE scheme_name LIKE '%Parag Parikh%' LIMIT 20;">Search Scheme by Name</option>
+                    <option value="auth|SELECT user_id, display_name, email, role, created_at, updated_at FROM users;">List All Users</option>
+                    <option value="portfolio|SELECT isin, fund_name, ROUND(SUM(units), 4) AS units FROM transactions GROUP BY isin HAVING units > 0.0001;">Portfolio Holdings Summary</option>
+                </select>
+            </div>
+        </div>
+
+        <textarea id="sqlQueryInput" rows="4"
+            onkeydown="if((event.ctrlKey || event.metaKey) && event.key === 'Enter'){ event.preventDefault(); executeAdminSql(); }"
+            placeholder="SELECT status, COUNT(*) FROM schemes GROUP BY status;"
+            class="w-full p-3 rounded-xl bg-bg border border-border font-mono text-xs text-slate-100 focus:outline-none focus:border-blue-500"></textarea>
+
+        <div class="flex items-center justify-between gap-2">
+            <span id="sqlExecMeta" class="text-[11px] text-slate-400">Tip: Press Ctrl+Enter to run</span>
+            <button type="button" id="btnRunSql" onclick="executeAdminSql()"
+                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">
+                Execute SQL
+            </button>
+        </div>
+
+        <div id="sqlErrorBox" class="hidden rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300 font-mono"></div>
+
+        <div id="sqlResultWrap" class="hidden overflow-x-auto max-h-80 border border-border rounded-xl">
+            <table class="w-full text-left text-xs font-mono">
+                <thead id="sqlResultHead" class="bg-bg text-slate-300 border-b border-border sticky top-0"></thead>
+                <tbody id="sqlResultBody" class="divide-y divide-border/50"></tbody>
+            </table>
+        </div>
+    </div>
+</div>

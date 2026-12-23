@@ -1,0 +1,40 @@
+<div class="bg-card border border-border rounded-2xl p-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-base font-bold">Section 112A Tax Harvesting</h2>
+            <p class="text-xs text-slate-400">FIFO-safe Equity LTCG candidates (&gt;12 months) up to annual limit</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <select id="taxFySelect" onchange="loadCapitalGains()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"></select>
+            <input id="taxLimitInput" type="number" value="125000" step="25000" onchange="loadCapitalGains()"
+                class="w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs"
+                title="Annual LTCG Exemption Limit (INR)" />
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-bg border border-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Eligible Unrealised LTCG</div>
+            <div id="thEligible" class="text-base font-bold text-emerald-400 mt-0.5">₹0</div>
+        </div>
+        <div class="bg-bg border border-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Remaining Headroom</div>
+            <div id="thHeadroom" class="text-base font-bold text-blue-400 mt-0.5">₹0</div>
+        </div>
+        <div class="bg-bg border border-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Recommended Harvest</div>
+            <div id="thRecommended" class="text-base font-bold text-yellow-400 mt-0.5">₹0</div>
+        </div>
+        <div class="bg-bg border border-border rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Redemption Value</div>
+            <div id="thRedeemVal" class="text-base font-bold mt-0.5">₹0</div>
+        </div>
+    </div>
+
+    <div id="harvestCandidates" class="space-y-2.5"></div>
+</div>
+
+<div class="bg-card border border-border rounded-2xl p-4 space-y-3">
+    <h3 class="text-sm font-bold">Realised Capital Gains Summary</h3>
+    <div id="cgSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"></div>
+</div>
