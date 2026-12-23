@@ -83,6 +83,7 @@ export function onHoldingFilterSelectChange() {
 
 export async function loadDashboard() {
     const res = await apiFetch('/api/dashboard');
+    if (!res.ok) return;
     dashboardData = await res.json();
 
     document.getElementById('kpiCurrent').textContent = fmtINR(dashboardData.overall_current_value);

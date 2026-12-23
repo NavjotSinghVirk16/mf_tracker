@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Asia::Kolkata;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, broadcast};
 use tokio::time::sleep;
 
 use crate::repository::nav_repo::{
@@ -54,14 +54,16 @@ pub struct BackfillSummary {
 pub struct SyncCoordinator {
     pub nav_db: Arc<Mutex<Connection>>,
     pub lock: Arc<Semaphore>,
+    pub events_tx: Option<broadcast::Sender<String>>,
 }
 
 impl SyncCoordinator {
     pub fn new(nav_db: Arc<Mutex<Connection>>) -> Self {
-        Self {
-            nav_db,
-            lock: Arc::new(Semaphore::new(1)),
-        }
+        Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: None }
+    }
+
+    pub fn new_with_events(nav_db: Arc<Mutex<Connection>>, tx: broadcast::Sender<String>) -> Self {
+        Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: Some(tx) }
     }
 
     /// Returns current date in `Asia/Kolkata` regardless of container OS `TZ` settings.
@@ -301,6 +303,10 @@ impl SyncCoordinator {
                     lifecycle.reactivated_count,
                     lifecycle.closed_count
                 );
+
+                if let Some(tx) = &self.events_tx {
+                    let _ = tx.send(format!("nav_updated:{}", to_iso));
+                }
 
                 Ok(BackfillSummary {
                     trigger: trigger.to_string(),

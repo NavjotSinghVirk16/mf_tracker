@@ -29,7 +29,7 @@ use crate::api::{
         export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
         get_transactions,
     },
-    sync_handler::{get_sync_health, run_admin_sql, run_maintenance_action, trigger_backfill},
+    sync_handler::{get_sync_health, run_admin_sql, run_maintenance_action, stream_nav_events, trigger_backfill},
 };
 
 use crate::config::AppConfig;
@@ -87,7 +87,8 @@ async fn main() {
     // 7. Build Axum router
     let app = Router::new()
         .route("/api/health", get(|| async { "OK" }))
-        // AMFI NAV sync health diagnostics & manual/date-specific backfill endpoints
+        // AMFI NAV sync health diagnostics, SSE live events & manual backfill endpoints
+        .route("/api/events", get(stream_nav_events))
         .route("/api/health/sync", get(get_sync_health))
         .route("/api/sync/backfill", post(trigger_backfill))
         // Authentication & session endpoints

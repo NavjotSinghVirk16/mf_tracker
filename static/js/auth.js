@@ -1,6 +1,7 @@
 import { apiFetch, state } from './api.js';
 import { applyRolePermissions } from './settings.js';
 import { loadDashboard } from './overview.js';
+import { startLiveSync, stopLiveSync } from './live-sync.js';
 
 let authMode = 'login';
 
@@ -100,6 +101,7 @@ export async function logout() {
     if (state.token) {
         fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${state.token}` } }).catch(() => { });
     }
+    stopLiveSync();
     state.token = '';
     state.user = { user_id: '', role: 'user', display_name: '', email: '' };
     localStorage.removeItem('mf_token');
@@ -118,6 +120,7 @@ export async function enterApp() {
         }
     } catch { }
     applyRolePermissions();
+    startLiveSync();
     await loadDashboard();
 }
 

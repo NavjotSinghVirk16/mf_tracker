@@ -30,6 +30,9 @@ serde_json = "1"
 # Date handling (for NAV dates & transaction dates)
 chrono = { version = "0.4", features = ["serde"] }
 
+# Async stream trait for SSE live events
+futures-util = "0.3"
+
 # Financial XIRR calculator
 xirr = "0.2"
 regex = "1.13.2"

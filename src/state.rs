@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::Connection;
+use tokio::sync::broadcast;
 
 use crate::services::nav_sync::SyncCoordinator;
 
@@ -23,6 +24,7 @@ pub struct AppState {
     pub nav_db: Arc<Mutex<Connection>>,
     pub auth_db: Arc<Mutex<Connection>>,
     pub sync_coordinator: SyncCoordinator,
+    pub nav_events_tx: broadcast::Sender<String>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -31,13 +33,15 @@ pub struct AppState {
 impl AppState {
     pub fn new(data_dir: PathBuf, nav_db: Connection, auth_db: Connection) -> Self {
         let nav_arc = Arc::new(Mutex::new(nav_db));
-        let sync_coordinator = SyncCoordinator::new(nav_arc.clone());
+        let (nav_events_tx, _) = broadcast::channel(32);
+        let sync_coordinator = SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
 
         Self {
             data_dir,
             nav_db: nav_arc,
             auth_db: Arc::new(Mutex::new(auth_db)),
             sync_coordinator,
+            nav_events_tx,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }

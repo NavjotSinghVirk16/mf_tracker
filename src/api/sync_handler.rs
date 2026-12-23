@@ -1,4 +1,5 @@
-use axum::{Json, extract::State, http::StatusCode};
+use std::{convert::Infallible, time::Duration};
+use axum::{Json, extract::State, http::StatusCode, response::sse::{Event, KeepAlive, Sse}};
 use rusqlite::{Connection, types::ValueRef};
 use serde::{Deserialize, Serialize};
 
@@ -7,6 +8,42 @@ use crate::repository::nav_repo::{self, SyncHealthReport};
 use crate::repository::portfolio_repo;
 use crate::services::nav_sync::{BackfillRequest, BackfillSummary, SyncCoordinator};
 use crate::state::AppState;
+
+struct NavBroadcastStream(tokio::sync::broadcast::Receiver<String>);
+
+impl futures_util::Stream for NavBroadcastStream {
+    type Item = Result<Event, Infallible>;
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        match self.0.try_recv() {
+            Ok(msg) => std::task::Poll::Ready(Some(Ok(Event::default().event("nav_updated").data(msg)))),
+            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+            Err(tokio::sync::broadcast::error::TryRecvError::Closed) => std::task::Poll::Ready(None),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {
+                let waker = cx.waker().clone();
+                let mut rx_clone = self.0.resubscribe();
+                tokio::spawn(async move {
+                    let _ = rx_clone.recv().await;
+                    waker.wake();
+                });
+                std::task::Poll::Pending
+            }
+        }
+    }
+}
+
+pub async fn stream_nav_events(
+    State(state): State<AppState>,
+    _auth: AuthenticatedUser,
+) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
+    Sse::new(NavBroadcastStream(state.nav_events_tx.subscribe()))
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(25)))
+}
 
 /// `GET /api/health/sync`
 /// Backfills any unmapped `scheme_code`s in the user's portfolio DB, then returns
