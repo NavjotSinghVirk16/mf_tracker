@@ -8,7 +8,10 @@ mod state;
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request},
+    http::{HeaderValue, header},
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, post},
 };
 use tower_http::{
@@ -69,6 +72,18 @@ async fn main() {
     let spa_fallback = ServeFile::new(cfg.static_dir.join("index.html"));
     let static_service = ServeDir::new(&cfg.static_dir).not_found_service(spa_fallback);
 
+    async fn no_cache_static(req: Request, next: Next) -> Response {
+        let path = req.uri().path().to_owned();
+        let mut res = next.run(req).await;
+        if path.ends_with(".js") || path.ends_with(".html") || path == "/" {
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache, must-revalidate"),
+            );
+        }
+        res
+    }
+
     // 7. Build Axum router
     let app = Router::new()
         .route("/api/health", get(|| async { "OK" }))
@@ -104,6 +119,7 @@ async fn main() {
         )
         .with_state(shared_state)
         .fallback_service(static_service)
+        .layer(middleware::from_fn(no_cache_static))
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);

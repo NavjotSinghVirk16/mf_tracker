@@ -5,6 +5,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>MF Tracker — Encrypted Portfolio & Tax Analytics</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='bold' fill='white' text-anchor='middle'%3EMF%3C/text%3E%3C/svg%3E" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
     <script>
@@ -45,6 +46,49 @@
         .tab-active {
             color: #60a5fa;
             border-color: #60a5fa;
+        }
+
+        .chart-maximized {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100dvh !important;
+            z-index: 50 !important;
+            border-radius: 0 !important;
+            border: none !important;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+            background-color: #181b23 !important;
+            padding: 0.65rem 1rem !important;
+        }
+
+        .chart-maximized > * {
+            flex-shrink: 0 !important;
+        }
+
+        .chart-maximized #chartCanvasWrapper {
+            flex: 1 1 0% !important;
+            height: auto !important;
+            min-height: 180px !important;
+        }
+
+        .chart-maximized #chartSummaryBar {
+            padding-top: 0.2rem !important;
+            padding-bottom: 0.2rem !important;
+        }
+
+        @media (max-width: 768px) and (orientation: portrait) {
+            .chart-maximized.force-landscape {
+                top: 50% !important;
+                left: 50% !important;
+                right: auto !important;
+                bottom: auto !important;
+                width: 100dvh !important;
+                height: 100dvw !important;
+                transform: translate(-50%, -50%) rotate(90deg) !important;
+                transform-origin: center center !important;
+            }
         }
     </style>
 </head>
@@ -232,7 +276,7 @@
             class="mnav-btn flex flex-col items-center gap-0.5 text-[11px] font-medium text-slate-400"><span>Settings</span></button>
     </nav>
 
-    <script type="module" src="/js/main.js"></script>
+    <script type="module" src="/js/main.js?v=4"></script>
 </body>
 
 </html>

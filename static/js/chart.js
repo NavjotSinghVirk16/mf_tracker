@@ -1,19 +1,149 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
+import { apiFetch, fmtINR, inrCompact, signClass } from './api.js';
+import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js?v=4';
+import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js?v=4';
+import { computeWindowSummary, aggregateSeriesByInterval } from './window-metrics.js?v=4';
 
 let chartInstance = null;
 let chartPeriod = 'ALL';
+let chartInterval = 'daily';
+let chartStatus = '';
 let selectedIsins = new Set();
+let selectedCategories = new Set();
+let activeChartReqId = 0;
+let currentSeries = [];
+let currentSummary = null;
 
 export function resizeChart() {
     if (chartInstance) chartInstance.resize();
+}
+
+export function toggleChartSeries(seriesName, btnEl) {
+    if (!chartInstance) return;
+    chartInstance.dispatchAction({ type: 'legendToggleSelect', name: seriesName });
+    if (btnEl) btnEl.classList.toggle('opacity-40');
+}
+
+function updateSummaryFromRange(startIdx, endIdx) {
+    if (!currentSeries.length || !currentSummary) return;
+    const sIdx = Math.max(0, Math.min(startIdx, currentSeries.length - 1));
+    const eIdx = Math.max(sIdx, Math.min(endIdx, currentSeries.length - 1));
+    const isFull = sIdx === 0 && eIdx === currentSeries.length - 1 && chartPeriod === 'ALL';
+    const m = computeWindowSummary(currentSeries, currentSummary, sIdx, eIdx, isFull);
+
+    const rangeEl = document.getElementById('chDateRange');
+    if (rangeEl) rangeEl.textContent = `${currentSeries[sIdx].date} → ${currentSeries[eIdx].date}`;
+    document.getElementById('chInvested').textContent = fmtINR(m.invested);
+    const deltaTxt = m.valDelta === null ? '' : ` (${m.valDelta >= 0 ? '+' : ''}${inrCompact.format(m.valDelta)})`;
+    document.getElementById('chValue').textContent = `${fmtINR(m.value)}${deltaTxt}`;
+    const pnlEl = document.getElementById('chPnl');
+    pnlEl.textContent = `${fmtINR(m.pnl)} (${m.pct.toFixed(1)}%)`;
+    pnlEl.className = `font-bold ${signClass(m.pnl)}`;
+    document.getElementById('chXirr').textContent = `${m.xirr.toFixed(2)}%`;
+}
+
+const INTERVAL_OPTS = [
+    { value: 'daily', label: 'Daily' },
+    { value: 'weekly', label: 'Weekly' },
+    { value: 'monthly', label: 'Monthly' },
+    { value: 'quarterly', label: 'Quarterly' },
+    { value: 'half_yearly', label: 'Half-Yearly' },
+    { value: 'annual', label: 'Annual' },
+];
+
+function getIntervalDeltaLabel() {
+    const found = INTERVAL_OPTS.find(o => o.value === chartInterval);
+    return `${found ? found.label : 'Daily'} Δ`;
+}
+
+const STATUS_OPTS = [
+    { value: '', label: 'Active + Exited' },
+    { value: 'true', label: 'Active Only' },
+    { value: 'false', label: 'Exited Only' },
+];
+
+function renderChartDropdowns() {
+    const deltaEl = document.getElementById('chDeltaLegendLabel');
+    if (deltaEl) deltaEl.textContent = getIntervalDeltaLabel();
+    renderSingleSelectOptions({
+        listId: 'intervalMenuList', labelId: 'intervalMenuLabel',
+        options: INTERVAL_OPTS, selectedValue: chartInterval, onSelectFn: 'setChartInterval'
+    });
+    renderSingleSelectOptions({
+        listId: 'statusMenuList', labelId: 'statusMenuLabel',
+        options: STATUS_OPTS, selectedValue: chartStatus, onSelectFn: 'setChartStatus'
+    });
+    const cats = ['Equity', 'Debt', 'Hybrid', 'Other'].map(c => ({ value: c, label: c, shortLabel: c }));
+    renderMultiSelectOptions({
+        listId: 'catMenuList', labelId: 'catMenuLabel', options: cats,
+        selectedSet: selectedCategories, emptyLabel: 'All Categories',
+        onToggleFn: 'toggleChartCategory', onClearFn: 'clearSelectedChartCategories'
+    });
+}
+
+export function setChartInterval(val) {
+    chartInterval = val;
+    toggleMultiSelectMenu('intervalMenu');
+    loadChartData();
+}
+
+export function setChartStatus(val) {
+    chartStatus = val;
+    toggleMultiSelectMenu('statusMenu');
+    selectedIsins.clear();
+    loadChartData();
+}
+
+function setChartLoading(loading) {
+    document.getElementById('chartLoadingOverlay')?.classList.toggle('hidden', !loading);
+}
+
+function showChartEmpty(msg) {
+    const emptyEl = document.getElementById('chartEmptyOverlay');
+    const textEl = document.getElementById('chartEmptyText');
+    if (textEl) textEl.textContent = msg || 'No funds matched the selected chart filters.';
+    emptyEl?.classList.remove('hidden');
+    if (chartInstance) chartInstance.clear();
+    document.getElementById('chInvested').textContent = fmtINR(0);
+    document.getElementById('chValue').textContent = fmtINR(0);
+    document.getElementById('chPnl').textContent = `${fmtINR(0)} (0.0%)`;
+    document.getElementById('chXirr').textContent = '0.00%';
+    renderMultiSelectOptions({
+        listId: 'fundMenuList', labelId: 'fundMenuLabel', options: [],
+        selectedSet: selectedIsins, emptyLabel: 'All Funds',
+        onToggleFn: 'toggleChartFund', onClearFn: 'clearSelectedChartFunds'
+    });
+}
+
+export function resetChartFilters() {
+    selectedIsins.clear();
+    selectedCategories.clear();
+    chartStatus = '';
+    setChartPeriod('ALL');
+}
+
+export function toggleChartMaximize() {
+    return toggleFs(resizeChart);
+}
+
+export function toggleChartCategory(cat) {
+    if (selectedCategories.has(cat)) selectedCategories.delete(cat);
+    else selectedCategories.add(cat);
+    selectedIsins.clear();
+    loadChartData();
+}
+
+export function clearSelectedChartCategories() {
+    selectedCategories.clear();
+    selectedIsins.clear();
+    loadChartData();
 }
 
 export function setChartPeriod(p) {
     chartPeriod = p;
     document.querySelectorAll('.period-btn').forEach(b => {
         b.className = b.dataset.period === p
-            ? 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white'
-            : 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400';
+            ? 'period-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-blue-600 text-white'
+            : 'period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400';
     });
     loadChartData();
 }
@@ -35,50 +165,74 @@ export function clearSelectedChartFunds() {
 }
 
 export async function loadChartData() {
+    bindFullscreenListeners(resizeChart);
+    bindMultiSelectGlobals();
+    renderChartDropdowns();
+
+    const isClientAgg = ['quarterly', 'half_yearly', 'annual'].includes(chartInterval);
     const params = new URLSearchParams();
     if (chartPeriod && chartPeriod !== 'ALL') params.set('period', chartPeriod);
-    const interval = document.getElementById('chartInterval').value;
-    if (interval) params.set('interval', interval);
-    const cat = document.getElementById('chartCategory').value;
-    if (cat) params.set('category', cat);
-    const activeOnly = document.getElementById('chartStatus').value;
-    if (activeOnly) params.set('active_only', activeOnly);
+    params.set('interval', isClientAgg ? 'daily' : chartInterval);
+    if (selectedCategories.size > 0) params.set('category', Array.from(selectedCategories).join(','));
+    if (chartStatus) params.set('active_only', chartStatus);
     if (selectedIsins.size > 0) params.set('isin', Array.from(selectedIsins).join(','));
 
-    const res = await apiFetch(`/api/portfolio-history?${params.toString()}`);
-    if (!res.ok) return;
-    const data = await res.json();
+    const reqId = ++activeChartReqId;
+    document.getElementById('chartEmptyOverlay')?.classList.add('hidden');
+    setChartLoading(true);
 
+    let data;
+    try {
+        const res = await apiFetch(`/api/portfolio-history?${params.toString()}`);
+        if (reqId !== activeChartReqId) return;
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showChartEmpty(err.error || 'No funds matched the selected filters.');
+            return;
+        }
+        data = await res.json();
+    } catch {
+        if (reqId === activeChartReqId) showChartEmpty('Unable to load chart data.');
+        return;
+    } finally {
+        if (reqId === activeChartReqId) setChartLoading(false);
+    }
+
+    currentSeries = aggregateSeriesByInterval(data.series || [], chartInterval);
+    currentSummary = data.summary;
     document.getElementById('chartUpdateBadge').textContent = data.summary.update_status;
-    document.getElementById('chInvested').textContent = fmtINR(data.summary.ending_invested);
-    document.getElementById('chValue').textContent = fmtINR(data.summary.ending_value);
-    const pnlEl = document.getElementById('chPnl');
-    pnlEl.textContent = `${fmtINR(data.summary.ending_profit_loss)} (${data.summary.ending_absolute_gain_pct.toFixed(1)}%)`;
-    pnlEl.className = `font-bold ${signClass(data.summary.ending_profit_loss)}`;
-    document.getElementById('chXirr').textContent = `${data.summary.ending_xirr.toFixed(2)}%`;
+    updateSummaryFromRange(0, currentSeries.length - 1);
 
     const uniqueFunds = new Map();
     data.available_funds.forEach(f => { if (!uniqueFunds.has(f.isin)) uniqueFunds.set(f.isin, f); });
-    document.getElementById('chartFundChips').innerHTML = Array.from(uniqueFunds.values()).map(f => {
-        const active = selectedIsins.has(f.isin);
-        const shortName = f.fund_name.split('-')[0].trim();
-        return `<button onclick="toggleChartFund('${escHtml(f.isin)}')" title="${escHtml(f.fund_name)}"
-          class="max-w-full truncate px-2.5 py-1 rounded-full text-[11px] border transition ${active
-                ? 'bg-blue-600/25 border-blue-500 text-blue-300 font-semibold'
-                : 'bg-bg border-border text-slate-400 hover:text-white'
-            }">${escHtml(shortName)}</button>`;
-    }).join('');
+    const fundOpts = Array.from(uniqueFunds.values()).map(f => ({
+        value: f.isin, label: f.fund_name, shortLabel: f.fund_name.split('-')[0].trim()
+    }));
+    renderMultiSelectOptions({
+        listId: 'fundMenuList', labelId: 'fundMenuLabel', options: fundOpts,
+        selectedSet: selectedIsins, emptyLabel: 'All Funds',
+        onToggleFn: 'toggleChartFund', onClearFn: 'clearSelectedChartFunds'
+    });
 
-    renderComboChart(data.series);
+    renderComboChart(currentSeries);
 }
 
 function renderComboChart(series) {
     const dom = document.getElementById('performanceChart');
     if (!chartInstance) {
         chartInstance = echarts.init(dom, 'dark');
-        window.addEventListener('resize', resizeChart);
+        chartInstance.on('datazoom', () => {
+            const opt = chartInstance.getOption();
+            const dz = opt?.dataZoom?.[0];
+            if (!dz || !currentSeries.length) return;
+            const len = currentSeries.length - 1;
+            const sIdx = dz.startValue != null ? dz.startValue : Math.round(((dz.start ?? 0) / 100) * len);
+            const eIdx = dz.endValue != null ? dz.endValue : Math.round(((dz.end ?? 100) / 100) * len);
+            updateSummaryFromRange(sIdx, eIdx);
+        });
     }
 
+    const deltaLabel = getIntervalDeltaLabel();
     const dates = series.map(p => `${p.date} (${p.quarter})`);
     const shortDates = series.map(p => p.date);
     const invested = series.map(p => p.invested_amount);
@@ -103,24 +257,30 @@ function renderComboChart(series) {
                   <div>Current Value: <b style="color:#facc15">${fmtINR(pt.current_value)}</b></div>
                   <div>Invested: <b style="color:#60a5fa">${fmtINR(pt.invested_amount)}</b></div>
                   <div>Profit / Loss: <b style="color:${pt.profit_loss >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.profit_loss)} (${pt.absolute_gain_pct.toFixed(1)}%)</b></div>
-                  <div>Period Change: <b style="color:${pt.daily_change >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.daily_change)}</b></div>
+                  <div>${deltaLabel}: <b style="color:${pt.daily_change >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.daily_change)}</b></div>
                   <div>Rolling XIRR: <b>${pt.xirr.toFixed(2)}%</b></div>
                 `;
             }
         },
-        legend: { top: 0, textStyle: { color: '#cbd5e1', fontSize: 11 }, data: ['Daily Change', 'Invested Amount', 'Current Value'] },
-        grid: { left: 54, right: 56, top: 38, bottom: 72 },
+        legend: { show: false, data: ['Period Change', 'Invested Amount', 'Current Value'] },
+        grid: { left: 54, right: 56, top: 34, bottom: 72 },
         xAxis: { type: 'category', data: shortDates, axisLabel: { color: '#94a3b8', fontSize: 10 } },
         yAxis: [
-            { type: 'value', name: 'Daily Δ', nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: v => inrCompact.format(v) }, splitLine: { lineStyle: { color: '#262b38' } } },
+            { type: 'value', name: deltaLabel, nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: v => inrCompact.format(v) }, splitLine: { lineStyle: { color: '#262b38' } } },
             { type: 'value', name: 'Portfolio', nameTextStyle: { color: '#94a3b8', fontSize: 10 }, axisLabel: { color: '#94a3b8', fontSize: 10, formatter: v => inrCompact.format(v) }, splitLine: { show: false } }
         ],
         dataZoom: [
             { type: 'inside', start: 0, end: 100 },
-            { type: 'slider', height: 28, bottom: 8, borderColor: '#2a2f3d', fillerColor: 'rgba(59,130,246,0.22)', textStyle: { color: '#94a3b8', fontSize: 10 }, labelFormatter: idx => dates[idx] || '' }
+            {
+                type: 'slider', height: 28, bottom: 8, left: 68, right: 68,
+                borderColor: '#2a2f3d', fillerColor: 'rgba(59,130,246,0.25)',
+                textStyle: { color: '#f1f5f9', fontWeight: 'bold', fontSize: 10 },
+                handleStyle: { color: '#3b82f6', borderColor: '#93c5fd' },
+                labelFormatter: idx => shortDates[idx] || ''
+            }
         ],
         series: [
-            { name: 'Daily Change', type: 'bar', yAxisIndex: 0, data: dailyChg, barMaxWidth: 8 },
+            { name: 'Period Change', type: 'bar', yAxisIndex: 0, data: dailyChg, barMaxWidth: 8 },
             { name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } },
             { name: 'Current Value', type: 'line', yAxisIndex: 1, data: values, showSymbol: false, lineStyle: { width: 2.5, color: '#facc15' }, itemStyle: { color: '#facc15' } }
         ]

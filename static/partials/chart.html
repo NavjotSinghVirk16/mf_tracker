@@ -1,61 +1,124 @@
-<div class="bg-card border border-border rounded-2xl p-4 space-y-4 min-w-0 overflow-hidden">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-            <h2 class="text-base font-bold">Performance & Daily P&L Ledger</h2>
-            <p class="text-xs text-slate-400">Invested vs. Market Value with daily P&L delta bars</p>
+<div id="chartCardContainer" class="bg-card border border-border rounded-2xl p-3 sm:p-4 space-y-2 min-w-0 overflow-visible">
+    <div class="flex items-center justify-between gap-2 min-w-0">
+        <div class="hidden sm:block shrink-0">
+            <h2 class="text-sm font-bold leading-tight">Performance & Daily P&L Ledger</h2>
+            <p id="chartSubtitle" class="text-[11px] text-slate-400">Invested vs. Market Value</p>
         </div>
-        <span id="chartUpdateBadge"
-            class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-medium">
-            All Fund Values Updated
-        </span>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar bg-bg p-1 rounded-xl border border-border">
-            <button onclick="setChartPeriod('1M')" data-period="1M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1M</button>
-            <button onclick="setChartPeriod('3M')" data-period="3M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3M</button>
-            <button onclick="setChartPeriod('6M')" data-period="6M" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">6M</button>
-            <button onclick="setChartPeriod('YTD')" data-period="YTD" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">YTD</button>
-            <button onclick="setChartPeriod('1Y')" data-period="1Y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">1Y</button>
-            <button onclick="setChartPeriod('3Y')" data-period="3Y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400">3Y</button>
-            <button onclick="setChartPeriod('ALL')" data-period="ALL" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600 text-white">ALL</button>
+        <div id="chartSummaryBar"
+            class="flex-1 flex items-center justify-around gap-3 overflow-x-auto no-scrollbar bg-bg/70 border border-border rounded-lg px-3 py-1 text-[11px] whitespace-nowrap min-w-0">
+            <div class="flex items-center gap-1"><span class="text-slate-400">Inv:</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
+            <div class="flex items-center gap-1"><span class="text-slate-400">Val:</span><span id="chValue" class="font-bold text-yellow-400">₹0</span></div>
+            <div class="flex items-center gap-1"><span class="text-slate-400">P&L:</span><span id="chPnl" class="font-bold">₹0</span></div>
+            <div class="flex items-center gap-1"><span class="text-slate-400">XIRR:</span><span id="chXirr" class="font-bold text-slate-200">0.00%</span></div>
         </div>
-
-        <div class="flex items-center gap-2">
-            <select id="chartInterval" onchange="loadChartData()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-            </select>
-            <select id="chartCategory" onchange="onChartFilterChange()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                <option value="">All Categories</option>
-                <option value="Equity">Equity</option>
-                <option value="Debt">Debt</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="Other">Other</option>
-            </select>
-            <select id="chartStatus" onchange="onChartFilterChange()" class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs">
-                <option value="">Active + Exited</option>
-                <option value="true">Active Only</option>
-                <option value="false">Exited Only</option>
-            </select>
+        <div class="flex items-center gap-1.5 shrink-0">
+            <span id="chartUpdateBadge"
+                class="hidden lg:inline-flex px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-medium">
+                All Fund Values Updated
+            </span>
+            <button type="button" id="btnToggleChartMax" onclick="toggleChartMaximize()"
+                class="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-bg hover:bg-cardHover border border-border text-slate-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition"
+                title="Toggle Fullscreen Chart">
+                <svg id="iconChartMax" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                </svg>
+                <svg id="iconChartMin" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+                </svg>
+                <span id="labelChartMax" class="hidden sm:inline text-[11px]">Maximize</span>
+            </button>
         </div>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-bg/80 border border-border rounded-xl p-3 text-xs">
-        <div><span class="text-slate-400 block text-[11px]">Window Invested</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
-        <div><span class="text-slate-400 block text-[11px]">Window Value</span><span id="chValue" class="font-bold text-yellow-400">₹0</span></div>
-        <div><span class="text-slate-400 block text-[11px]">Window P&L</span><span id="chPnl" class="font-bold">₹0</span></div>
-        <div><span class="text-slate-400 block text-[11px]">Window XIRR</span><span id="chXirr" class="font-bold text-slate-200">0.00%</span></div>
-    </div>
-
-    <div id="performanceChart" class="w-full h-[380px] sm:h-[460px]"></div>
-
-    <div class="pt-2 border-t border-border/70">
-        <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching funds):</span>
-            <button onclick="clearSelectedChartFunds()" class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
+    <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div class="flex items-center gap-0.5 overflow-x-auto no-scrollbar bg-bg p-0.5 rounded-lg border border-border">
+            <button onclick="setChartPeriod('1M')" data-period="1M" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">1M</button>
+            <button onclick="setChartPeriod('3M')" data-period="3M" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">3M</button>
+            <button onclick="setChartPeriod('6M')" data-period="6M" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">6M</button>
+            <button onclick="setChartPeriod('YTD')" data-period="YTD" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">YTD</button>
+            <button onclick="setChartPeriod('1Y')" data-period="1Y" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">1Y</button>
+            <button onclick="setChartPeriod('3Y')" data-period="3Y" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-400">3Y</button>
+            <button onclick="setChartPeriod('ALL')" data-period="ALL" class="period-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-blue-600 text-white">ALL</button>
         </div>
-        <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+            <div class="relative" data-ms-root>
+                <button type="button" onclick="toggleMultiSelectMenu('intervalMenu')"
+                    class="px-2 py-1 rounded-lg bg-bg border border-border text-[11px] flex items-center gap-1 hover:border-blue-500">
+                    <span id="intervalMenuLabel">Daily</span><span class="text-slate-400 text-[9px]">▼</span>
+                </button>
+                <div id="intervalMenu" data-ms-menu class="hidden absolute left-0 mt-1 w-36 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-30 py-1">
+                    <div id="intervalMenuList"></div>
+                </div>
+            </div>
+            <div class="relative" data-ms-root>
+                <button type="button" onclick="toggleMultiSelectMenu('catMenu')"
+                    class="px-2 py-1 rounded-lg bg-bg border border-border text-[11px] flex items-center gap-1 hover:border-blue-500">
+                    <span id="catMenuLabel">All Categories</span><span class="text-slate-400 text-[9px]">▼</span>
+                </button>
+                <div id="catMenu" data-ms-menu class="hidden absolute right-0 sm:left-0 sm:right-auto mt-1 w-40 max-h-56 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-30 py-1">
+                    <div id="catMenuList"></div>
+                </div>
+            </div>
+            <div class="relative" data-ms-root>
+                <button type="button" onclick="toggleMultiSelectMenu('statusMenu')"
+                    class="px-2 py-1 rounded-lg bg-bg border border-border text-[11px] flex items-center gap-1 hover:border-blue-500">
+                    <span id="statusMenuLabel">Active + Exited</span><span class="text-slate-400 text-[9px]">▼</span>
+                </button>
+                <div id="statusMenu" data-ms-menu class="hidden absolute right-0 mt-1 w-36 max-h-56 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-30 py-1">
+                    <div id="statusMenuList"></div>
+                </div>
+            </div>
+            <div class="relative" data-ms-root>
+                <button type="button" onclick="toggleMultiSelectMenu('fundMenu')"
+                    class="px-2 py-1 rounded-lg bg-bg border border-border text-[11px] flex items-center gap-1 hover:border-blue-500 max-w-[165px]">
+                    <span id="fundMenuLabel" class="truncate">All Funds</span><span class="text-slate-400 text-[9px]">▼</span>
+                </button>
+                <div id="fundMenu" data-ms-menu class="hidden absolute right-0 mt-1 w-64 max-h-60 overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-30 py-1">
+                    <div id="fundMenuList"></div>
+                </div>
+            </div>
+        </div>
     </div>
+
+    <div id="chartCanvasWrapper" class="relative w-full h-[380px] sm:h-[460px]">
+        <div class="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-full flex items-center gap-2 sm:gap-3 px-2.5 py-1 rounded-full bg-bg/90 backdrop-blur-sm border border-border/90 text-[10px] shadow-md overflow-x-auto no-scrollbar whitespace-nowrap">
+            <div class="flex items-center gap-2 sm:gap-2.5">
+                <button type="button" onclick="toggleChartSeries('Period Change', this)" class="flex items-center gap-1 text-slate-200 hover:text-white transition">
+                    <span class="w-2.5 h-2 rounded-xs bg-gain inline-block"></span><span id="chDeltaLegendLabel">Daily Δ</span>
+                </button>
+                <button type="button" onclick="toggleChartSeries('Invested Amount', this)" class="flex items-center gap-1 text-slate-200 hover:text-white transition">
+                    <span class="w-2.5 h-0.5 bg-blue-500 inline-block"></span><span>Invested</span>
+                </button>
+                <button type="button" onclick="toggleChartSeries('Current Value', this)" class="flex items-center gap-1 text-slate-200 hover:text-white transition">
+                    <span class="w-2.5 h-0.5 bg-gold inline-block"></span><span>Value</span>
+                </button>
+            </div>
+            <span class="text-border">|</span>
+            <div class="flex items-center gap-1 text-slate-300">
+                <span class="text-slate-400">Range:</span>
+                <span id="chDateRange" class="font-semibold text-slate-100">-- → --</span>
+            </div>
+        </div>
+        <div id="performanceChart" class="w-full h-full"></div>
+        <div id="chartLoadingOverlay"
+            class="hidden absolute inset-0 z-10 bg-card/75 backdrop-blur-[2px] rounded-xl flex items-center justify-center">
+            <div class="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-bg border border-border text-xs font-medium text-blue-400 shadow-lg">
+                <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                </svg>
+                <span>Updating chart data...</span>
+            </div>
+        </div>
+        <div id="chartEmptyOverlay"
+            class="hidden absolute inset-0 z-10 bg-bg/90 border border-border rounded-xl flex flex-col items-center justify-center p-4 text-center">
+            <p id="chartEmptyText" class="text-xs text-slate-300 font-medium">No funds matched the selected filters.</p>
+            <button type="button" onclick="resetChartFilters()"
+                class="mt-2.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">
+                Reset All Filters
+            </button>
+        </div>
+    </div>
+
 </div>

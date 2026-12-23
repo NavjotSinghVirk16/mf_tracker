@@ -1,7 +1,8 @@
 import { apiFetch, state } from './api.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
 import { loadDashboard, setHoldingsFilter, renderHoldings } from './overview.js';
-import { loadChartData, setChartPeriod, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, resizeChart } from './chart.js';
+import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries } from './chart.js?v=4';
+import { toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { loadCapitalGains } from './tax.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
@@ -66,7 +67,7 @@ export async function switchSettingsSubtab(sub) {
 Object.assign(window, {
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings,
-    loadChartData, setChartPeriod, onChartFilterChange, toggleChartFund, clearSelectedChartFunds,
+    loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries,
     loadCapitalGains, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
