@@ -42,14 +42,6 @@
         </div>
     </div>
 
-    <div>
-        <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching funds):</span>
-            <button onclick="clearSelectedChartFunds()" class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
-        </div>
-        <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
-    </div>
-
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-bg/80 border border-border rounded-xl p-3 text-xs">
         <div><span class="text-slate-400 block text-[11px]">Window Invested</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
         <div><span class="text-slate-400 block text-[11px]">Window Value</span><span id="chValue" class="font-bold text-yellow-400">₹0</span></div>
@@ -58,4 +50,12 @@
     </div>
 
     <div id="performanceChart" class="w-full h-[380px] sm:h-[460px]"></div>
+
+    <div class="pt-2 border-t border-border/70">
+        <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] text-slate-400">Slice by Fund (tap to toggle, empty = all matching funds):</span>
+            <button onclick="clearSelectedChartFunds()" class="text-[11px] text-blue-400 hover:underline">Reset Funds</button>
+        </div>
+        <div id="chartFundChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1"></div>
+    </div>
 </div>

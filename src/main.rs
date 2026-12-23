@@ -9,16 +9,12 @@ mod state;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
-    http::{StatusCode, Uri, header},
-    response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
-use rust_embed::RustEmbed;
-use tower_http::cors::{Any, CorsLayer};
-
-#[derive(RustEmbed)]
-#[folder = "static/"]
-struct StaticAssets;
+use tower_http::{
+    cors::{Any, CorsLayer},
+    services::{ServeDir, ServeFile},
+};
 
 use crate::api::{
     auth_handler::{
@@ -44,6 +40,7 @@ async fn main() {
     let cfg = AppConfig::from_env();
 
     println!("Using DATA_DIR:         {:?}", cfg.data_dir);
+    println!("Using STATIC_DIR:       {:?}", cfg.static_dir);
     println!("Opening AMFI NAV DB at: {:?}", cfg.nav_db_path);
     println!("Opening Auth DB at:     {:?}", cfg.auth_db_path);
 
@@ -69,27 +66,11 @@ async fn main() {
         .allow_methods(Any)
         .allow_headers(Any);
 
-    async fn serve_index() -> Response {
-        match StaticAssets::get("index.html") {
-            Some(file) => Html(file.data).into_response(),
-            None => (StatusCode::NOT_FOUND, "index.html missing").into_response(),
-        }
-    }
-
-    async fn serve_static(uri: Uri) -> Response {
-        let path = uri.path().trim_start_matches('/');
-        if !path.is_empty() {
-            if let Some(file) = StaticAssets::get(path) {
-                let mime = mime_guess::from_path(path).first_or_octet_stream();
-                return ([(header::CONTENT_TYPE, mime.as_ref())], file.data).into_response();
-            }
-        }
-        serve_index().await
-    }
+    let spa_fallback = ServeFile::new(cfg.static_dir.join("index.html"));
+    let static_service = ServeDir::new(&cfg.static_dir).not_found_service(spa_fallback);
 
     // 7. Build Axum router
     let app = Router::new()
-        .route("/", get(serve_index))
         .route("/api/health", get(|| async { "OK" }))
         // AMFI NAV sync health diagnostics & manual/date-specific backfill endpoints
         .route("/api/health/sync", get(get_sync_health))
@@ -122,7 +103,7 @@ async fn main() {
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF
         )
         .with_state(shared_state)
-        .fallback(get(serve_static))
+        .fallback_service(static_service)
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);

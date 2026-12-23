@@ -1,10 +1,12 @@
 # Ignore everything by default
 *
 
-# Allow ONLY the compiled release binary and PDFium library
+# Allow ONLY the compiled release binary and UI elements
 !target
 target/*
 !target/release
 target/release/*
 !target/release/mf_tracker
-!libpdfium.so
+!entrypoint.sh
+!static
+!static/**

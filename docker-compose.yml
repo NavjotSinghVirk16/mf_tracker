@@ -14,6 +14,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VERSION: ${APP_VERSION:-latest}
     restart: unless-stopped
     logging: *syslog
     ports:
@@ -26,9 +28,14 @@ services:
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       
       - CASPARSER_BIN=/config/.venvs/casparser/bin/casparser
+      - STATIC_DIR=/app/static
+      - OVERWRITE_STATIC=true            #Set it to false if you want your own UI modificatiosn to persist despite UI changes in the source
+
     volumes:
+      # Specify a custom mout directory to store UI elements
+      - ./static:/app/static
       # Mount your local host directory directly to `/data` (holds `amfi_nav.db`, `auth.db`, and `users/`)
-      - /media/intD/Coding/mf_tracker/data:/data
+      - ./data:/data
     networks:
       - virk
 

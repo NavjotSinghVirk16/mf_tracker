@@ -5,6 +5,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub data_dir: PathBuf,
+    pub static_dir: PathBuf,
     pub nav_db_path: PathBuf,
     pub auth_db_path: PathBuf,
     pub admin_user: String,
@@ -44,6 +45,13 @@ impl AppConfig {
             .filter(|s| !s.is_empty())
             .expect("ADMIN_PASSWORD environment variable must be set to unlock auth.db");
 
+        let static_dir = env::var("STATIC_DIR")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("./static"));
+
         let port = env::var("PORT")
             .ok()
             .and_then(|p| p.parse::<u16>().ok())
@@ -53,6 +61,7 @@ impl AppConfig {
             nav_db_path: data_dir.join("amfi_nav.db"),
             auth_db_path: data_dir.join("auth.db"),
             data_dir,
+            static_dir,
             admin_user,
             admin_password,
             port,
