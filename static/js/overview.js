@@ -1,6 +1,7 @@
 import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
+import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
 
 let dashboardData = null;
 let holdingsFilter = 'active';
@@ -157,13 +158,23 @@ function renderFundCard(f, nested) {
         ? `<span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)} <span class="text-[10px]">(${d1Pct.toFixed(1)}%)</span></span>`
         : `<span class="font-medium text-slate-400">₹0.00</span>`;
 
-    return `<div class="bg-card hover:bg-cardHover border border-border rounded-xl ${nested ? 'p-3' : 'p-3.5'} transition">
+    const expanded = isFundExpanded(f.folio, f.isin);
+    const minBtn = expanded
+        ? `<button type="button" onclick="event.stopPropagation(); closeFundDrawer()" title="Minimize"
+            class="px-2 py-0.5 rounded-md bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-bold">▲ Minimize</button>`
+        : '';
+
+    return `<div onclick="openFundDrawerByKey('${escHtml(f.folio)}','${escHtml(f.isin)}')" role="button" tabindex="0"
+      class="bg-card ${expanded ? 'border-blue-500/70 ring-1 ring-blue-500/20' : 'hover:bg-cardHover border-border hover:border-blue-500/50'} border rounded-xl ${nested ? 'p-3' : 'p-3.5'} transition cursor-pointer">
       <div class="flex items-start justify-between gap-2">
         <div>
           <div class="text-sm font-semibold leading-snug">${escHtml(f.fund_name)}</div>
           <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${escHtml(f.folio)} • ${escHtml(f.category)} • ${escHtml(f.isin)} • Units: ${f.active_units.toFixed(3)}</div>
         </div>
-        <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold shrink-0 ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${minBtn}
+          <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
+        </div>
       </div>
       <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2.5 pt-2.5 border-t border-border/70 text-xs">
         <div><span class="text-[10px] text-slate-400 block">${f.is_active ? 'Current Value' : 'Realised Gain'}</span><span class="font-bold">${fmtINR(f.is_active ? f.current_value : f.realised_gain)}</span></div>
@@ -173,7 +184,15 @@ function renderFundCard(f, nested) {
         <div><span class="text-[10px] text-slate-400 block">1W Change</span>${fmtDeltaCell(w1)}</div>
         <div><span class="text-[10px] text-slate-400 block">1M Change</span>${fmtDeltaCell(m1)}</div>
       </div>
+      ${expanded ? renderExpandedFundBody(f) : ''}
     </div>`;
+}
+
+export function openFundDrawerByKey(folio, isin) {
+    if (!dashboardData) return;
+    const all = [...(dashboardData.funds || []), ...(dashboardData.exited_funds || [])];
+    const found = all.find(f => f.folio === folio && f.isin === isin);
+    if (found) toggleFundExpand(found);
 }
 
 export function renderHoldings() {

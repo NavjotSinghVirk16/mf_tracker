@@ -164,6 +164,13 @@ export function clearSelectedChartFunds() {
     loadChartData();
 }
 
+export async function openChartForIsin(isin) {
+    selectedCategories.clear();
+    chartStatus = '';
+    selectedIsins = new Set([isin]);
+    if (window.switchTab) await window.switchTab('chart');
+}
+
 export async function loadChartData() {
     bindFullscreenListeners(resizeChart);
     bindMultiSelectGlobals();

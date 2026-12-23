@@ -1,0 +1,30 @@
+<div id="fundDrawerBackdrop" onclick="closeFundDrawer()"
+    class="hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-xs transition-opacity"></div>
+
+<aside id="fundDrawer"
+    class="hidden fixed inset-x-0 bottom-0 md:inset-y-0 md:left-auto md:right-0 z-50 w-full md:max-w-lg max-h-[88dvh] md:max-h-none bg-card border-t md:border-t-0 md:border-l border-border rounded-t-2xl md:rounded-none shadow-2xl flex flex-col">
+    <div class="p-4 border-b border-border flex items-start justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+            <h3 id="drawerFundName" class="text-sm sm:text-base font-bold leading-snug">Fund Name</h3>
+            <p id="drawerFundMeta" class="text-[11px] text-slate-400 mt-0.5">Folio • Category • ISIN</p>
+        </div>
+        <button type="button" onclick="closeFundDrawer()"
+            class="p-1.5 rounded-lg bg-bg hover:bg-cardHover border border-border text-slate-400 hover:text-white text-xs shrink-0">
+            ✕
+        </button>
+    </div>
+
+    <div class="p-4 border-b border-border/80 space-y-3 shrink-0">
+        <div id="drawerMetricsGrid" class="grid grid-cols-3 gap-2 text-xs"></div>
+        <div class="flex items-center justify-between gap-2">
+            <span id="drawerTxCount" class="text-[11px] text-slate-400">Loading transactions...</span>
+            <button type="button" id="btnDrawerViewChart"
+                class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">
+                View on Chart →
+            </button>
+        </div>
+        <div id="drawerFilterBar" class="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5"></div>
+    </div>
+
+    <div id="drawerTxList" class="p-4 overflow-y-auto flex-1 space-y-2 text-xs"></div>
+</aside>
