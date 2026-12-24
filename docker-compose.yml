@@ -38,6 +38,13 @@ services:
       - ./data:/data
     networks:
       - virk
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
 
 networks:
   virk:

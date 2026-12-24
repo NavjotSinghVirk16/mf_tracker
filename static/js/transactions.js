@@ -1,5 +1,6 @@
 import { apiFetch, fmtINR, escHtml } from './api.js';
 import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcTxGroups } from './tx-sort.js?v=2';
+import { setTxCrudRows } from './tx-crud.js';
 
 let txRows = [];
 let txDays = '30';
@@ -86,6 +87,7 @@ export async function loadTransactionsExplorer() {
     const res = await apiFetch(`/api/transactions?${params.toString()}`);
     if (!res.ok) return;
     txRows = await res.json();
+    setTxCrudRows(txRows);
     renderTransactionsExplorer();
 }
 export function renderTransactionsExplorer() {
@@ -142,9 +144,11 @@ export function renderTransactionsExplorer() {
         return `<div class="${compact ? 'bg-card/80' : 'bg-bg'} border border-border rounded-xl p-2.5 text-xs space-y-1 ${isRev ? 'opacity-75 border-red-500/30' : ''}">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="min-w-0">${titleHtml}</div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex items-center gap-1.5 shrink-0">
                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${escHtml(t.tx_type)}</span>
                     <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
+                    <button type="button" onclick="openTxModal(${t.id})" title="Edit" class="px-1.5 py-0.5 rounded bg-bg hover:bg-cardHover border border-border text-[10px] text-slate-300">✎</button>
+                    <button type="button" onclick="deleteTxEntry(${t.id})" title="Delete" class="px-1.5 py-0.5 rounded bg-bg hover:bg-red-950/50 border border-border text-[10px] text-red-400">✕</button>
                 </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-border/50">

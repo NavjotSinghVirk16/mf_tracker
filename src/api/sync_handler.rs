@@ -53,7 +53,7 @@ pub async fn get_sync_health(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<SyncHealthReport>, (StatusCode, Json<ErrorResponse>)> {
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
     let today_ist = SyncCoordinator::today_ist();
 
@@ -61,9 +61,7 @@ pub async fn get_sync_health(
         let mut pconn = portfolio_db
             .lock()
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-        let nconn = nav_db
-            .lock()
-            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+        let nconn = state_clone.open_readonly_nav()?;
 
         let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
 

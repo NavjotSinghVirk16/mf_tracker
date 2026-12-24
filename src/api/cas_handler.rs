@@ -94,13 +94,11 @@ pub async fn upload_cas_pdf(
         )
     })?;
 
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
 
     let (summary, warnings) = tokio::task::spawn_blocking(move || {
-        let nav_conn = nav_db
-            .lock()
-            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+        let nav_conn = state_clone.open_readonly_nav()?;
         let mut port_conn = portfolio_db
             .lock()
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;

@@ -114,6 +114,25 @@ pub struct StalePortfolioScheme {
     pub latest_nav_date: Option<String>,
 }
 
+/// Opens a fast concurrent read-only WAL connection to `amfi_nav.db` so UI queries
+/// never block on the background AMFI sync writer Mutex.
+pub fn open_readonly_nav_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.execute_batch(
+        "
+        PRAGMA query_only = ON;
+        PRAGMA busy_timeout = 10000;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -16000;
+        ",
+    )?;
+    Ok(conn)
+}
+
 /// Opens (or creates) the SQLite database at `db_path`, applies WAL & concurrency PRAGMAs,
 /// runs `migrations/001_schema.sql`, and ensures backwards-compatible columns on existing DBs.
 pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {

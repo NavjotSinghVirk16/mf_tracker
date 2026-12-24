@@ -1,8 +1,14 @@
 <div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-            <h2 class="text-sm sm:text-base font-bold leading-tight">Transactions Explorer</h2>
-            <p id="txExplorerCount" class="text-[11px] text-slate-400">Loading ledger...</p>
+        <div class="flex items-center gap-2.5">
+            <div>
+                <h2 class="text-sm sm:text-base font-bold leading-tight">Transactions Explorer</h2>
+                <p id="txExplorerCount" class="text-[11px] text-slate-400">Loading ledger...</p>
+            </div>
+            <button type="button" onclick="openTxModal()"
+                class="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shrink-0">
+                + Add Tx
+            </button>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
             <div class="flex items-center gap-0.5 bg-bg border border-border p-0.5 rounded-xl">
@@ -49,4 +55,49 @@
     </div>
 
     <div id="txExplorerList" class="space-y-2"></div>
+</div>
+
+<div id="txEditorModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
+    <div class="bg-card border border-border rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-3 shadow-2xl max-h-[90dvh] overflow-y-auto">
+        <div class="flex items-center justify-between">
+            <h3 id="txModalTitle" class="text-sm sm:text-base font-bold">Add Manual Transaction</h3>
+            <button type="button" onclick="closeTxModal()" class="text-slate-400 hover:text-white text-xs px-2 py-1">✕</button>
+        </div>
+        <form onsubmit="submitTxModal(event)" class="space-y-2.5 text-xs">
+            <input type="hidden" id="txEditId" />
+            <div>
+                <label class="block text-slate-400 mb-1">Quick-Fill from Existing Fund (Optional)</label>
+                <select id="txFundPreset" onchange="applyTxFundPreset(this.value)" style="color-scheme: dark;"
+                    class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100"></select>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div><label class="block text-slate-400 mb-1">Fund Name *</label><input id="txInFund" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">ISIN *</label><input id="txInIsin" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border uppercase" /></div>
+                <div><label class="block text-slate-400 mb-1">Folio Number *</label><input id="txInFolio" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">AMC Name</label><input id="txInAmc" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Date *</label><input id="txInDate" type="date" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Type *</label>
+                    <select id="txInType" style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border">
+                        <option>Purchase</option><option>SIP</option><option>Redemption</option><option>Switch-In</option><option>Switch-Out</option><option>DIVIDEND</option><option>Reversal</option>
+                    </select>
+                </div>
+                <div><label class="block text-slate-400 mb-1">Category</label>
+                    <select id="txInCat" style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border">
+                        <option>Equity</option><option>Debt</option><option>Hybrid</option><option>Other</option>
+                    </select>
+                </div>
+                <div><label class="block text-slate-400 mb-1">Units *</label><input id="txInUnits" type="number" step="any" required oninput="syncTxGrossFromUnitsNav()" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">NAV (₹) *</label><input id="txInNav" type="number" step="any" required oninput="syncTxGrossFromUnitsNav()" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Gross Amount (₹) *</label><input id="txInGross" type="number" step="any" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Stamp Duty (₹)</label><input id="txInStamp" type="number" step="any" value="0" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">STT (₹)</label><input id="txInStt" type="number" step="any" value="0" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+            </div>
+            <div><label class="block text-slate-400 mb-1">Description / Note</label><input id="txInDesc" placeholder="Manual entry note" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+            <div id="txModalErr" class="hidden text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="closeTxModal()" class="px-3 py-1.5 rounded-xl bg-bg border border-border text-slate-300">Cancel</button>
+                <button type="submit" id="btnSaveTxModal" class="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white">Save Transaction</button>
+            </div>
+        </form>
+    </div>
 </div>

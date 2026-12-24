@@ -550,6 +550,130 @@ pub fn get_portfolio_account_stats(conn: &Connection) -> Result<PortfolioAccount
     })
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ManualTransactionInput {
+    pub folio_no: String,
+    #[serde(default)]
+    pub amc_name: String,
+    pub isin: String,
+    pub fund_name: String,
+    #[serde(default = "default_eq_cat")]
+    pub category: String,
+    pub tx_date: String,
+    pub tx_type: String,
+    #[serde(default)]
+    pub description: String,
+    pub units: f64,
+    pub nav: f64,
+    pub gross_amount: f64,
+    #[serde(default)]
+    pub stamp_duty: f64,
+    #[serde(default)]
+    pub stt: f64,
+}
+
+fn default_eq_cat() -> String { "Equity".to_string() }
+
+fn normalize_manual_amounts(inp: &ManualTransactionInput) -> Result<(f64, f64, f64), String> {
+    if inp.folio_no.trim().is_empty() || inp.isin.trim().is_empty() || inp.fund_name.trim().is_empty() {
+        return Err("Folio, ISIN, and Fund Name are required".to_string());
+    }
+    if chrono::NaiveDate::parse_from_str(inp.tx_date.trim(), "%Y-%m-%d").is_err() {
+        return Err("Date must be YYYY-MM-DD".to_string());
+    }
+    let t = inp.tx_type.trim().to_ascii_lowercase();
+    let is_out = matches!(t.as_str(), "redemption" | "switch-out" | "gift-out" | "transmission-out" | "reversal") || inp.units < 0.0;
+    let u_mag = inp.units.abs();
+    let g_mag = inp.gross_amount.abs();
+    if is_out {
+        Ok((-u_mag, -g_mag, -((g_mag - inp.stt.abs()).max(0.0))))
+    } else if t == "dividend" {
+        Ok((0.0, g_mag, (g_mag - inp.stt.abs()).max(0.0)))
+    } else {
+        Ok((u_mag, g_mag, (g_mag - inp.stamp_duty.abs()).max(0.0)))
+    }
+}
+
+pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionInput) -> Result<i64, String> {
+    let (units, gross, net) = normalize_manual_amounts(inp)?;
+    let folio_clean = inp.folio_no.trim();
+    let amc_clean = if inp.amc_name.trim().is_empty() {
+        inp.fund_name.split_whitespace().next().unwrap_or("Manual").to_string()
+    } else {
+        inp.amc_name.trim().to_string()
+    };
+    let same_day_occ: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM transactions t JOIN folios f ON f.id = t.folio_id
+             WHERE UPPER(TRIM(f.folio_no)) = UPPER(?1) AND UPPER(TRIM(t.isin)) = UPPER(?2)
+               AND t.tx_date = ?3 AND UPPER(TRIM(t.tx_type)) = UPPER(?4)",
+            params![folio_clean, inp.isin.trim(), inp.tx_date.trim(), inp.tx_type.trim()],
+
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0) as usize;
+    let fp_item = CasTransactionInput {
+        folio_no: folio_clean.to_string(), amc_name: amc_clean.clone(), registrar: String::new(),
+        investor_name: String::new(), pan: String::new(), kyc_status: String::new(),
+        isin: inp.isin.trim().to_uppercase(), scheme_code: None, fund_name: inp.fund_name.trim().to_string(),
+        category: inp.category.trim().to_string(), tx_date: inp.tx_date.trim().to_string(),
+        tx_type: inp.tx_type.trim().to_uppercase(), description: inp.description.trim().to_string(),
+        units, nav: inp.nav, gross_amount: gross, stamp_duty: inp.stamp_duty.abs(), stt: inp.stt.abs(),
+        net_amount: net, balance_units: None,
+    };
+    let fp = compute_tx_fingerprint(&fp_item, same_day_occ);
+
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now'))
+         ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')",
+        params![folio_clean, amc_clean],
+    ).map_err(|e| format!("Folio upsert failed: {e}"))?;
+    let folio_id: i64 = tx.query_row(
+        "SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2",
+        params![folio_clean, amc_clean], |r| r.get(0),
+    ).map_err(|e| format!("Folio lookup failed: {e}"))?;
+
+    tx.execute(
+        "INSERT INTO transactions (folio_id, isin, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, tx_fingerprint)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, fp],
+    ).map_err(|e| format!("Insert failed: {e}"))?;
+    let id = tx.last_insert_rowid();
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub fn update_transaction(conn: &mut Connection, tx_id: i64, inp: &ManualTransactionInput) -> Result<(), String> {
+    let (units, gross, net) = normalize_manual_amounts(inp)?;
+    let folio_clean = inp.folio_no.trim();
+    let amc_clean = inp.amc_name.trim();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now'))
+         ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')",
+        params![folio_clean, amc_clean],
+    ).map_err(|e| format!("Folio upsert failed: {e}"))?;
+    let folio_id: i64 = tx.query_row(
+        "SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2",
+        params![folio_clean, amc_clean], |r| r.get(0),
+    ).map_err(|e| format!("Folio lookup failed: {e}"))?;
+
+    let rows = tx.execute(
+        "UPDATE transactions SET folio_id=?1, isin=?2, scheme_code=NULL, fund_name=?3, category=?4, tx_date=?5, tx_type=?6, description=?7, units=?8, nav=?9, gross_amount=?10, stamp_duty=?11, stt=?12, net_amount=?13 WHERE id=?14",
+        params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, tx_id],
+    ).map_err(|e| format!("Update failed: {e}"))?;
+    if rows == 0 { return Err("Transaction not found".to_string()); }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), String> {
+    let rows = conn.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id])
+        .map_err(|e| format!("Delete failed: {e}"))?;
+    if rows == 0 { return Err("Transaction not found".to_string()); }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -26,8 +26,9 @@ use crate::api::{
     },
     cas_handler::upload_cas_pdf,
     dashboard_handler::{
-        export_portfolio_xlsx, get_capital_gains, get_dashboard, get_portfolio_history,
-        get_transactions,
+        create_transaction_handler, delete_transaction_handler, export_portfolio_xlsx,
+        get_capital_gains, get_dashboard, get_portfolio_history, get_transactions,
+        update_transaction_handler,
     },
     sync_handler::{get_sync_health, run_admin_sql, run_maintenance_action, stream_nav_events, trigger_backfill},
 };
@@ -56,7 +57,7 @@ async fn main() {
             .expect("Failed to unlock/initialize encrypted auth.db");
 
     // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
-    let shared_state = AppState::new(cfg.data_dir.clone(), nav_conn, auth_conn);
+    let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn);
 
     // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)
     tokio::spawn(nav_sync::start_background_sync_worker(
@@ -85,8 +86,21 @@ async fn main() {
     }
 
     // 7. Build Axum router
+    let health_state = shared_state.clone();
     let app = Router::new()
-        .route("/api/health", get(|| async { "OK" }))
+        .route(
+            "/api/health",
+            get(move || {
+                let st = health_state.clone();
+                async move {
+                    if st.is_startup_ready() {
+                        (axum::http::StatusCode::OK, axum::Json(serde_json::json!({ "ready": true, "status": "OK" })))
+                    } else {
+                        (axum::http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(serde_json::json!({ "ready": false, "status": "Initializing AMFI NAV database..." })))
+                    }
+                }
+            }),
+        )
         // AMFI NAV sync health diagnostics, SSE live events & manual backfill endpoints
         .route("/api/events", get(stream_nav_events))
         .route("/api/health/sync", get(get_sync_health))
@@ -99,7 +113,8 @@ async fn main() {
         // Protected portfolio, CAMS CAS import & tax reporting endpoints
         .route("/api/dashboard", get(get_dashboard))
         .route("/api/capital-gains", get(get_capital_gains))
-        .route("/api/transactions", get(get_transactions))
+        .route("/api/transactions", get(get_transactions).post(create_transaction_handler))
+        .route("/api/transactions/{id}", axum::routing::put(update_transaction_handler).delete(delete_transaction_handler))
         .route("/api/export/xlsx", get(export_portfolio_xlsx))
         .route("/api/portfolio-history", get(get_portfolio_history))
         .route("/api/auth/profile", get(get_profile).post(update_profile))

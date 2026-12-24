@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -21,29 +22,48 @@ pub struct SessionEntry {
 #[derive(Clone)]
 pub struct AppState {
     pub data_dir: PathBuf,
+    pub nav_db_path: PathBuf,
     pub nav_db: Arc<Mutex<Connection>>,
     pub auth_db: Arc<Mutex<Connection>>,
     pub sync_coordinator: SyncCoordinator,
     pub nav_events_tx: broadcast::Sender<String>,
+    pub startup_ready: Arc<AtomicBool>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
 }
 
 impl AppState {
-    pub fn new(data_dir: PathBuf, nav_db: Connection, auth_db: Connection) -> Self {
+    pub fn new(
+        data_dir: PathBuf,
+        nav_db_path: PathBuf,
+        nav_db: Connection,
+        auth_db: Connection,
+    ) -> Self {
         let nav_arc = Arc::new(Mutex::new(nav_db));
         let (nav_events_tx, _) = broadcast::channel(32);
-        let sync_coordinator = SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
+        let sync_coordinator =
+            SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
+        let startup_ready = Arc::new(AtomicBool::new(true));
 
         Self {
             data_dir,
+            nav_db_path,
             nav_db: nav_arc,
             auth_db: Arc::new(Mutex::new(auth_db)),
             sync_coordinator,
             nav_events_tx,
+            startup_ready,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+    pub fn open_readonly_nav(&self) -> Result<Connection, String> {
+        crate::repository::nav_repo::open_readonly_nav_db(&self.nav_db_path)
+            .map_err(|e| format!("Failed opening read-only NAV DB: {}", e))
+    }
+
+    pub fn is_startup_ready(&self) -> bool {
+        self.startup_ready.load(Ordering::Acquire)
     }
 
     /// Creates a new session for `user_id` with an unlocked SQLCipher `Connection`
@@ -111,7 +131,12 @@ mod tests {
         nav_repo::ensure_scheme_lifecycle_columns(&nav_conn).unwrap();
 
         let auth_conn = Connection::open_in_memory().unwrap();
-        let state = AppState::new(PathBuf::from("/tmp/mf_test"), nav_conn, auth_conn);
+        let state = AppState::new(
+            PathBuf::from("/tmp/mf_test"),
+            PathBuf::from("/tmp/mf_test/amfi_nav.db"),
+            nav_conn,
+            auth_conn,
+        );
 
         assert!(Arc::ptr_eq(&state.nav_db, &state.sync_coordinator.nav_db));
 

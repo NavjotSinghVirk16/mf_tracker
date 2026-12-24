@@ -14,7 +14,7 @@ pub async fn get_dashboard(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<DashboardResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
 
     let dashboard_data =
@@ -22,9 +22,7 @@ pub async fn get_dashboard(
             let mut port_conn = portfolio_db
                 .lock()
                 .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-            let nav_conn = nav_db
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+            let nav_conn = state_clone.open_readonly_nav()?;
 
             let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
             let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
@@ -73,7 +71,7 @@ pub async fn get_capital_gains(
     auth: AuthenticatedUser,
     axum::extract::Query(q): axum::extract::Query<CapitalGainsParams>,
 ) -> Result<Json<CapitalGainsResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
     let fy_filter = q.fy;
     let custom_limit = q.limit;
@@ -82,9 +80,7 @@ pub async fn get_capital_gains(
         let mut port_conn = portfolio_db
             .lock()
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-        let nav_conn = nav_db
-            .lock()
-            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+        let nav_conn = state_clone.open_readonly_nav()?;
 
         let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
         let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
@@ -174,6 +170,65 @@ pub async fn get_transactions(
     Ok(Json(rows))
 }
 
+/// `POST /api/transactions`
+pub async fn create_transaction_handler(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<portfolio_repo::ManualTransactionInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let state_clone = state.clone();
+    let port_db = auth.portfolio_db.clone();
+    let id = tokio::task::spawn_blocking(move || -> Result<i64, String> {
+        let mut pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let nconn = state_clone.open_readonly_nav()?;
+        let new_id = portfolio_repo::create_manual_transaction(&mut pconn, &payload)?;
+        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+        Ok(new_id)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".to_string() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "id": id, "message": "Transaction added" })))
+}
+
+/// `PUT /api/transactions/{id}`
+pub async fn update_transaction_handler(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    axum::extract::Path(tx_id): axum::extract::Path<i64>,
+    Json(payload): Json<portfolio_repo::ManualTransactionInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let state_clone = state.clone();
+    let port_db = auth.portfolio_db.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let nconn = state_clone.open_readonly_nav()?;
+        portfolio_repo::update_transaction(&mut pconn, tx_id, &payload)?;
+        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+        Ok(())
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".to_string() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Transaction updated" })))
+}
+
+/// `DELETE /api/transactions/{id}`
+pub async fn delete_transaction_handler(
+    auth: AuthenticatedUser,
+    axum::extract::Path(tx_id): axum::extract::Path<i64>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let port_db = auth.portfolio_db.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        portfolio_repo::delete_transaction(&mut pconn, tx_id)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".to_string() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Transaction deleted" })))
+}
+
 #[derive(serde::Deserialize)]
 pub struct ExportParams {
     pub from: Option<String>,
@@ -191,7 +246,7 @@ pub async fn export_portfolio_xlsx(
     use axum::http::header;
     use axum::response::IntoResponse;
 
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
     let user_id = auth.user_id.clone();
 
@@ -199,9 +254,7 @@ pub async fn export_portfolio_xlsx(
         let mut port_conn = portfolio_db
             .lock()
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-        let nav_conn = nav_db
-            .lock()
-            .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+        let nav_conn = state_clone.open_readonly_nav()?;
 
         let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
         let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
@@ -255,7 +308,7 @@ pub async fn get_portfolio_history(
     Json<crate::models::analytics::PortfolioHistoryResponse>,
     (StatusCode, Json<ErrorResponse>),
 > {
-    let nav_db = state.nav_db.clone();
+    let state_clone = state.clone();
     let portfolio_db = auth.portfolio_db.clone();
 
     let history_resp = tokio::task::spawn_blocking(
@@ -263,9 +316,7 @@ pub async fn get_portfolio_history(
             let mut port_conn = portfolio_db
                 .lock()
                 .map_err(|_| "User portfolio database lock poisoned".to_string())?;
-            let nav_conn = nav_db
-                .lock()
-                .map_err(|_| "AMFI NAV database lock poisoned".to_string())?;
+            let nav_conn = state_clone.open_readonly_nav()?;
 
             let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
             let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
