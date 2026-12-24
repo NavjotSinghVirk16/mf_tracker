@@ -17,7 +17,10 @@ use axum::{
 use tower_http::{
     cors::{Any, CorsLayer},
     services::{ServeDir, ServeFile},
+    trace::TraceLayer,
 };
+use tracing::{debug, info, trace};
+use tracing_subscriber::{EnvFilter, fmt};
 
 use crate::api::{
     auth_handler::{
@@ -40,13 +43,26 @@ use crate::state::AppState;
 
 #[tokio::main]
 async fn main() {
+    let env_filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("mf_tracker=trace,tower_http=debug"));
+    fmt()
+        .with_env_filter(env_filter)
+        .with_target(true)
+        .with_level(true)
+        .with_ansi(false)
+        .init();
+
     // 1. Load DATA_DIR, PORT, ADMIN_USER, and ADMIN_PASSWORD from environment
     let cfg = AppConfig::from_env();
 
-    println!("Using DATA_DIR:         {:?}", cfg.data_dir);
-    println!("Using STATIC_DIR:       {:?}", cfg.static_dir);
-    println!("Opening AMFI NAV DB at: {:?}", cfg.nav_db_path);
-    println!("Opening Auth DB at:     {:?}", cfg.auth_db_path);
+    info!(
+        data_dir = ?cfg.data_dir,
+        static_dir = ?cfg.static_dir,
+        nav_db = ?cfg.nav_db_path,
+        auth_db = ?cfg.auth_db_path,
+        port = cfg.port,
+        "Booting MF Tracker server configuration"
+    );
 
     // 2. Open (or create) shared `amfi_nav.db` with `migrations/001_schema.sql`
     let nav_conn = nav_repo::init_db(&cfg.nav_db_path).expect("Failed to initialize amfi_nav.db");
@@ -74,7 +90,9 @@ async fn main() {
     let static_service = ServeDir::new(&cfg.static_dir).not_found_service(spa_fallback);
 
     async fn no_cache_static(req: Request, next: Next) -> Response {
+        let method = req.method().clone();
         let path = req.uri().path().to_owned();
+        trace!(%method, %path, "Incoming HTTP request");
         let mut res = next.run(req).await;
         if path.ends_with(".js") || path.ends_with(".html") || path == "/" {
             res.headers_mut().insert(
@@ -82,6 +100,7 @@ async fn main() {
                 HeaderValue::from_static("no-cache, must-revalidate"),
             );
         }
+        debug!(%method, %path, status = %res.status(), "Completed HTTP request");
         res
     }
 
@@ -135,11 +154,12 @@ async fn main() {
         )
         .with_state(shared_state)
         .fallback_service(static_service)
+        .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(no_cache_static))
         .layer(cors);
 
     let addr = format!("0.0.0.0:{}", cfg.port);
-    println!("Server running on http://{}", addr);
+    info!(%addr, "HTTP server listening and ready");
 
     let listener = tokio::net::TcpListener::bind(&addr)
         .await

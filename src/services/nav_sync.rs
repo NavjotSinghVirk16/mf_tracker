@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Semaphore, broadcast};
 use tokio::time::sleep;
+use tracing::{debug, error, info, trace, warn};
 
 use crate::repository::nav_repo::{
     self, LifecycleTransitionStats, NavRecord, SchemeRecord, UpsertCounts,
@@ -138,9 +139,10 @@ impl SyncCoordinator {
                 let gap_start = max_d + chrono::Duration::days(1);
                 let gap_end = rolling_start - chrono::Duration::days(1);
                 if gap_start <= gap_end {
-                    println!(
-                        "Phase 2 per-fund gap detected ({} -> {}): backfilling active scheme gap...",
-                        gap_start, gap_end
+                    info!(
+                        %gap_start,
+                        %gap_end,
+                        "Phase 2 per-fund gap detected; backfilling active scheme history"
                     );
                     let gap_trigger = format!("{}_gap_backfill", trigger);
                     let gap_summary = self
@@ -377,12 +379,16 @@ impl SyncCoordinator {
                     "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?tp={}&frmdt={}&todt={}",
                     scheme_type, frm, to
                 );
+                debug!(scheme_type, %frm, %to, "Fetching AMFI NAV chunk");
 
                 let body = fetch_amfi_with_retry(&client, &url, 4).await?;
                 if !body.is_empty() {
                     let (mut s_rows, mut n_rows) = parse_amfi_text_with_ceiling(&body, end_date)?;
+                    trace!(scheme_type, schemes = s_rows.len(), navs = n_rows.len(), "Parsed AMFI chunk rows");
                     chunk_schemes.append(&mut s_rows);
                     chunk_navs.append(&mut n_rows);
+                } else {
+                    trace!(scheme_type, %frm, %to, "No AMFI data returned for scheme type in window");
                 }
 
                 sleep(Duration::from_millis(500)).await;
@@ -407,9 +413,13 @@ impl SyncCoordinator {
                 total_counts.updated += batch_counts.updated;
             }
 
-            println!(
-                "AMFI Sync [{} -> {}]: parsed={} rows (inserted={}, updated={})",
-                frm, to, total_parsed, total_counts.inserted, total_counts.updated
+            info!(
+                %frm,
+                %to,
+                total_parsed,
+                inserted = total_counts.inserted,
+                updated = total_counts.updated,
+                "AMFI sync chunk committed"
             );
 
             // Always advance by request window so weekends/holidays terminate cleanly
@@ -421,9 +431,10 @@ impl SyncCoordinator {
         let mut lifecycle = LifecycleTransitionStats::default();
         if update_lifecycle {
             if total_parsed < MIN_ROWS_FOR_LIFECYCLE_UPDATE {
-                println!(
-                    "WARNING: Skipping scheme lifecycle update because only {} rows were parsed (minimum threshold: {})",
-                    total_parsed, MIN_ROWS_FOR_LIFECYCLE_UPDATE
+                warn!(
+                    total_parsed,
+                    threshold = MIN_ROWS_FOR_LIFECYCLE_UPDATE,
+                    "Skipping scheme lifecycle update due to low parsed row count"
                 );
             } else {
                 let db_life = self.nav_db.clone();
@@ -534,10 +545,7 @@ async fn fetch_amfi_with_retry(
                                 attempt, url, validation_err
                             ));
                         }
-                        println!(
-                            "  -> AMFI payload warning (attempt {}/{}): {}; retrying...",
-                            attempt, max_attempts, validation_err
-                        );
+                        warn!(attempt, max_attempts, reason = %validation_err, "AMFI payload validation warning; retrying");
                     }
                 },
                 Err(e) => {
@@ -557,10 +565,7 @@ async fn fetch_amfi_with_retry(
                         status, attempt, url
                     ));
                 }
-                println!(
-                    "  -> HTTP {} from AMFI (attempt {}/{}), retrying...",
-                    status, attempt, max_attempts
-                );
+                warn!(%status, attempt, max_attempts, "HTTP error from AMFI; retrying");
             }
             Err(e) => {
                 if attempt >= max_attempts {
@@ -569,10 +574,7 @@ async fn fetch_amfi_with_retry(
                         attempt, url, e
                     ));
                 }
-                println!(
-                    "  -> Network error from AMFI (attempt {}/{}): {}, retrying...",
-                    attempt, max_attempts, e
-                );
+                warn!(error = %e, attempt, max_attempts, "Network error from AMFI; retrying");
             }
         }
 
@@ -638,9 +640,10 @@ pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str
 /// 1. Executes the two-phase auto-sync (`trigger = "startup"`).
 /// 2. Sleeps until the next IST window (**10:30 AM IST** or **11:45 PM IST**) and repeats forever.
 pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
+    info!("Starting background AMFI NAV sync worker");
     match coordinator.run_auto_sync("startup").await {
-        Ok(summary) => println!("Startup sync complete: {}", summary.message),
-        Err(err) => println!("Startup sync error: {}", err),
+        Ok(summary) => info!(message = %summary.message, "Startup sync complete"),
+        Err(err) => error!(error = %err, "Startup sync failed"),
     }
 
     loop {
@@ -648,18 +651,18 @@ pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
         let (next_utc, trigger_label, wait_dur) = next_ist_schedule(now_utc);
         let next_ist = next_utc.with_timezone(&Kolkata);
 
-        println!(
-            "Next AMFI sync ({}) scheduled at {} IST (in {} minutes)",
-            trigger_label,
-            next_ist.format("%Y-%m-%d %H:%M"),
-            wait_dur.as_secs() / 60
+        info!(
+            trigger = trigger_label,
+            next_ist = %next_ist.format("%Y-%m-%d %H:%M"),
+            wait_minutes = wait_dur.as_secs() / 60,
+            "Next AMFI sync scheduled"
         );
 
         sleep(wait_dur).await;
 
         match coordinator.run_auto_sync(trigger_label).await {
-            Ok(summary) => println!("Scheduled sync complete: {}", summary.message),
-            Err(err) => println!("Scheduled sync ({}) error: {}", trigger_label, err),
+            Ok(summary) => info!(trigger = trigger_label, message = %summary.message, "Scheduled sync complete"),
+            Err(err) => error!(trigger = trigger_label, error = %err, "Scheduled sync failed"),
         }
     }
 }

@@ -1,5 +1,7 @@
 use axum::{Json, extract::State, http::StatusCode};
 
+use tracing::{debug, info};
+
 use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
 use crate::models::analytics::{CapitalGainsResponse, DashboardResponse};
 use crate::repository::portfolio_repo;
@@ -51,6 +53,13 @@ pub async fn get_dashboard(
             )
         })?;
 
+    debug!(
+        user_id = %auth.user_id,
+        active_funds = dashboard_data.funds.len(),
+        exited_funds = dashboard_data.exited_funds.len(),
+        current_value = dashboard_data.overall_current_value,
+        "Computed dashboard summary"
+    );
     Ok(Json(dashboard_data))
 }
 
@@ -188,6 +197,7 @@ pub async fn create_transaction_handler(
     .await
     .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".to_string() })))?
     .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    info!(user_id = %auth.user_id, tx_id = id, "Created manual transaction");
     Ok(Json(serde_json::json!({ "id": id, "message": "Transaction added" })))
 }
 

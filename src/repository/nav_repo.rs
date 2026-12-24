@@ -4,6 +4,7 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 use serde::Serialize;
+use tracing::{debug, info, trace, warn};
 
 /// Tuple representing a parsed scheme row ready for upsert:
 /// `(scheme_code, isin_growth, isin_reinv, scheme_name, plan, option, amc_name, category, raw_category, raw_json)`
@@ -136,7 +137,9 @@ pub fn open_readonly_nav_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
 /// Opens (or creates) the SQLite database at `db_path`, applies WAL & concurrency PRAGMAs,
 /// runs `migrations/001_schema.sql`, and ensures backwards-compatible columns on existing DBs.
 pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
-    let conn = Connection::open(db_path)?;
+    let path_ref = db_path.as_ref();
+    debug!(path = ?path_ref, "Opening and initializing AMFI NAV SQLite database");
+    let conn = Connection::open(path_ref)?;
 
     // Configure SQLite for concurrent reads alongside background sync writes,
     // keeping temp B-trees (GROUP BY / ORDER BY) in RAM instead of container /tmp
@@ -159,6 +162,7 @@ pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
 
     // Upgrade existing databases created before `status` / `status_updated_at` were added
     ensure_scheme_lifecycle_columns(&conn)?;
+    info!("AMFI NAV database schema and WAL PRAGMAs ready");
 
     Ok(conn)
 }
@@ -220,6 +224,12 @@ pub fn upsert_nav_batch(
     for s in schemes {
         unique_schemes.insert(s.0, s);
     }
+    trace!(
+        raw_schemes = schemes.len(),
+        unique_schemes = unique_schemes.len(),
+        nav_candidates = navs.len(),
+        "Starting IMMEDIATE transaction for NAV batch upsert"
+    );
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
@@ -292,6 +302,14 @@ pub fn upsert_nav_batch(
     }
 
     tx.commit()?;
+    debug!(
+        unique_schemes = unique_schemes.len(),
+        nav_candidates = navs.len(),
+        inserted = counts.inserted,
+        updated = counts.updated,
+        unchanged = navs.len().saturating_sub(counts.inserted + counts.updated),
+        "Committed AMFI NAV batch upsert"
+    );
     Ok(counts)
 }
 
@@ -384,6 +402,13 @@ pub fn refresh_scheme_lifecycle_statuses(
     )?;
 
     tx.commit()?;
+    info!(
+        %reference_date,
+        %cutoff_str,
+        reactivated_count,
+        closed_count,
+        "Refreshed 100-day scheme lifecycle statuses"
+    );
 
     Ok(LifecycleTransitionStats {
         reactivated_count,
@@ -425,13 +450,33 @@ pub fn get_nav_on_or_before(
         _ => 0,
     };
 
+    let is_stale = days_stale > 5;
+    if is_stale {
+        warn!(
+            scheme_code,
+            requested_date = %target_date,
+            resolved_nav_date = %resolved_date,
+            days_stale,
+            "Carry-forward NAV lookup resolved to stale data (>5 days)"
+        );
+    } else {
+        trace!(
+            scheme_code,
+            requested_date = %target_date,
+            resolved_nav_date = %resolved_date,
+            nav,
+            days_stale,
+            "Resolved carry-forward NAV"
+        );
+    }
+
     Ok(Some(CarryForwardNav {
         scheme_code,
         requested_date: target_date.to_string(),
         resolved_nav_date: resolved_date,
         nav,
         days_stale,
-        is_stale: days_stale > 5,
+        is_stale,
     }))
 }
 

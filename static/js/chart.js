@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass } from './api.js';
+import { apiFetch, fmtINR, inrCompact, signClass, mfLog } from './api.js';
 import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js?v=4';
 import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { computeWindowSummary, aggregateSeriesByInterval } from './window-metrics.js?v=4';
@@ -185,28 +185,39 @@ export async function loadChartData() {
     if (selectedIsins.size > 0) params.set('isin', Array.from(selectedIsins).join(','));
 
     const reqId = ++activeChartReqId;
+    const t0 = performance.now();
+    mfLog.debug('Chart', `Loading series (reqId=${reqId}, period=${chartPeriod}, interval=${chartInterval}, isins=${selectedIsins.size})`);
     document.getElementById('chartEmptyOverlay')?.classList.add('hidden');
     setChartLoading(true);
 
     let data;
     try {
         const res = await apiFetch(`/api/portfolio-history?${params.toString()}`);
-        if (reqId !== activeChartReqId) return;
+        if (reqId !== activeChartReqId) {
+            mfLog.debug('Chart', `Discarded superseded chart response (reqId=${reqId} < active=${activeChartReqId})`);
+            return;
+        }
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
+            mfLog.warn('Chart', `Empty or error chart response: ${err.error || res.status}`);
             showChartEmpty(err.error || 'No funds matched the selected filters.');
             return;
         }
         data = await res.json();
-    } catch {
-        if (reqId === activeChartReqId) showChartEmpty('Unable to load chart data.');
+    } catch (err) {
+        if (reqId === activeChartReqId) {
+            mfLog.error('Chart', 'Chart data fetch failed', err);
+            showChartEmpty('Unable to load chart data.');
+        }
         return;
     } finally {
         if (reqId === activeChartReqId) setChartLoading(false);
     }
 
+    const tAgg = performance.now();
     currentSeries = aggregateSeriesByInterval(data.series || [], chartInterval);
     currentSummary = data.summary;
+    mfLog.debug('Chart', `Prepared ${currentSeries.length} points from ${(data.series || []).length} raw rows in ${(performance.now() - tAgg).toFixed(1)}ms (total ${(performance.now() - t0).toFixed(1)}ms)`);
     document.getElementById('chartUpdateBadge').textContent = data.summary.update_status;
     updateSummaryFromRange(0, currentSeries.length - 1);
 
@@ -225,8 +236,10 @@ export async function loadChartData() {
 }
 
 function renderComboChart(series) {
+    const tRender = performance.now();
     const dom = document.getElementById('performanceChart');
     if (!chartInstance) {
+        mfLog.debug('Chart', 'Initializing ECharts dark instance');
         chartInstance = echarts.init(dom, 'dark');
         chartInstance.on('datazoom', () => {
             const opt = chartInstance.getOption();
@@ -235,6 +248,7 @@ function renderComboChart(series) {
             const len = currentSeries.length - 1;
             const sIdx = dz.startValue != null ? dz.startValue : Math.round(((dz.start ?? 0) / 100) * len);
             const eIdx = dz.endValue != null ? dz.endValue : Math.round(((dz.end ?? 100) / 100) * len);
+            mfLog.debug('Chart', `DataZoom window updated -> indices [${sIdx}..${eIdx}]`);
             updateSummaryFromRange(sIdx, eIdx);
         });
     }
@@ -292,5 +306,6 @@ function renderComboChart(series) {
             { name: 'Current Value', type: 'line', yAxisIndex: 1, data: values, showSymbol: false, lineStyle: { width: 2.5, color: '#facc15' }, itemStyle: { color: '#facc15' } }
         ]
     }, true);
+    mfLog.debug('Chart', `ECharts setOption completed in ${(performance.now() - tRender).toFixed(1)}ms`);
 }
 

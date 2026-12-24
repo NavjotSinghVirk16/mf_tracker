@@ -1,4 +1,4 @@
-import { apiFetch, state } from './api.js';
+import { apiFetch, state, mfLog } from './api.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview.js';
 import { closeFundDrawer, setDrawerTxFilter } from './fund-drawer.js';
@@ -23,15 +23,19 @@ async function ensurePartialLoaded(tab) {
         loadedPartials.add(tab);
         return;
     }
+    mfLog.debug('UI', `Fetching lazy HTML partial: /partials/${tab}.html`);
     const res = await fetch(`/partials/${tab}.html`);
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);
         if (tab === 'settings') applyRolePermissions();
+    } else {
+        mfLog.error('UI', `Failed loading partial /partials/${tab}.html (${res.status})`);
     }
 }
 
 export async function switchTab(tab) {
+    mfLog.debug('UI', `Switching active tab -> ${tab}`);
     await ensurePartialLoaded(tab);
     ['overview', 'chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
         document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
@@ -74,7 +78,7 @@ export async function switchSettingsSubtab(sub) {
 }
 
 Object.assign(window, {
-    closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
+    mfLog, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,

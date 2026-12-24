@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
+use tracing::{debug, info, trace};
 
 use crate::repository::auth_repo::open_encrypted_db;
 
@@ -63,7 +64,9 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(
             .map_err(|e| format!("Failed creating user DB directory: {}", e))?;
     }
 
-    let conn = open_encrypted_db(db_path, user_hex_key)?;
+    let path_ref = db_path.as_ref();
+    trace!(path = ?path_ref, "Unlocking SQLCipher user portfolio database");
+    let conn = open_encrypted_db(path_ref, user_hex_key)?;
     conn.execute_batch(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/migrations/003_portfolio_schema.sql"
@@ -172,6 +175,9 @@ pub fn backfill_missing_scheme_codes(
     tx.commit()
         .map_err(|e| format!("Failed committing scheme_code backfill: {}", e))?;
 
+    if updated_rows > 0 {
+        info!(updated_rows, "Backfilled missing scheme_codes and categories from AMFI DB");
+    }
     Ok(updated_rows)
 }
 
@@ -307,8 +313,24 @@ pub fn import_cas_transactions(
 
             if rows == 1 {
                 inserted_count += 1;
+                trace!(
+                    folio = %folio_clean,
+                    isin = %item.isin,
+                    tx_date = %item.tx_date,
+                    tx_type = %item.tx_type,
+                    units = item.units,
+                    "Inserted new CAS transaction"
+                );
             } else {
                 skipped_duplicates += 1;
+                trace!(
+                    folio = %folio_clean,
+                    isin = %item.isin,
+                    tx_date = %item.tx_date,
+                    tx_type = %item.tx_type,
+                    %fingerprint,
+                    "Skipped duplicate CAS transaction"
+                );
             }
         }
     }
@@ -331,6 +353,14 @@ pub fn import_cas_transactions(
     tx.commit()
         .map_err(|e| format!("Failed committing portfolio transaction: {}", e))?;
 
+    info!(
+        %statement_from,
+        %statement_to,
+        total_parsed = transactions.len(),
+        inserted_count,
+        skipped_duplicates,
+        "Committed CAS import batch to portfolio DB"
+    );
     Ok(CasImportSummary {
         total_parsed: transactions.len(),
         inserted_count,
@@ -641,6 +671,7 @@ pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionI
     ).map_err(|e| format!("Insert failed: {e}"))?;
     let id = tx.last_insert_rowid();
     tx.commit().map_err(|e| e.to_string())?;
+    debug!(tx_id = id, folio = %folio_clean, isin = %inp.isin, tx_date = %inp.tx_date, "Inserted manual transaction");
     Ok(id)
 }
 
@@ -664,13 +695,16 @@ pub fn update_transaction(conn: &mut Connection, tx_id: i64, inp: &ManualTransac
         params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, tx_id],
     ).map_err(|e| format!("Update failed: {e}"))?;
     if rows == 0 { return Err("Transaction not found".to_string()); }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(|e| e.to_string())?;
+    debug!(tx_id, folio = %folio_clean, isin = %inp.isin, "Updated portfolio transaction");
+    Ok(())
 }
 
 pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), String> {
     let rows = conn.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id])
         .map_err(|e| format!("Delete failed: {e}"))?;
     if rows == 0 { return Err("Transaction not found".to_string()); }
+    debug!(tx_id, "Deleted portfolio transaction");
     Ok(())
 }
 

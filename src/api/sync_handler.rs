@@ -3,6 +3,8 @@ use axum::{Json, extract::State, http::StatusCode, response::sse::{Event, KeepAl
 use rusqlite::{Connection, types::ValueRef};
 use serde::{Deserialize, Serialize};
 
+use tracing::{debug, info};
+
 use crate::api::auth_handler::{AdminUser, AuthenticatedUser, ErrorResponse};
 use crate::repository::nav_repo::{self, SyncHealthReport};
 use crate::repository::portfolio_repo;
@@ -171,6 +173,7 @@ pub async fn run_maintenance_action(
     Json(payload): Json<MaintenanceActionRequest>,
 ) -> Result<Json<MaintenanceActionResponse>, (StatusCode, Json<ErrorResponse>)> {
     let action = payload.action.trim().to_lowercase();
+    info!(admin_user = %admin.auth.user_id, %action, "Executing admin maintenance action");
     let nav_db = state.nav_db.clone();
     let auth_db = state.auth_db.clone();
     let portfolio_db = admin.auth.portfolio_db.clone();
@@ -268,6 +271,7 @@ pub async fn run_admin_sql(
 ) -> Result<Json<AdminSqlResponse>, (StatusCode, Json<ErrorResponse>)> {
     let target = payload.target_db.trim().to_lowercase();
     let sql_trimmed = payload.sql.trim().to_string();
+    debug!(admin_user = %admin.auth.user_id, %target, sql = %sql_trimmed, "Executing admin SQL query");
 
     if sql_trimmed.is_empty() {
         return Err((

@@ -5,6 +5,8 @@ use axum::{
 };
 use serde::Serialize;
 
+use tracing::{info, warn};
+
 use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
 use crate::repository::portfolio_repo::{self, UnreconciledHolding};
 use crate::services::cas_import;
@@ -123,6 +125,17 @@ pub async fn upload_cas_pdf(
         )
     })?
     .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    if !warnings.is_empty() {
+        warn!(user_id = %auth.user_id, warning_count = warnings.len(), "CAS upload completed with unit reconciliation mismatches");
+    }
+    info!(
+        user_id = %auth.user_id,
+        total_parsed = summary.total_parsed,
+        inserted = summary.inserted_count,
+        skipped = summary.skipped_duplicates,
+        "CAS import finished"
+    );
 
     Ok(Json(CasUploadResponse {
         total_parsed: summary.total_parsed,

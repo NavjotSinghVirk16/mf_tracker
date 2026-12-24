@@ -10,6 +10,8 @@ use axum::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use tracing::{info, warn};
+
 use crate::repository::{auth_repo, portfolio_repo};
 use crate::state::AppState;
 
@@ -205,6 +207,7 @@ pub async fn register(
 
     match result {
         Ok(Ok((clean_id, role, portfolio_conn))) => {
+            info!(user_id = %clean_id, %role, "New user registered and SQLCipher vault created");
             let token = state.create_session(clean_id.clone(), portfolio_conn);
             let cookie = build_session_cookie(&token, 12 * 60 * 60);
             let msg = if role == "admin" {
@@ -266,6 +269,7 @@ pub async fn login(
 
     match result {
         Ok(Ok((clean_id, role, portfolio_conn))) => {
+            info!(user_id = %clean_id, %role, "User authenticated and unlocked portfolio DB");
             let token = state.create_session(clean_id.clone(), portfolio_conn);
             let cookie = build_session_cookie(&token, 12 * 60 * 60);
             (
@@ -280,11 +284,14 @@ pub async fn login(
             )
                 .into_response()
         }
-        Ok(Err(err_msg)) => (
-            StatusCode::UNAUTHORIZED,
-            Json(ErrorResponse { error: err_msg }),
-        )
-            .into_response(),
+        Ok(Err(err_msg)) => {
+            warn!(reason = %err_msg, "Failed login attempt");
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(ErrorResponse { error: err_msg }),
+            )
+                .into_response()
+        }
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {

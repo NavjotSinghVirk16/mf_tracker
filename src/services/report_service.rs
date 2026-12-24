@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use chrono::{Datelike, NaiveDate};
 use rusqlite::Connection;
+use tracing::{debug, debug_span, trace, warn};
 use xirr::{Payment, compute};
 
 use crate::models::analytics::{
@@ -98,6 +99,15 @@ fn apply_reversal_to_fifo(
             && tx_date_opt.map_or(true, |td| (td - l.purchase_date).num_days().abs() <= 30)
     }) {
         let removed = fifo_lots.remove(idx).unwrap();
+        trace!(
+            folio = %tx.folio_no,
+            isin = %tx.isin,
+            tx_date = %tx.tx_date,
+            matched_purchase_date = %removed.purchase_date,
+            units = removed.units,
+            cost = removed.cost,
+            "Cancelled exact FIFO lot (units + cost match) for reversal"
+        );
         return (removed.units, removed.cost, Some(removed.purchase_date));
     }
 
@@ -107,6 +117,15 @@ fn apply_reversal_to_fifo(
         .rposition(|l| (l.units - units_to_cancel).abs() <= 1e-4)
     {
         let removed = fifo_lots.remove(idx).unwrap();
+        trace!(
+            folio = %tx.folio_no,
+            isin = %tx.isin,
+            tx_date = %tx.tx_date,
+            matched_purchase_date = %removed.purchase_date,
+            units = removed.units,
+            cost = removed.cost,
+            "Cancelled exact FIFO lot (units match) for reversal"
+        );
         return (removed.units, removed.cost, Some(removed.purchase_date));
     }
 
@@ -135,6 +154,14 @@ fn apply_reversal_to_fifo(
             units_to_cancel = 0.0;
         }
     }
+    warn!(
+        folio = %tx.folio_no,
+        isin = %tx.isin,
+        tx_date = %tx.tx_date,
+        cancelled_units,
+        cancelled_cost,
+        "Applied fallback FIFO reversal cancellation"
+    );
     (cancelled_units, cancelled_cost, matched_date)
 }
 
@@ -213,6 +240,7 @@ pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<Portfoli
     for row in rows {
         out.push(row.map_err(|e| format!("Row read error: {}", e))?);
     }
+    trace!(tx_count = out.len(), "Loaded chronological portfolio transactions");
     Ok(out)
 }
 
@@ -287,6 +315,11 @@ pub fn fetch_nav_snapshots(
         }
     }
 
+    trace!(
+        schemes_by_code = by_code.len(),
+        schemes_by_isin = by_isin.len(),
+        "Fetched latest & previous NAV snapshots"
+    );
     Ok((by_code, by_isin))
 }
 
@@ -298,6 +331,7 @@ pub fn calculate_dashboard(
     nav_by_code: &HashMap<i64, NavSnapshot>,
     nav_by_isin: &HashMap<String, NavSnapshot>,
 ) -> DashboardResponse {
+    let _span = debug_span!("calculate_dashboard", tx_count = transactions.len()).entered();
     if transactions.is_empty() {
         return DashboardResponse {
             funds: Vec::new(),
@@ -414,8 +448,19 @@ pub fn calculate_dashboard(
             }
 
             let net_proceeds = tx.net_amount.abs();
+            let gain = net_proceeds - cost_sold;
             entry.total_cost_sold += cost_sold;
-            entry.realised_gain += net_proceeds - cost_sold;
+            entry.realised_gain += gain;
+            trace!(
+                folio = %tx.folio_no,
+                isin = %tx.isin,
+                tx_date = %tx.tx_date,
+                units_sold = tx.units.abs(),
+                cost_sold,
+                net_proceeds,
+                realised_gain = gain,
+                "Matched FIFO redemption in dashboard valuation"
+            );
             net_proceeds
         } else if tx.tx_type.eq_ignore_ascii_case("DIVIDEND") {
             let div_inflow = tx.net_amount.abs();
@@ -690,6 +735,13 @@ pub fn calculate_capital_gains(
     fy_filter: Option<&str>,
     custom_exemption_limit: Option<f64>,
 ) -> CapitalGainsResponse {
+    let _span = debug_span!(
+        "calculate_capital_gains",
+        tx_count = transactions.len(),
+        ?fy_filter,
+        ?custom_exemption_limit
+    )
+    .entered();
     let normalized_fy = fy_filter
         .map(|s| {
             s.trim()
@@ -810,6 +862,20 @@ pub fn calculate_capital_gains(
                 let (gain_term, rule_note) =
                     classify_indian_capital_gain(&category, purchase_date, tx_date);
 
+                trace!(
+                    fy = %sale_fy,
+                    folio = %tx.folio_no,
+                    isin = %isin_clean,
+                    %purchase_date,
+                    sale_date = %tx_date,
+                    holding_days,
+                    ?gain_term,
+                    units = round4(matched_units),
+                    cost = round2(matched_cost),
+                    proceeds = round2(matched_proceeds),
+                    gain = round2(cap_gain),
+                    "Matched FIFO capital gain lot"
+                );
                 all_lots.push(CapitalGainLot {
                     financial_year: sale_fy.clone(),
                     folio: tx.folio_no.clone(),
@@ -895,6 +961,13 @@ pub fn calculate_capital_gains(
             // FIFO GUARD: As soon as we reach the first STCG lot (<= 12m), stop immediately!
             // Redeeming any further units in this folio would sell STCG units first/next.
             if today <= cutoff_12m {
+                trace!(
+                    folio = %q.folio,
+                    isin = %q.isin,
+                    purchase_date = %lot.purchase_date,
+                    %cutoff_12m,
+                    "Tax-harvest scan hit STCG boundary; stopping queue scan for folio"
+                );
                 break;
             }
 
@@ -966,6 +1039,16 @@ pub fn calculate_capital_gains(
         headroom_left = (headroom_left - gain_harvested).max(0.0);
         recommended_harvest_gain += gain_harvested;
         recommended_redemption_amount += redeem_val;
+        trace!(
+            folio = %item.folio,
+            isin = %item.isin,
+            purchase_date = %item.purchase_date,
+            redeem_units = round4(redeem_units),
+            is_partial,
+            gain_harvested = round2(gain_harvested),
+            headroom_left = round2(headroom_left),
+            "Selected FIFO-safe LTCG harvest tranche"
+        );
 
         candidates.push(TaxHarvestCandidate {
             folio: item.folio,
@@ -1046,6 +1129,14 @@ pub fn calculate_capital_gains(
     summary.total_stt_paid = round2(summary.total_stt_paid);
 
     let available_financial_years: Vec<String> = fy_set.into_iter().rev().collect();
+    debug!(
+        realised_lots = filtered_lots.len(),
+        total_stcg = summary.total_stcg,
+        total_ltcg = summary.total_ltcg,
+        harvest_candidates = tax_harvesting.candidates.len(),
+        recommended_harvest = tax_harvesting.recommended_harvest_gain,
+        "Completed capital gains and tax-harvesting calculation"
+    );
 
     CapitalGainsResponse {
         financial_year_filter: normalized_fy,
@@ -1101,6 +1192,16 @@ pub fn calculate_portfolio_history(
     nav_histories: &HashMap<String, std::collections::BTreeMap<NaiveDate, f64>>,
     params: &crate::models::analytics::PortfolioHistoryParams,
 ) -> Result<crate::models::analytics::PortfolioHistoryResponse, String> {
+    let _span = debug_span!(
+        "calculate_portfolio_history",
+        tx_count = transactions.len(),
+        period = ?params.period,
+        interval = ?params.interval,
+        isin = ?params.isin,
+        category = ?params.category,
+        active_only = ?params.active_only
+    )
+    .entered();
     use crate::models::analytics::{
         ChartFundOption, PortfolioHistoryPoint, PortfolioHistoryResponse, PortfolioHistorySummary,
     };
@@ -1566,6 +1667,15 @@ pub fn calculate_portfolio_history(
         update_status: last.update_status.clone(),
     };
 
+    debug!(
+        %applied_interval,
+        points = series.len(),
+        start_date = %summary.start_date,
+        end_date = %summary.end_date,
+        ending_value = summary.ending_value,
+        ending_xirr = summary.ending_xirr,
+        "Generated portfolio history series"
+    );
     Ok(PortfolioHistoryResponse {
         applied_interval,
         summary,

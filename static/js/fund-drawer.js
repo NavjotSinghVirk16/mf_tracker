@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, signClass, escHtml } from './api.js';
+import { apiFetch, fmtINR, signClass, escHtml, mfLog } from './api.js';
 
 let expandedKey = null;
 let drawerRows = [];
@@ -23,12 +23,14 @@ function classifyDrawerTx(t) {
 }
 
 export function setDrawerTxFilter(filter) {
+    mfLog.debug('Drawer', `Filter changed -> ${filter}`);
     drawerFilter = filter;
     renderDrawerFilterPills();
     renderDrawerTxList();
 }
 
 export function closeFundDrawer() {
+    if (expandedKey) mfLog.debug('Drawer', `Collapsed fund drawer (${expandedKey})`);
     expandedKey = null;
     drawerRows = [];
     window.renderHoldings?.();
@@ -41,6 +43,7 @@ export async function toggleFundExpand(fund) {
         closeFundDrawer();
         return;
     }
+    mfLog.debug('Drawer', `Expanded fund drawer -> ${fund.fund_name} (${key})`);
     expandedKey = key;
     drawerRows = [];
     drawerFilter = 'all';
@@ -80,13 +83,16 @@ async function loadDrawerTransactions(isin, folio) {
     const countEl = document.getElementById('drawerTxCount');
     if (!listEl) return;
 
+    const t0 = performance.now();
     const params = new URLSearchParams({ days: '0', isin, folio });
     const res = await apiFetch(`/api/transactions?${params.toString()}`);
     if (!res.ok) {
+        mfLog.warn('Drawer', `Failed loading transactions for ${isin} (${folio}): HTTP ${res.status}`);
         if (listEl) listEl.innerHTML = `<div class="text-red-400">Failed to load transactions.</div>`;
         return;
     }
     drawerRows = await res.json();
+    mfLog.debug('Drawer', `Loaded & rendered ${drawerRows.length} transactions for ${isin} (${folio}) in ${(performance.now() - t0).toFixed(1)}ms`);
     renderDrawerFilterPills();
     renderDrawerTxList();
 }

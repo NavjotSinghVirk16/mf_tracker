@@ -20,13 +20,39 @@ export function formatBytes(bytes) {
     return `${val.toFixed(1)} ${units[idx]}`;
 }
 
+const LOG_LEVELS = { debug: 0, info: 1, warn: 2, error: 3, silent: 4 };
+function getLogLevel() {
+    const raw = (localStorage.getItem('mf_log_level') || 'debug').toLowerCase();
+    return LOG_LEVELS[raw] ?? 0;
+}
+
+export const mfLog = {
+    debug: (tag, msg, data = '') => { if (getLogLevel() <= 0) console.debug(`[${new Date().toISOString()}] [DEBUG] [${tag}] ${msg}`, data); },
+    info: (tag, msg, data = '') => { if (getLogLevel() <= 1) console.info(`[${new Date().toISOString()}] [INFO] [${tag}] ${msg}`, data); },
+    warn: (tag, msg, data = '') => { if (getLogLevel() <= 2) console.warn(`[${new Date().toISOString()}] [WARN] [${tag}] ${msg}`, data); },
+    error: (tag, msg, data = '') => { if (getLogLevel() <= 3) console.error(`[${new Date().toISOString()}] [ERROR] [${tag}] ${msg}`, data); },
+};
+
 export async function apiFetch(url, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const t0 = performance.now();
+    mfLog.debug('API', `→ ${method} ${url}`);
     const headers = options.headers || {};
     if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
-    const res = await fetch(url, { ...options, headers });
-    if (res.status === 401 && window.logout) {
-        window.logout();
-        throw new Error('Session expired');
+    try {
+        const res = await fetch(url, { ...options, headers });
+        const ms = (performance.now() - t0).toFixed(1);
+        if (res.status === 401 && window.logout) {
+            mfLog.warn('API', `← 401 Unauthorized on ${method} ${url} (${ms}ms); locking vault`);
+            window.logout();
+            throw new Error('Session expired');
+        }
+        if (!res.ok) mfLog.warn('API', `← ${res.status} ${method} ${url} (${ms}ms)`);
+        else mfLog.debug('API', `← ${res.status} ${method} ${url} (${ms}ms)`);
+        return res;
+    } catch (err) {
+        const ms = (performance.now() - t0).toFixed(1);
+        mfLog.error('API', `✖ ${method} ${url} failed after ${ms}ms`, err);
+        throw err;
     }
-    return res;
 }

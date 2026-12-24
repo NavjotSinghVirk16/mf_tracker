@@ -7,6 +7,7 @@ use chrono::NaiveDate;
 use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
+use tracing::{debug, error, info, trace};
 
 use crate::repository::portfolio_repo::CasTransactionInput;
 
@@ -262,6 +263,7 @@ pub fn parse_cas_pdf(
 ) -> Result<ParsedCasStatement, String> {
     let workspace = TempCasWorkspace::create(pdf_bytes)?;
     let bin = resolve_casparser_bin();
+    info!(%bin, pdf_bytes = pdf_bytes.len(), has_password = password.is_some(), "Invoking casparser CLI on uploaded PDF");
 
     let mut cmd = Command::new(&bin);
     cmd.arg(&workspace.pdf_path)
@@ -287,8 +289,10 @@ pub fn parse_cas_pdf(
         } else {
             stdout.trim()
         };
+        error!(status = ?output.status.code(), %detail, "casparser CLI exited with failure");
         return Err(format!("casparser failed (check PDF password): {}", detail));
     }
+    debug!(json_path = ?workspace.json_path, "casparser CLI succeeded; reading output JSON");
 
     let raw_json = fs::read_to_string(&workspace.json_path).map_err(|e| {
         let stdout_preview: String = String::from_utf8_lossy(&output.stdout)
@@ -431,6 +435,14 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
     if transactions.is_empty() {
         return Err("No mutual fund transactions were extracted by casparser".to_string());
     }
+
+    info!(
+        %statement_from,
+        %statement_to,
+        tx_count = transactions.len(),
+        folios = root.folios.len(),
+        "Parsed CAS statement JSON successfully"
+    );
 
     Ok(ParsedCasStatement {
         statement_from,

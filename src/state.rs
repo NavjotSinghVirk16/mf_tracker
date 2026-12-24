@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::Connection;
 use tokio::sync::broadcast;
+use tracing::{debug, info, trace, warn};
 
 use crate::services::nav_sync::SyncCoordinator;
 
@@ -58,6 +59,7 @@ impl AppState {
         }
     }
     pub fn open_readonly_nav(&self) -> Result<Connection, String> {
+        trace!(path = ?self.nav_db_path, "Opening read-only WAL connection to amfi_nav.db");
         crate::repository::nav_repo::open_readonly_nav_db(&self.nav_db_path)
             .map_err(|e| format!("Failed opening read-only NAV DB: {}", e))
     }
@@ -79,9 +81,13 @@ impl AppState {
             expires_at: Instant::now() + SESSION_TTL,
         };
 
+        let uid_log = entry.user_id.clone();
         let mut map = self.sessions.write().expect("Session RwLock poisoned");
+        let before = map.len();
         map.retain(|_, v| v.expires_at > Instant::now());
+        let pruned = before.saturating_sub(map.len());
         map.insert(token.clone(), entry);
+        info!(user_id = %uid_log, active_sessions = map.len(), pruned_expired = pruned, "Created unlocked vault session");
 
         token
     }
@@ -91,17 +97,22 @@ impl AppState {
         let mut map = self.sessions.write().ok()?;
         let entry = map.get_mut(token)?;
         if entry.expires_at <= Instant::now() {
+            let expired_uid = entry.user_id.clone();
             map.remove(token);
+            warn!(user_id = %expired_uid, "Session expired; evicted unlocked portfolio DB");
             return None;
         }
         entry.expires_at = Instant::now() + SESSION_TTL;
+        trace!(user_id = %entry.user_id, "Validated session and extended TTL");
         Some((entry.user_id.clone(), entry.portfolio_db.clone()))
     }
 
     /// Revokes a session token (dropping its unlocked SQLCipher `Connection` handle).
     pub fn remove_session(&self, token: &str) {
         if let Ok(mut map) = self.sessions.write() {
-            map.remove(token);
+            if let Some(removed) = map.remove(token) {
+                info!(user_id = %removed.user_id, "Session revoked and portfolio DB locked");
+            }
         }
     }
 
