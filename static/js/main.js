@@ -1,9 +1,9 @@
-import { apiFetch, state, mfLog } from './api.js';
-import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
-import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview.js';
-import { closeFundDrawer, setDrawerTxFilter } from './fund-drawer.js';
+import { apiFetch, state, mfLog } from './api.js?v=5';
+import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js?v=5';
+import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview.js?v=5';
+import { closeFundDrawer, setDrawerTxFilter } from './fund-drawer.js?v=5';
 import { cycleKpiDelta } from './fund-deltas.js';
-import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js?v=4';
+import { loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js?v=5';
 import { toggleMultiSelectMenu } from './multi-select.js?v=4';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
 import { loadCapitalGains, switchTaxPane } from './tax.js';
@@ -12,7 +12,7 @@ import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setT
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js?v=5';
 
 const loadedPartials = new Set();
 
@@ -24,7 +24,7 @@ async function ensurePartialLoaded(tab) {
         return;
     }
     mfLog.debug('UI', `Fetching lazy HTML partial: /partials/${tab}.html`);
-    const res = await fetch(`/partials/${tab}.html`);
+    const res = await fetch(`/partials/${tab}.html?v=2`);
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);

@@ -115,6 +115,48 @@
 
 <!-- SUBSECTION C: ADMIN DB MAINTENANCE & AMFI NAV SYNC -->
 <div id="subtab-maintenance" class="hidden space-y-4">
+    <!-- Runtime Log Level Switcher -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-base font-bold">Runtime Log Verbosity (Hot-Reload)</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Change backend syslog / Docker log verbosity and browser console diagnostics immediately without restarting the container.</p>
+            </div>
+            <span id="activeLogBadge" class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-300 border border-blue-500/30 font-mono text-[11px]">loading...</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+            <div class="bg-bg border border-border rounded-xl p-3.5 space-y-2.5">
+                <div class="font-semibold text-slate-100">Backend Rust Filter (<code>RUST_LOG</code>)</div>
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" onclick="applyBackendLogLevel('mf_tracker=trace,tower_http=debug')" class="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 font-semibold">TRACE (Chatty)</button>
+                    <button type="button" onclick="applyBackendLogLevel('mf_tracker=debug,tower_http=debug')" class="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 font-semibold">DEBUG</button>
+                    <button type="button" onclick="applyBackendLogLevel('mf_tracker=info,tower_http=info')" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-semibold">INFO (Standard)</button>
+                    <button type="button" onclick="applyBackendLogLevel('mf_tracker=warn,tower_http=warn')" class="px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 font-semibold">WARN</button>
+                </div>
+                <div class="flex gap-1.5">
+                    <input id="customRustLogInput" type="text" placeholder="e.g. mf_tracker=info,mf_tracker::services::report_service=trace"
+                        class="flex-1 px-2.5 py-1.5 rounded-lg bg-card border border-border font-mono text-[11px] focus:outline-none focus:border-blue-500" />
+                    <button type="button" onclick="applyBackendLogLevel(document.getElementById('customRustLogInput').value)"
+                        class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Apply</button>
+                </div>
+            </div>
+
+            <div class="bg-bg border border-border rounded-xl p-3.5 space-y-2.5">
+                <div class="font-semibold text-slate-100">Browser DevTools Console (<code>mfLog</code>)</div>
+                <p class="text-[11px] text-slate-400">Stored in <code>localStorage.mf_log_level</code> for this browser session.</p>
+                <div class="flex flex-wrap gap-1.5" id="feLogLevelBtns">
+                    <button type="button" data-fe-lvl="debug" onclick="setFrontendLogLevel('debug')" class="fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 font-semibold">DEBUG (Chatty)</button>
+                    <button type="button" data-fe-lvl="info" onclick="setFrontendLogLevel('info')" class="fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 font-semibold">INFO</button>
+                    <button type="button" data-fe-lvl="warn" onclick="setFrontendLogLevel('warn')" class="fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 font-semibold">WARN</button>
+                    <button type="button" data-fe-lvl="error" onclick="setFrontendLogLevel('error')" class="fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 font-semibold">ERROR</button>
+                    <button type="button" data-fe-lvl="silent" onclick="setFrontendLogLevel('silent')" class="fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 font-semibold">SILENT</button>
+                </div>
+            </div>
+        </div>
+        <div id="logLevelStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
+    </div>
+
     <!-- AMFI NAV Sync Health & Lifecycle Overview -->
     <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">

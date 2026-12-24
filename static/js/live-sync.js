@@ -1,6 +1,6 @@
-import { mfLog } from './api.js';
-import { loadDashboard } from './overview.js';
-import { loadChartData } from './chart.js?v=4';
+import { mfLog } from './api.js?v=5';
+import { loadDashboard } from './overview.js?v=5';
+import { loadChartData } from './chart.js?v=5';
 import { loadCapitalGains } from './tax.js';
 
 let evtSource = null;
