@@ -1119,4 +1119,32 @@ mod tests {
         delete_transaction(&mut conn, sell_id).unwrap();
         assert_eq!(query_transactions(&conn, None, None, None, None, None).unwrap().len(), 1);
     }
+
+    #[test]
+    fn test_cas_identity_mismatch_and_specific_import_undo() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/003_portfolio_schema.sql"))).unwrap();
+
+        let tx1 = vec![sample_sip("2026-10-05", 50.0, 100.0, 5000.0, 0.25)];
+        import_cas_transactions_named(&mut conn, "cas_oct.pdf", "2026-10-01", "2026-10-31", b"pdf1", &tx1).unwrap();
+
+        let ok = detect_cas_identity_mismatches(&conn, "Navjot", "nav@test.com", "navjot", "NAV@TEST.COM", &["ABCDE1234F".into()]);
+        assert!(ok.is_empty());
+
+        let warns = detect_cas_identity_mismatches(&conn, "Navjot", "nav@test.com", "Other Person", "other@test.com", &["ZZZZZ9999Z".into()]);
+        assert_eq!(warns.len(), 3);
+
+        let tx2 = vec![sample_sip("2026-11-05", 40.0, 105.0, 4200.0, 0.21)];
+        import_cas_transactions_named(&mut conn, "cas_nov.pdf", "2026-11-01", "2026-11-30", b"pdf2", &tx2).unwrap();
+
+        let imports = list_cas_imports(&conn).unwrap();
+        assert_eq!(imports.len(), 2);
+        let nov_id = imports[0].id;
+        assert_eq!(imports[0].file_name, "cas_nov.pdf");
+
+        let (deleted, _, _) = undo_cas_import_by_id(&mut conn, nov_id).unwrap();
+        assert_eq!(deleted, 1);
+        assert_eq!(list_cas_imports(&conn).unwrap().len(), 1);
+        assert_eq!(query_transactions(&conn, None, None, None, None, None).unwrap().len(), 1);
+    }
 }
