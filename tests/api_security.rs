@@ -97,18 +97,19 @@ async fn test_write_isolation_and_immediate_revocation_eviction() {
     // Bob views Alice's dashboard (populates session shared_dbs cache)
     assert_eq!(env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await.0, StatusCode::OK);
 
-    // Even if Bob sends X-Portfolio-Owner: alice on POST /api/transactions,
-    // it writes ONLY to Bob's own portfolio, never Alice's!
+    // When X-Portfolio-Owner is set, both POST /api/transactions and POST /api/cas/upload
+    // must be rejected with 403 Forbidden so viewers never corrupt their own or owner's vault.
     let tx_body = json!({
         "folio_no":"555/01","amc_name":"PPFAS","isin":"INF879O01027","fund_name":"Parag Parikh Flexi Cap",
         "category":"Equity","tx_date":"2026-02-01","tx_type":"Purchase","units":10.0,"nav":100.0,"gross_amount":1000.0
     });
-    assert_eq!(env.req("POST", "/api/transactions", Some(bob_tok), Some("alice"), Some(tx_body)).await.0, StatusCode::OK);
+    assert_eq!(env.req("POST", "/api/transactions", Some(bob_tok), Some("alice"), Some(tx_body)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(env.req("POST", "/api/cas/upload", Some(bob_tok), Some("alice"), None).await.0, StatusCode::FORBIDDEN);
 
     let (_, alice_txs) = env.req("GET", "/api/transactions?days=0", Some(alice_tok), None, None).await;
     let (_, bob_txs) = env.req("GET", "/api/transactions?days=0", Some(bob_tok), None, None).await;
     assert_eq!(alice_txs.as_array().unwrap().len(), 0, "Alice's vault must remain untouched");
-    assert_eq!(bob_txs.as_array().unwrap().len(), 1, "Transaction must belong only to Bob");
+    assert_eq!(bob_txs.as_array().unwrap().len(), 0, "Bob's vault must also remain untouched");
 
     // Alice revokes Bob's share -> cached connection evicted immediately -> next read returns 403
     assert_eq!(env.req("DELETE", "/api/auth/shares/bob", Some(alice_tok), None, None).await.0, StatusCode::OK);

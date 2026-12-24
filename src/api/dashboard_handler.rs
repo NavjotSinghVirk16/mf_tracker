@@ -2,7 +2,7 @@ use axum::{Json, extract::State, http::StatusCode};
 
 use tracing::{debug, info};
 
-use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse, PortfolioViewer};
+use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer};
 use crate::models::analytics::{CapitalGainsResponse, DashboardResponse};
 use crate::repository::portfolio_repo;
 use crate::services::report_service;
@@ -176,6 +176,7 @@ pub async fn get_transactions(
 /// `POST /api/transactions`
 pub async fn create_transaction_handler(
     State(state): State<AppState>,
+    _guard: OwnerWriteGuard,
     auth: AuthenticatedUser,
     Json(payload): Json<portfolio_repo::ManualTransactionInput>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
@@ -198,6 +199,7 @@ pub async fn create_transaction_handler(
 /// `PUT /api/transactions/{id}`
 pub async fn update_transaction_handler(
     State(state): State<AppState>,
+    _guard: OwnerWriteGuard,
     auth: AuthenticatedUser,
     axum::extract::Path(tx_id): axum::extract::Path<i64>,
     Json(payload): Json<portfolio_repo::ManualTransactionInput>,
@@ -219,6 +221,7 @@ pub async fn update_transaction_handler(
 
 /// `DELETE /api/transactions/{id}`
 pub async fn delete_transaction_handler(
+    _guard: OwnerWriteGuard,
     auth: AuthenticatedUser,
     axum::extract::Path(tx_id): axum::extract::Path<i64>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {

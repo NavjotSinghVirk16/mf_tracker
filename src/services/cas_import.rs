@@ -4,8 +4,14 @@ use tracing::{debug, debug_span, trace, warn};
 
 use crate::parsers::casparser_adapter::parse_cas_pdf;
 use crate::repository::portfolio_repo::{
-    CasImportSummary, CasTransactionInput, import_cas_transactions,
+    CasImportSummary, CasTransactionInput, IdentityMismatch, detect_cas_identity_mismatches,
+    import_cas_transactions_named,
 };
+
+pub enum CasImportOutcome {
+    Imported(CasImportSummary),
+    MismatchWarning(Vec<IdentityMismatch>),
+}
 
 #[derive(Debug, Clone)]
 struct ResolvedScheme {
@@ -18,19 +24,32 @@ struct ResolvedScheme {
 pub fn process_and_import_cams_pdf(
     nav_conn: &Connection,
     portfolio_conn: &mut Connection,
+    file_name: &str,
     pdf_bytes: &[u8],
     pdf_password: Option<&str>,
-) -> Result<CasImportSummary, String> {
-    let _span = debug_span!(
-        "process_and_import_cams_pdf",
-        pdf_bytes = pdf_bytes.len(),
-        has_password = pdf_password.is_some()
-    )
-    .entered();
+    profile_name: &str,
+    profile_email: &str,
+    confirm_mismatch: bool,
+) -> Result<CasImportOutcome, String> {
+    let _span = debug_span!("process_and_import_cams_pdf", pdf_bytes = pdf_bytes.len()).entered();
     let parsed_stmt = parse_cas_pdf(pdf_bytes, pdf_password)?;
-
     if parsed_stmt.transactions.is_empty() {
         return Err("No mutual fund transactions were found in the uploaded CAS PDF".to_string());
+    }
+
+    if !confirm_mismatch {
+        let mut pans: Vec<String> = Vec::new();
+        for t in &parsed_stmt.transactions {
+            let p = t.pan.trim().to_uppercase();
+            if !p.is_empty() && !pans.contains(&p) { pans.push(p); }
+        }
+        let mismatches = detect_cas_identity_mismatches(
+            portfolio_conn, profile_name, profile_email,
+            &parsed_stmt.investor_name, &parsed_stmt.investor_email, &pans,
+        );
+        if !mismatches.is_empty() {
+            return Ok(CasImportOutcome::MismatchWarning(mismatches));
+        }
     }
 
     let mut isin_cache: HashMap<String, Option<ResolvedScheme>> = HashMap::new();
@@ -91,13 +110,15 @@ pub fn process_and_import_cams_pdf(
         enriched_txs = enriched_inputs.len(),
         "Completed CAS scheme enrichment; persisting to portfolio DB"
     );
-    import_cas_transactions(
+    let summary = import_cas_transactions_named(
         portfolio_conn,
+        file_name,
         &min_date,
         &max_date,
         pdf_bytes,
         &enriched_inputs,
-    )
+    )?;
+    Ok(CasImportOutcome::Imported(summary))
 }
 
 fn lookup_scheme_by_isin(nav_conn: &Connection, isin: &str) -> Option<ResolvedScheme> {

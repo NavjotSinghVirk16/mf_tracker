@@ -4,6 +4,7 @@
 
 CREATE TABLE IF NOT EXISTS cas_imports (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_name           TEXT NOT NULL DEFAULT '',
     statement_from      TEXT NOT NULL,
     statement_to        TEXT NOT NULL,
     file_hash           TEXT NOT NULL,
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     stt                 REAL NOT NULL DEFAULT 0.0,
     net_amount          REAL NOT NULL,
     balance_units       REAL,
+    cas_import_id       INTEGER,
     tx_fingerprint      TEXT NOT NULL UNIQUE,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (folio_id) REFERENCES folios(id) ON DELETE CASCADE

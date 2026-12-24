@@ -10,7 +10,7 @@ import { loadCapitalGains, switchTaxPane } from './tax.js';
 import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup } from './tax-lots.js';
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js?v=4';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
-import { exportExcel, handleCasUpload } from './import.js';
+import { exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js?v=5';
 
@@ -51,7 +51,10 @@ export async function switchTab(tab) {
             ? 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold text-blue-400 bg-bg/70 transition'
             : 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-slate-400 transition';
     });
-    if (tab === 'chart') {
+    if (tab === 'import') {
+        await refreshVaultSwitcher();
+        await loadCasImportHistory();
+    } else if (tab === 'chart') {
         await loadChartData();
         setTimeout(resizeChart, 80);
     } else if (tab === 'tax') {
@@ -87,7 +90,7 @@ Object.assign(window, {
     loadChartData, setChartPeriod, setChartInterval, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
-    openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload,
+    openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport,
     handleSaveProfile, handleChangePassword, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel,

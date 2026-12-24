@@ -19,7 +19,7 @@ use crate::api::{
         get_profile, login, logout, me, register, remove_portfolio_share, search_share_users,
         update_profile,
     },
-    cas_handler::upload_cas_pdf,
+    cas_handler::{delete_cas_import_handler, list_cas_imports_handler, upload_cas_pdf},
     dashboard_handler::{
         create_transaction_handler, delete_transaction_handler, export_portfolio_xlsx,
         get_capital_gains, get_dashboard, get_portfolio_history, get_transactions,
@@ -63,5 +63,7 @@ pub fn build_api_router(shared_state: AppState) -> Router {
         .route("/api/admin/maintenance/sql", post(run_admin_sql))
         .route("/api/admin/log-level", get(get_log_level).post(set_log_level))
         .route("/api/cas/upload", post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
+        .route("/api/cas/imports", get(list_cas_imports_handler))
+        .route("/api/cas/imports/{id}", delete(delete_cas_import_handler))
         .with_state(shared_state)
 }

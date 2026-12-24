@@ -4,7 +4,11 @@
         <p class="text-xs text-slate-400 mt-1">Idempotent SHA-256 deduplication—safe to upload overlapping or historical statements in any order.</p>
     </div>
 
-    <form onsubmit="handleCasUpload(event)" class="space-y-4">
+    <div id="casReadOnlyNotice" class="hidden rounded-xl p-3 text-xs border bg-amber-950/40 border-amber-500/40 text-amber-200">
+        CAS imports are disabled while viewing a shared portfolio. Switch back to your own vault to import statements.
+    </div>
+
+    <form id="casUploadForm" onsubmit="handleCasUpload(event)" class="space-y-4">
         <div>
             <label class="block text-xs text-slate-400 mb-1">CAS PDF File</label>
             <input id="casFileInput" type="file" accept="application/pdf" required
@@ -22,4 +26,26 @@
     </form>
 
     <div id="casUploadResult" class="hidden rounded-xl p-3.5 text-xs border"></div>
+
+    <div id="casHistoryWrap" class="pt-3 border-t border-border/80 space-y-2">
+        <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Imported CAS Statements</h3>
+            <button type="button" onclick="loadCasImportHistory()" class="text-[11px] text-blue-400 hover:underline">Refresh</button>
+        </div>
+        <div id="casHistoryList" class="space-y-1.5 text-xs"></div>
+    </div>
+</div>
+
+<div id="casMismatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-card border border-amber-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+        <div>
+            <h3 class="text-base font-bold text-amber-300">⚠️ CAS Identity Mismatch Detected</h3>
+            <p class="text-xs text-slate-300 mt-1">The investor details inside this CAS PDF do not match your existing vault records. Confirm only if you intentionally want to import this statement:</p>
+        </div>
+        <div id="casMismatchList" class="space-y-2 text-xs"></div>
+        <div class="flex justify-end gap-2 pt-1">
+            <button type="button" onclick="rejectCasMismatch()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300">Reject Import</button>
+            <button type="button" onclick="confirmCasMismatch()" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">Confirm &amp; Import Anyway</button>
+        </div>
+    </div>
 </div>

@@ -90,6 +90,33 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
     }
 }
 
+/// Guard for mutating endpoints: rejects requests with `403 Forbidden` if `X-Portfolio-Owner`
+/// targets another user's vault so a viewer can never accidentally write to their own vault.
+pub struct OwnerWriteGuard;
+
+impl FromRequestParts<AppState> for OwnerWriteGuard {
+    type Rejection = (StatusCode, Json<ErrorResponse>);
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let auth = AuthenticatedUser::from_request_parts(parts, state).await?;
+        let is_delegated = parts
+            .headers
+            .get("x-portfolio-owner")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_lowercase())
+            .is_some_and(|s| !s.is_empty() && s != auth.user_id);
+        if is_delegated {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(ErrorResponse {
+                    error: "Write operations and CAS imports are disabled while viewing a shared portfolio. Switch back to your own vault first.".to_string(),
+                }),
+            ));
+        }
+        Ok(OwnerWriteGuard)
+    }
+}
+
 /// Extractor for read-only routes: opens the caller's own portfolio OR an authorized
 /// shared owner's portfolio (when `X-Portfolio-Owner` header is passed) with `query_only = ON`.
 pub struct PortfolioViewer {

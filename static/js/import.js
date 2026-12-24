@@ -1,4 +1,4 @@
-import { apiFetch, escHtml } from './api.js';
+import { apiFetch, escHtml, isReadOnlyView } from './api.js';
 import { loadDashboard } from './overview.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
@@ -20,8 +20,12 @@ export async function exportExcel() {
     }
 }
 
-export async function handleCasUpload(e) {
-    e.preventDefault();
+export async function handleCasUpload(e, confirmMismatch = false) {
+    if (e) e.preventDefault();
+    if (isReadOnlyView()) {
+        alert('CAS imports are disabled while viewing a shared portfolio. Return to your own vault first.');
+        return;
+    }
     const btn = document.getElementById('casUploadBtn');
     const resBox = document.getElementById('casUploadResult');
     const fileInput = document.getElementById('casFileInput');
@@ -31,6 +35,7 @@ export async function handleCasUpload(e) {
     formData.append('file', fileInput.files[0]);
     const pwd = document.getElementById('casPdfPass').value.trim();
     if (pwd) formData.append('password', pwd);
+    if (confirmMismatch) formData.append('confirm_mismatch', 'true');
 
     setButtonBusy(btn, true, 'Parsing & Importing CAS...', 'Upload & Reconcile CAS');
     showBoxSpinner(resBox, 'Decrypting PDF, parsing transactions, and reconciling units... Please wait.');
@@ -39,6 +44,18 @@ export async function handleCasUpload(e) {
         const res = await apiFetch('/api/cas/upload', { method: 'POST', body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'CAS upload failed');
+        if (data.requires_confirmation) {
+            resBox.classList.add('hidden');
+            document.getElementById('casMismatchList').innerHTML = (data.mismatches || []).map(m =>
+                `<div class="bg-bg border border-border rounded-xl p-2.5">
+                    <div class="font-semibold text-amber-300">${escHtml(m.field)}</div>
+                    <div class="text-slate-400">Your Vault: <b class="text-slate-200">${escHtml(m.existing_value)}</b></div>
+                    <div class="text-slate-400">CAS PDF: <b class="text-rose-300">${escHtml(m.cas_value)}</b></div>
+                </div>`
+            ).join('');
+            document.getElementById('casMismatchModal')?.classList.remove('hidden');
+            return;
+        }
 
         const warnHtml = (data.reconciliation_warnings || []).length > 0
             ? `<div class="mt-2 pt-2 border-t border-amber-700/40 text-amber-300 space-y-1">
@@ -48,6 +65,7 @@ export async function handleCasUpload(e) {
             : '';
         resBox.className = 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
         resBox.innerHTML = `<div><b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).</div>${warnHtml}`;
+        await loadCasImportHistory();
         await loadDashboard();
     } catch (err) {
         resBox.className = 'rounded-xl p-3.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
@@ -55,5 +73,54 @@ export async function handleCasUpload(e) {
     } finally {
         setButtonBusy(btn, false, '', 'Upload & Reconcile CAS');
     }
+}
+
+export function rejectCasMismatch() {
+    document.getElementById('casMismatchModal')?.classList.add('hidden');
+    const resBox = document.getElementById('casUploadResult');
+    if (resBox) {
+        resBox.className = 'rounded-xl p-3.5 text-xs border bg-amber-950/40 border-amber-700/50 text-amber-200';
+        resBox.textContent = 'CAS import rejected due to identity mismatch. No transactions were added.';
+        resBox.classList.remove('hidden');
+    }
+}
+
+export async function confirmCasMismatch() {
+    document.getElementById('casMismatchModal')?.classList.add('hidden');
+    await handleCasUpload(null, true);
+}
+
+export async function loadCasImportHistory() {
+    const listEl = document.getElementById('casHistoryList');
+    if (!listEl || isReadOnlyView()) return;
+    const res = await apiFetch('/api/cas/imports');
+    if (!res.ok) return;
+    const items = await res.json();
+    listEl.innerHTML = items.length === 0
+        ? `<div class="text-slate-500">No CAS statements imported yet.</div>`
+        : items.map(c => `<div class="bg-bg border border-border rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+                <div class="font-semibold text-slate-200 truncate">${escHtml(c.file_name || `CAS Import #${c.id}`)}</div>
+                <div class="text-[11px] text-slate-400">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)} • <b>${c.active_tx_count}</b> linked tx(s) • ${escHtml(c.imported_at)}</div>
+            </div>
+            <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(c.file_name || `Import #${c.id}`)}')"
+                class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium shrink-0">
+                Undo Import
+            </button>
+        </div>`).join('');
+}
+
+export async function undoSpecificCasImport(id, label) {
+    if (isReadOnlyView()) return;
+    if (!confirm(`Undo '${label}'? All transactions inserted by this CAS import will be permanently removed.`)) return;
+    const resBox = document.getElementById('casUploadResult');
+    const res = await apiFetch(`/api/cas/imports/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    resBox.className = res.ok
+        ? 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300'
+        : 'rounded-xl p-3.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+    resBox.textContent = res.ok ? data.message : (data.error || 'Failed undoing CAS import');
+    resBox.classList.remove('hidden');
+    if (res.ok) { await loadCasImportHistory(); await loadDashboard(); }
 }
 

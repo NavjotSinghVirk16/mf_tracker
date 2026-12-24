@@ -73,6 +73,23 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(
     )))
     .map_err(|e| format!("Failed applying 003_portfolio_schema.sql: {}", e))?;
 
+    let cols: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(transactions);").map_err(|e| e.to_string())?;
+        let r = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        r
+    };
+    if !cols.iter().any(|c| c == "cas_import_id") {
+        let _ = conn.execute("ALTER TABLE transactions ADD COLUMN cas_import_id INTEGER;", []);
+    }
+    let ccols: Vec<String> = {
+        let mut cstmt = conn.prepare("PRAGMA table_info(cas_imports);").map_err(|e| e.to_string())?;
+        let r = cstmt.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        r
+    };
+    if !ccols.iter().any(|c| c == "file_name") {
+        let _ = conn.execute("ALTER TABLE cas_imports ADD COLUMN file_name TEXT NOT NULL DEFAULT '';", []);
+    }
+
     Ok(conn)
 }
 
@@ -209,6 +226,17 @@ pub fn import_cas_transactions(
     raw_pdf_bytes: &[u8],
     transactions: &[CasTransactionInput],
 ) -> Result<CasImportSummary, String> {
+    import_cas_transactions_named(conn, "", statement_from, statement_to, raw_pdf_bytes, transactions)
+}
+
+pub fn import_cas_transactions_named(
+    conn: &mut Connection,
+    file_name: &str,
+    statement_from: &str,
+    statement_to: &str,
+    raw_pdf_bytes: &[u8],
+    transactions: &[CasTransactionInput],
+) -> Result<CasImportSummary, String> {
     let mut file_hasher = Sha256::new();
     file_hasher.update(raw_pdf_bytes);
     let file_hash = hex::encode(file_hasher.finalize());
@@ -242,6 +270,14 @@ pub fn import_cas_transactions(
             .prepare_cached("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2")
             .map_err(|e| e.to_string())?;
 
+        tx.execute(
+            "INSERT INTO cas_imports (file_name, statement_from, statement_to, file_hash, inserted_count, skipped_count)
+             VALUES (?1, ?2, ?3, ?4, 0, 0)",
+            params![file_name.trim(), statement_from, statement_to, file_hash],
+        )
+        .map_err(|e| format!("Failed creating cas_imports row: {e}"))?;
+        let import_id = tx.last_insert_rowid();
+
         let mut insert_tx = tx
             .prepare_cached(
                 "
@@ -249,9 +285,9 @@ pub fn import_cas_transactions(
                     folio_id, isin, scheme_code, fund_name, category,
                     tx_date, tx_type, description, units, nav,
                     gross_amount, stamp_duty, stt, net_amount,
-                    balance_units, tx_fingerprint
+                    balance_units, cas_import_id, tx_fingerprint
                 )
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
                 ",
             )
             .map_err(|e| e.to_string())?;
@@ -307,6 +343,7 @@ pub fn import_cas_transactions(
                     item.stt,
                     item.net_amount,
                     item.balance_units,
+                    import_id,
                     fingerprint,
                 ])
                 .map_err(|e| format!("Transaction insert failed: {}", e))?;
@@ -335,20 +372,12 @@ pub fn import_cas_transactions(
         }
     }
 
+    let import_id = tx.last_insert_rowid();
     tx.execute(
-        "
-        INSERT INTO cas_imports (statement_from, statement_to, file_hash, inserted_count, skipped_count)
-        VALUES (?1, ?2, ?3, ?4, ?5)
-        ",
-        params![
-            statement_from,
-            statement_to,
-            file_hash,
-            inserted_count as i64,
-            skipped_duplicates as i64
-        ],
+        "UPDATE cas_imports SET inserted_count = ?1, skipped_count = ?2 WHERE id = ?3",
+        params![inserted_count as i64, skipped_duplicates as i64, import_id],
     )
-    .map_err(|e| format!("Failed recording cas_imports audit row: {}", e))?;
+    .map_err(|e| format!("Failed updating cas_imports counts: {}", e))?;
 
     tx.commit()
         .map_err(|e| format!("Failed committing portfolio transaction: {}", e))?;
@@ -706,6 +735,104 @@ pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), Strin
     if rows == 0 { return Err("Transaction not found".to_string()); }
     debug!(tx_id, "Deleted portfolio transaction");
     Ok(())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct IdentityMismatch {
+    pub field: String,
+    pub existing_value: String,
+    pub cas_value: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CasImportRecordDto {
+    pub id: i64,
+    pub file_name: String,
+    pub statement_from: String,
+    pub statement_to: String,
+    pub inserted_count: i64,
+    pub skipped_count: i64,
+    pub active_tx_count: i64,
+    pub imported_at: String,
+}
+
+pub fn detect_cas_identity_mismatches(
+    conn: &Connection,
+    profile_name: &str,
+    profile_email: &str,
+    cas_name: &str,
+    cas_email: &str,
+    cas_pans: &[String],
+) -> Vec<IdentityMismatch> {
+    let mut out = Vec::new();
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+
+    let mut known_names: Vec<String> = Vec::new();
+    if !profile_name.trim().is_empty() { known_names.push(profile_name.trim().to_string()); }
+    if let Ok(mut st) = conn.prepare("SELECT DISTINCT investor_name FROM folios WHERE TRIM(investor_name) != ''") {
+        if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) {
+            for n in rows.flatten() { if !known_names.iter().any(|x| norm(x) == norm(&n)) { known_names.push(n); } }
+        }
+    }
+    if !cas_name.trim().is_empty() && !known_names.is_empty() && !known_names.iter().any(|n| norm(n) == norm(cas_name)) {
+        out.push(IdentityMismatch { field: "Investor Name".into(), existing_value: known_names.join(" / "), cas_value: cas_name.trim().to_string() });
+    }
+    if !cas_email.trim().is_empty() && !profile_email.trim().is_empty() && norm(cas_email) != norm(profile_email) {
+        out.push(IdentityMismatch { field: "Email Address".into(), existing_value: profile_email.trim().to_string(), cas_value: cas_email.trim().to_string() });
+    }
+    let mut known_pans: Vec<String> = Vec::new();
+    if let Ok(mut st) = conn.prepare("SELECT DISTINCT UPPER(TRIM(pan)) FROM folios WHERE TRIM(pan) != ''") {
+        if let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0)) { known_pans.extend(rows.flatten()); }
+    }
+    if !known_pans.is_empty() {
+        for p in cas_pans {
+            let up = p.trim().to_uppercase();
+            if !up.is_empty() && !known_pans.contains(&up) {
+                out.push(IdentityMismatch { field: "PAN".into(), existing_value: known_pans.join(", "), cas_value: up });
+            }
+        }
+    }
+    out
+}
+
+pub fn list_cas_imports(conn: &Connection) -> Result<Vec<CasImportRecordDto>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT c.id, c.file_name, c.statement_from, c.statement_to, c.inserted_count, c.skipped_count,
+                    (SELECT COUNT(*) FROM transactions t WHERE t.cas_import_id = c.id) AS active_tx_count,
+                    c.imported_at
+             FROM cas_imports c ORDER BY c.id DESC LIMIT 25",
+        )
+        .map_err(|e| format!("Failed querying CAS imports: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(CasImportRecordDto {
+                id: r.get(0)?,
+                file_name: r.get(1)?,
+                statement_from: r.get(2)?,
+                statement_to: r.get(3)?,
+                inserted_count: r.get(4)?,
+                skipped_count: r.get(5)?,
+                active_tx_count: r.get(6)?,
+                imported_at: r.get(7)?,
+            })
+        })
+        .map_err(|e| format!("Failed reading CAS imports: {e}"))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn undo_cas_import_by_id(conn: &mut Connection, import_id: i64) -> Result<(usize, String, String), String> {
+    let rec: Option<(String, String)> = conn
+        .query_row("SELECT statement_from, statement_to FROM cas_imports WHERE id = ?1", params![import_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(|e| format!("Failed looking up CAS import #{import_id}: {e}"))?;
+    let (from_dt, to_dt) = rec.ok_or_else(|| format!("CAS import #{import_id} not found"))?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let deleted = tx.execute("DELETE FROM transactions WHERE cas_import_id = ?1", params![import_id]).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM cas_imports WHERE id = ?1", params![import_id]).map_err(|e| e.to_string())?;
+    let _ = tx.execute("DELETE FROM folios WHERE id NOT IN (SELECT DISTINCT folio_id FROM transactions)", []);
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok((deleted, from_dt, to_dt))
 }
 
 #[cfg(test)]

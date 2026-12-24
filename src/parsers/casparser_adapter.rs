@@ -18,6 +18,7 @@ pub struct ParsedCasStatement {
     pub statement_from: String,
     pub statement_to: String,
     pub investor_name: String,
+    pub investor_email: String,
     pub transactions: Vec<CasTransactionInput>,
 }
 
@@ -158,6 +159,8 @@ struct StatementPeriodJson {
 struct InvestorInfoJson {
     #[serde(default, deserialize_with = "de_string_or_null")]
     name: String,
+    #[serde(default, deserialize_with = "de_string_or_null")]
+    email: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -316,6 +319,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
     })?;
 
     let investor_name = root.investor_info.name.trim().to_string();
+    let investor_email = root.investor_info.email.trim().to_lowercase();
     let statement_from = normalize_date_str(&root.statement_period.from)
         .unwrap_or_else(|| root.statement_period.from.trim().to_string());
     let statement_to = normalize_date_str(&root.statement_period.to)
@@ -446,6 +450,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
         statement_from,
         statement_to,
         investor_name,
+        investor_email,
         transactions,
     })
 }
