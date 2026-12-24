@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, escHtml } from './api.js';
+import { apiFetch, fmtINR, escHtml, isReadOnlyView } from './api.js';
 import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcTxGroups } from './tx-sort.js?v=2';
 import { setTxCrudRows } from './tx-crud.js';
 
@@ -96,6 +96,8 @@ export function renderTransactionsExplorer() {
     const countEl = document.getElementById('txExplorerCount');
     if (!listEl) return;
 
+    const ro = isReadOnlyView();
+    document.querySelector('button[onclick="openTxModal()"]')?.classList.toggle('hidden', ro);
     const sortMetric = document.getElementById('txSortSelect')?.value || 'date';
     const q = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
     const counts = { all: 0, purchase: 0, redemption: 0, reversal: 0, other: 0 };
@@ -147,8 +149,8 @@ export function renderTransactionsExplorer() {
                 <div class="flex items-center gap-1.5 shrink-0">
                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${escHtml(t.tx_type)}</span>
                     <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
-                    <button type="button" onclick="openTxModal(${t.id})" title="Edit" class="px-1.5 py-0.5 rounded bg-bg hover:bg-cardHover border border-border text-[10px] text-slate-300">✎</button>
-                    <button type="button" onclick="deleteTxEntry(${t.id})" title="Delete" class="px-1.5 py-0.5 rounded bg-bg hover:bg-red-950/50 border border-border text-[10px] text-red-400">✕</button>
+                    ${ro ? '' : `<button type="button" onclick="openTxModal(${t.id})" title="Edit" class="px-1.5 py-0.5 rounded bg-bg hover:bg-cardHover border border-border text-[10px] text-slate-300">✎</button>
+                    <button type="button" onclick="deleteTxEntry(${t.id})" title="Delete" class="px-1.5 py-0.5 rounded bg-bg hover:bg-red-950/50 border border-border text-[10px] text-red-400">✕</button>`}
                 </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-border/50">

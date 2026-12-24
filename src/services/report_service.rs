@@ -2279,4 +2279,35 @@ mod tests {
         assert!((resp.overall_realised_gain - 2249.83).abs() < 1e-2);
         assert!((resp.overall_gain - 2749.83).abs() < 1e-2);
     }
+
+    #[test]
+    fn test_failed_sip_reversal_and_portfolio_history_series() {
+        let mut nav_by_code = HashMap::new();
+        nav_by_code.insert(122639, NavSnapshot { latest_nav: 110.0, prev_nav: 108.0 });
+
+        let mut rev_tx = make_tx("101/01", "INF879O01027", Some(122639), "PPFAS Flexi Cap", "Equity", "2026-01-12", "Redemption", -50.0, 100.0, -5000.0, 0.0, 0.0, -5000.0);
+        rev_tx.description = "ECS Return - Payment not received".to_string();
+
+        let txs = vec![
+            make_tx("101/01", "INF879O01027", Some(122639), "PPFAS Flexi Cap", "Equity", "2026-01-10", "SIP", 50.0, 100.0, 5000.0, 0.0, 0.0, 5000.0),
+            rev_tx,
+            make_tx("101/01", "INF879O01027", Some(122639), "PPFAS Flexi Cap", "Equity", "2026-02-10", "SIP", 100.0, 100.0, 10000.0, 0.0, 0.0, 10000.0),
+        ];
+
+        let dash = calculate_dashboard(&txs, &nav_by_code, &HashMap::new());
+        assert!((dash.overall_invested - 10000.0).abs() < 1e-2);
+        assert!((dash.overall_realised_gain - 0.0).abs() < 1e-2);
+
+        let mut hists = HashMap::new();
+        let mut h = std::collections::BTreeMap::new();
+        h.insert(NaiveDate::from_ymd_opt(2026, 2, 10).unwrap(), 100.0);
+        h.insert(NaiveDate::from_ymd_opt(2026, 2, 20).unwrap(), 110.0);
+        hists.insert("INF879O01027".to_string(), h);
+
+        let hist_resp = calculate_portfolio_history(&txs, &hists, &crate::models::analytics::PortfolioHistoryParams {
+            from: Some("2026-02-10".into()), to: Some("2026-02-20".into()), interval: Some("weekly".into()), ..Default::default()
+        }).unwrap();
+        assert_eq!(hist_resp.applied_interval, "weekly");
+        assert!((hist_resp.summary.ending_value - 11000.0).abs() < 1e-2);
+    }
 }

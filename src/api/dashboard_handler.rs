@@ -2,7 +2,7 @@ use axum::{Json, extract::State, http::StatusCode};
 
 use tracing::{debug, info};
 
-use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse};
+use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse, PortfolioViewer};
 use crate::models::analytics::{CapitalGainsResponse, DashboardResponse};
 use crate::repository::portfolio_repo;
 use crate::services::report_service;
@@ -14,10 +14,11 @@ use crate::state::AppState;
 /// trading-day NAVs, and computes live holdings valuations, exited funds, 1-day change, and XIRR.
 pub async fn get_dashboard(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
 ) -> Result<Json<DashboardResponse>, (StatusCode, Json<ErrorResponse>)> {
     let state_clone = state.clone();
-    let portfolio_db = auth.portfolio_db.clone();
+    let portfolio_db = viewer.portfolio_db.clone();
+    let is_ro = viewer.is_read_only;
 
     let dashboard_data =
         tokio::task::spawn_blocking(move || -> Result<DashboardResponse, String> {
@@ -26,7 +27,9 @@ pub async fn get_dashboard(
                 .map_err(|_| "User portfolio database lock poisoned".to_string())?;
             let nav_conn = state_clone.open_readonly_nav()?;
 
-            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            if !is_ro {
+                let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            }
             let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
             let (nav_by_code, nav_by_isin) =
                 report_service::fetch_nav_snapshots(&nav_conn, &transactions)?;
@@ -38,28 +41,10 @@ pub async fn get_dashboard(
             ))
         })
         .await
-        .map_err(|_| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse {
-                    error: "Dashboard calculation worker failed".to_string(),
-                }),
-            )
-        })?
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ErrorResponse { error: e }),
-            )
-        })?;
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Dashboard calculation worker failed".into() })))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
 
-    debug!(
-        user_id = %auth.user_id,
-        active_funds = dashboard_data.funds.len(),
-        exited_funds = dashboard_data.exited_funds.len(),
-        current_value = dashboard_data.overall_current_value,
-        "Computed dashboard summary"
-    );
+    debug!(viewer = %viewer.viewer_user_id, target = %viewer.target_user_id, "Computed dashboard summary");
     Ok(Json(dashboard_data))
 }
 
@@ -77,11 +62,15 @@ pub struct CapitalGainsParams {
 /// Equity LTCG tax-harvesting candidates.
 pub async fn get_capital_gains(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
     axum::extract::Query(q): axum::extract::Query<CapitalGainsParams>,
 ) -> Result<Json<CapitalGainsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    if !viewer.scopes.can_tax {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Owner has not granted Tax & Capital Gains access".into() })));
+    }
     let state_clone = state.clone();
-    let portfolio_db = auth.portfolio_db.clone();
+    let portfolio_db = viewer.portfolio_db.clone();
+    let is_ro = viewer.is_read_only;
     let fy_filter = q.fy;
     let custom_limit = q.limit;
 
@@ -91,7 +80,9 @@ pub async fn get_capital_gains(
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
         let nav_conn = state_clone.open_readonly_nav()?;
 
-        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        if !is_ro {
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        }
         let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
         let (nav_by_code, nav_by_isin) =
             report_service::fetch_nav_snapshots(&nav_conn, &transactions)?;
@@ -134,13 +125,16 @@ pub struct TransactionFilterParams {
 
 /// `GET /api/transactions?days=45`
 pub async fn get_transactions(
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
     axum::extract::Query(q): axum::extract::Query<TransactionFilterParams>,
 ) -> Result<
     Json<Vec<crate::repository::portfolio_repo::TransactionRow>>,
     (StatusCode, Json<ErrorResponse>),
 > {
-    let portfolio_db = auth.portfolio_db.clone();
+    if !viewer.scopes.can_transactions {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Owner has not granted Transactions Ledger access".into() })));
+    }
+    let portfolio_db = viewer.portfolio_db.clone();
     let days = if q.days.is_none() && q.from.is_none() && q.to.is_none() {
         Some(30)
     } else {
@@ -250,15 +244,19 @@ pub struct ExportParams {
 /// with live formulas, merged Folio/ISIN/Fund headers, and daily rolling XIRR.
 pub async fn export_portfolio_xlsx(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
     axum::extract::Query(q): axum::extract::Query<ExportParams>,
 ) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
+    if !viewer.scopes.can_export {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Owner has not granted Excel export access".into() })));
+    }
     use axum::http::header;
     use axum::response::IntoResponse;
 
     let state_clone = state.clone();
-    let portfolio_db = auth.portfolio_db.clone();
-    let user_id = auth.user_id.clone();
+    let portfolio_db = viewer.portfolio_db.clone();
+    let user_id = viewer.target_user_id.clone();
+    let is_ro = viewer.is_read_only;
 
     let xlsx_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         let mut port_conn = portfolio_db
@@ -266,7 +264,9 @@ pub async fn export_portfolio_xlsx(
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
         let nav_conn = state_clone.open_readonly_nav()?;
 
-        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        if !is_ro {
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+        }
         let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
         let nav_histories =
             crate::services::export_service::fetch_full_nav_histories(&nav_conn, &transactions)?;
@@ -312,14 +312,18 @@ pub async fn export_portfolio_xlsx(
 /// `GET /api/portfolio-history`
 pub async fn get_portfolio_history(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
     axum::extract::Query(q): axum::extract::Query<crate::models::analytics::PortfolioHistoryParams>,
 ) -> Result<
     Json<crate::models::analytics::PortfolioHistoryResponse>,
     (StatusCode, Json<ErrorResponse>),
 > {
+    if !viewer.scopes.can_chart {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Owner has not granted Analytics Chart access".into() })));
+    }
     let state_clone = state.clone();
-    let portfolio_db = auth.portfolio_db.clone();
+    let portfolio_db = viewer.portfolio_db.clone();
+    let is_ro = viewer.is_read_only;
 
     let history_resp = tokio::task::spawn_blocking(
         move || -> Result<crate::models::analytics::PortfolioHistoryResponse, String> {
@@ -328,7 +332,9 @@ pub async fn get_portfolio_history(
                 .map_err(|_| "User portfolio database lock poisoned".to_string())?;
             let nav_conn = state_clone.open_readonly_nav()?;
 
-            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            if !is_ro {
+                let _ = portfolio_repo::backfill_missing_scheme_codes(&mut port_conn, &nav_conn);
+            }
             let transactions = report_service::load_all_portfolio_transactions(&port_conn)?;
             let nav_histories = crate::services::export_service::fetch_full_nav_histories(
                 &nav_conn,

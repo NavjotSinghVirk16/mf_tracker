@@ -144,6 +144,8 @@
             </nav>
 
             <div id="headerActions" class="hidden flex items-center gap-2">
+                <select id="vaultSwitcherSelect" onchange="switchViewingVault(this.value)" style="color-scheme: dark;"
+                    class="hidden px-2.5 py-1 rounded-lg bg-bg border border-border text-xs font-semibold text-slate-200 focus:outline-none focus:border-blue-500"></select>
                 <span id="headerRoleBadge"
                     class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[11px] font-semibold uppercase"></span>
                 <button onclick="exportExcel()" id="btnExportXlsx"
@@ -241,6 +243,15 @@
 
     <!-- APP VIEW (Partials loaded dynamically into each section) -->
     <main id="appView" class="hidden w-full px-2 sm:px-4 lg:px-6 xl:px-8 pt-2.5 space-y-3.5">
+        <div id="mobileVaultBar" class="hidden md:hidden flex items-center justify-between gap-2 bg-card border border-border rounded-xl px-3 py-1.5 text-xs">
+            <span class="text-slate-400 font-medium">Active Vault:</span>
+            <select id="mobileVaultSwitcherSelect" onchange="switchViewingVault(this.value)" style="color-scheme: dark;"
+                class="px-2.5 py-1 rounded-lg bg-bg border border-border text-xs font-semibold text-slate-200 focus:outline-none focus:border-blue-500"></select>
+        </div>
+        <div id="readOnlyBanner" class="hidden bg-amber-950/50 border border-amber-500/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+            <span>👁️ <b>Read-Only Mode:</b> Viewing <b id="readOnlyOwnerLabel">@owner</b>'s portfolio. Modifications and CAS imports are disabled.</span>
+            <button type="button" onclick="switchViewingVault('')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-semibold text-amber-100">Return to My Vault</button>
+        </div>
         <section id="section-overview" class="space-y-3.5"></section>
         <section id="section-chart" class="hidden space-y-3"></section>
         <section id="section-tax" class="hidden space-y-3.5"></section>
@@ -276,6 +287,41 @@
                         class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 font-semibold text-xs text-white">
                         Reset & Re-Encrypt Vault
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- APPROVE SHARE REQUEST MODAL (Requires Username + Password) -->
+    <div id="approveShareModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-card border border-border rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div>
+                <h3 class="text-base font-bold">Authorize Read-Only Access</h3>
+                <p id="approveModalSubtitle" class="text-xs text-slate-400 mt-0.5"></p>
+            </div>
+            <form onsubmit="submitApproveShareRequest(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="approveRequesterId" />
+                <div class="bg-bg border border-border rounded-xl p-2.5 space-y-1.5">
+                    <div class="text-[11px] text-slate-400">Approved Permissions (Overview always included):</div>
+                    <div class="flex flex-wrap gap-3 text-[11px] text-slate-200">
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="apScChart" type="checkbox" checked /><span>Chart</span></label>
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="apScTax" type="checkbox" checked /><span>Tax</span></label>
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="apScTx" type="checkbox" checked /><span>Transactions</span></label>
+                        <label class="flex items-center gap-1 cursor-pointer"><input id="apScExport" type="checkbox" checked /><span>Export</span></label>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Confirm Your Username / User ID</label>
+                    <input id="approveConfirmUser" type="text" required autocomplete="username" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm" />
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Confirm Your Password</label>
+                    <input id="approveConfirmPass" type="password" required autocomplete="current-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm" />
+                </div>
+                <div id="approveModalErr" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeApproveShareModal()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300">Cancel</button>
+                    <button type="submit" id="btnConfirmApproveShare" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-xs text-white">Verify &amp; Approve</button>
                 </div>
             </form>
         </div>

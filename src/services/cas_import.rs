@@ -1,6 +1,6 @@
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
-use tracing::{debug, debug_span, info, trace, warn};
+use tracing::{debug, debug_span, trace, warn};
 
 use crate::parsers::casparser_adapter::parse_cas_pdf;
 use crate::repository::portfolio_repo::{

@@ -25,8 +25,11 @@ use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, reload, util::Sub
 
 use crate::api::{
     auth_handler::{
-        admin_delete_user, admin_list_users, admin_reset_user_password, admin_update_user_role,
-        change_password, get_profile, login, logout, me, register, update_profile,
+        add_portfolio_share, admin_delete_user, admin_list_users, admin_reset_user_password,
+        admin_update_user_role, approve_share_request_handler, change_password,
+        create_share_request_handler, decline_share_request_handler, get_portfolio_shares,
+        get_profile, login, logout, me, register, remove_portfolio_share, search_share_users,
+        update_profile,
     },
     cas_handler::upload_cas_pdf,
     dashboard_handler::{
@@ -155,6 +158,12 @@ async fn main() {
         .route("/api/portfolio-history", get(get_portfolio_history))
         .route("/api/auth/profile", get(get_profile).post(update_profile))
         .route("/api/auth/change-password", post(change_password))
+        .route("/api/auth/shares", get(get_portfolio_shares).post(add_portfolio_share))
+        .route("/api/auth/shares/{viewer_id}", delete(remove_portfolio_share))
+        .route("/api/auth/users/search", get(search_share_users))
+        .route("/api/auth/share-requests", post(create_share_request_handler))
+        .route("/api/auth/share-requests/{requester_id}/approve", post(approve_share_request_handler))
+        .route("/api/auth/share-requests/{user_id}", delete(decline_share_request_handler))
         // Admin-only user management & DB maintenance endpoints
         .route("/api/admin/users", get(admin_list_users))
         .route("/api/admin/users/{user_id}", delete(admin_delete_user))

@@ -953,4 +953,43 @@ mod tests {
         assert!(rows.iter().any(|r| r.isin == "INF879O01035"));
         assert!(rows.iter().any(|r| r.isin == "INF879O01043"));
     }
+
+    #[test]
+    fn test_manual_tx_crud_reconciliation_and_account_stats() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/003_portfolio_schema.sql"))).unwrap();
+
+        let buy_id = create_manual_transaction(&mut conn, &ManualTransactionInput {
+            folio_no: "9001/11".into(), amc_name: "HDFC MF".into(), isin: "INF179K01XQ0".into(),
+            fund_name: "HDFC Mid Cap".into(), category: "Equity".into(), tx_date: "2026-01-10".into(),
+            tx_type: "Purchase".into(), description: "Manual buy".into(),
+            units: 50.0, nav: 200.0, gross_amount: 10000.0, stamp_duty: 0.5, stt: 0.0,
+        }).unwrap();
+
+        let sell_id = create_manual_transaction(&mut conn, &ManualTransactionInput {
+            folio_no: "9001/11".into(), amc_name: "HDFC MF".into(), isin: "INF179K01XQ0".into(),
+            fund_name: "HDFC Mid Cap".into(), category: "Equity".into(), tx_date: "2026-02-10".into(),
+            tx_type: "Redemption".into(), description: "Partial sell".into(),
+            units: 10.0, nav: 220.0, gross_amount: 2200.0, stamp_duty: 0.0, stt: 0.22,
+        }).unwrap();
+
+        let rows = query_transactions(&conn, None, None, None, None, None).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!((rows[0].units - (-10.0)).abs() < 1e-6);
+        assert!((rows[0].net_amount - (-2199.78)).abs() < 1e-6);
+
+        update_transaction(&mut conn, buy_id, &ManualTransactionInput {
+            folio_no: "9001/11".into(), amc_name: "HDFC MF".into(), isin: "INF179K01XQ0".into(),
+            fund_name: "HDFC Mid Cap".into(), category: "Equity".into(), tx_date: "2026-01-10".into(),
+            tx_type: "Purchase".into(), description: "Edited buy".into(),
+            units: 60.0, nav: 200.0, gross_amount: 12000.0, stamp_duty: 0.6, stt: 0.0,
+        }).unwrap();
+
+        let stats = get_portfolio_account_stats(&conn).unwrap();
+        assert_eq!(stats.total_folios, 1);
+        assert_eq!(stats.total_transactions, 2);
+
+        delete_transaction(&mut conn, sell_id).unwrap();
+        assert_eq!(query_transactions(&conn, None, None, None, None, None).unwrap().len(), 1);
+    }
 }

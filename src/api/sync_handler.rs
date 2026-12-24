@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use tracing::{debug, info};
 
-use crate::api::auth_handler::{AdminUser, AuthenticatedUser, ErrorResponse};
+use crate::api::auth_handler::{AdminUser, AuthenticatedUser, ErrorResponse, PortfolioViewer};
 use crate::repository::nav_repo::{self, SyncHealthReport};
 use crate::repository::portfolio_repo;
 use crate::services::nav_sync::{BackfillRequest, BackfillSummary, SyncCoordinator};
@@ -53,10 +53,11 @@ pub async fn stream_nav_events(
 /// and staleness warnings (>5 days) for any schemes held in the portfolio.
 pub async fn get_sync_health(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    viewer: PortfolioViewer,
 ) -> Result<Json<SyncHealthReport>, (StatusCode, Json<ErrorResponse>)> {
     let state_clone = state.clone();
-    let portfolio_db = auth.portfolio_db.clone();
+    let portfolio_db = viewer.portfolio_db.clone();
+    let is_ro = viewer.is_read_only;
     let today_ist = SyncCoordinator::today_ist();
 
     let report = tokio::task::spawn_blocking(move || -> Result<SyncHealthReport, String> {
@@ -65,7 +66,9 @@ pub async fn get_sync_health(
             .map_err(|_| "User portfolio database lock poisoned".to_string())?;
         let nconn = state_clone.open_readonly_nav()?;
 
-        let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+        if !is_ro {
+            let _ = portfolio_repo::backfill_missing_scheme_codes(&mut pconn, &nconn);
+        }
 
         let mut stmt = pconn
             .prepare(

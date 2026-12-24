@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use rand::{RngCore, rngs::OsRng};
 use rusqlite::Connection;
 use tokio::sync::broadcast;
-use tracing::{debug, info, trace, warn};
+use tracing::{info, trace, warn};
 
 use crate::services::nav_sync::SyncCoordinator;
 
@@ -17,6 +17,7 @@ const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60); // 12 hours
 pub struct SessionEntry {
     pub user_id: String,
     pub portfolio_db: Arc<Mutex<Connection>>,
+    pub shared_dbs: HashMap<String, Arc<Mutex<Connection>>>,
     pub expires_at: Instant,
 }
 
@@ -108,6 +109,7 @@ impl AppState {
         let entry = SessionEntry {
             user_id,
             portfolio_db: Arc::new(Mutex::new(portfolio_conn)),
+            shared_dbs: HashMap::new(),
             expires_at: Instant::now() + SESSION_TTL,
         };
 
@@ -151,6 +153,31 @@ impl AppState {
     pub fn revoke_other_sessions(&self, user_id: &str, keep_token: &str) {
         if let Ok(mut map) = self.sessions.write() {
             map.retain(|tok, entry| entry.user_id != user_id || tok == keep_token);
+        }
+    }
+
+    pub fn get_cached_shared_db(&self, token: &str, owner_id: &str) -> Option<Arc<Mutex<Connection>>> {
+        let map = self.sessions.read().ok()?;
+        map.get(token)?.shared_dbs.get(owner_id).cloned()
+    }
+
+    pub fn cache_shared_db(&self, token: &str, owner_id: String, conn: Connection) -> Arc<Mutex<Connection>> {
+        let arc = Arc::new(Mutex::new(conn));
+        if let Ok(mut map) = self.sessions.write() {
+            if let Some(entry) = map.get_mut(token) {
+                entry.shared_dbs.insert(owner_id, arc.clone());
+            }
+        }
+        arc
+    }
+
+    pub fn evict_shared_access(&self, owner_id: &str, viewer_id: &str) {
+        if let Ok(mut map) = self.sessions.write() {
+            for entry in map.values_mut() {
+                if entry.user_id == viewer_id {
+                    entry.shared_dbs.remove(owner_id);
+                }
+            }
         }
     }
 }

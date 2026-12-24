@@ -87,8 +87,8 @@ async function loadDrawerTransactions(isin, folio) {
     const params = new URLSearchParams({ days: '0', isin, folio });
     const res = await apiFetch(`/api/transactions?${params.toString()}`);
     if (!res.ok) {
-        mfLog.warn('Drawer', `Failed loading transactions for ${isin} (${folio}): HTTP ${res.status}`);
-        if (listEl) listEl.innerHTML = `<div class="text-red-400">Failed to load transactions.</div>`;
+        const msg = res.status === 403 ? 'Transaction history hidden by portfolio owner.' : 'Failed to load transactions.';
+        if (listEl) listEl.innerHTML = `<div class="text-slate-400">${msg}</div>`;
         return;
     }
     drawerRows = await res.json();

@@ -13,6 +13,82 @@ export function applyRolePermissions() {
     document.getElementById('btnSubtabMaintenance')?.classList.toggle('hidden', !isAdmin);
 }
 
+export async function refreshVaultSwitcher() {
+    const res = await apiFetch('/api/auth/shares');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.sharedWithMe = data.shared_with_me || [];
+    if (state.viewingOwner && !state.sharedWithMe.some(s => s.user_id === state.viewingOwner)) {
+        state.viewingOwner = '';
+        sessionStorage.removeItem('mf_viewing_owner');
+    }
+    const optsHtml = `<option value="">My Vault (@${escHtml(state.user.user_id)})</option>` +
+        state.sharedWithMe.map(s => `<option value="${escHtml(s.user_id)}" ${state.viewingOwner === s.user_id ? 'selected' : ''}>👁️ @${escHtml(s.user_id)} (Read-Only)</option>`).join('');
+    ['vaultSwitcherSelect', 'mobileVaultSwitcherSelect'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.classList.toggle('hidden', state.sharedWithMe.length === 0); el.innerHTML = optsHtml; }
+    });
+    document.getElementById('mobileVaultBar')?.classList.toggle('hidden', state.sharedWithMe.length === 0);
+    const activeShare = state.sharedWithMe.find(s => s.user_id === state.viewingOwner);
+    const ro = Boolean(activeShare);
+    const sc = ro ? activeShare.scopes : { can_chart: true, can_tax: true, can_transactions: true, can_export: true };
+    document.getElementById('readOnlyBanner')?.classList.toggle('hidden', !ro);
+    const lbl = document.getElementById('readOnlyOwnerLabel');
+    if (lbl && ro) lbl.textContent = `@${state.viewingOwner}`;
+    document.querySelectorAll('[data-tab="import"]').forEach(el => el.classList.toggle('hidden', ro));
+    document.querySelectorAll('[data-tab="chart"]').forEach(el => el.classList.toggle('hidden', !sc.can_chart));
+    document.querySelectorAll('[data-tab="tax"]').forEach(el => el.classList.toggle('hidden', !sc.can_tax));
+    document.querySelectorAll('[data-tab="transactions"]').forEach(el => el.classList.toggle('hidden', !sc.can_transactions));
+    document.getElementById('btnExportXlsx')?.classList.toggle('hidden', !sc.can_export);
+
+    cachedOutgoingShares = data.shared_by_me || [];
+    cachedIncomingRequests = data.incoming_requests || [];
+    const reqWrap = document.getElementById('incomingRequestsWrap');
+    const reqList = document.getElementById('incomingRequestsList');
+    if (reqWrap && reqList) {
+        reqWrap.classList.toggle('hidden', cachedIncomingRequests.length === 0);
+        reqList.innerHTML = cachedIncomingRequests.map(r => `<div class="bg-amber-950/30 border border-amber-500/40 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span><b>@${escHtml(r.user_id)}</b> ${r.display_name ? `(${escHtml(r.display_name)})` : ''} requested view access</span>
+            <div class="flex gap-1.5">
+              <button type="button" onclick="openApproveShareModal('${escHtml(r.user_id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]">Approve</button>
+              <button type="button" onclick="declineOrCancelRequest('${escHtml(r.user_id)}')" class="px-2.5 py-1 rounded-lg bg-red-600/20 text-red-300 border border-red-500/30 text-[11px]">Decline</button>
+            </div></div>`).join('');
+    }
+    const outReqEl = document.getElementById('outgoingRequestsList');
+    if (outReqEl) {
+        outReqEl.innerHTML = (data.outgoing_requests || []).map(r => `<div class="bg-bg border border-border rounded-xl px-3 py-2 flex items-center justify-between">
+            <span>Pending request to <b>@${escHtml(r.user_id)}</b></span>
+            <button type="button" onclick="declineOrCancelRequest('${escHtml(r.user_id)}')" class="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 text-[11px]">Cancel</button></div>`).join('');
+    }
+    const outEl = document.getElementById('outgoingSharesList');
+    if (outEl) {
+        const out = cachedOutgoingShares;
+        outEl.innerHTML = out.length === 0
+            ? `<div class="text-slate-500">No users currently have read-only access to your vault.</div>`
+            : out.map(u => {
+                const s = u.scopes || {};
+                const chk = (k, label) => `<label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${s[k] ? 'checked' : ''} onchange="updateShareScope('${escHtml(u.user_id)}','${k}',this.checked)" /><span>${label}</span></label>`;
+                return `<div class="bg-bg border border-border rounded-xl p-2.5 space-y-1.5">
+                  <div class="flex items-center justify-between">
+                    <span><b>@${escHtml(u.user_id)}</b> ${u.display_name ? `(${escHtml(u.display_name)})` : ''}</span>
+                    <button type="button" onclick="revokeShareUser('${escHtml(u.user_id)}')" class="px-2 py-0.5 rounded-lg bg-red-600/20 text-red-300 border border-red-500/30 text-[11px]">Revoke</button>
+                  </div>
+                  <div class="flex flex-wrap gap-3 text-[11px] text-slate-300 pt-1 border-t border-border/50">
+                    ${chk('can_chart', 'Chart')}${chk('can_tax', 'Tax')}${chk('can_transactions', 'Transactions')}${chk('can_export', 'Export')}
+                  </div></div>`;
+            }).join('');
+    }
+    const inWrap = document.getElementById('incomingSharesWrap');
+    const inEl = document.getElementById('incomingSharesList');
+    if (inWrap && inEl) {
+        inWrap.classList.toggle('hidden', state.sharedWithMe.length === 0);
+        inEl.innerHTML = state.sharedWithMe.map(u => `<div class="bg-bg border border-border rounded-xl px-3 py-2 flex items-center justify-between">
+            <span><b>@${escHtml(u.user_id)}</b> ${u.display_name ? `(${escHtml(u.display_name)})` : ''}</span>
+            <button type="button" onclick="switchViewingVault('${escHtml(u.user_id)}')" class="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[11px]">View Portfolio</button>
+        </div>`).join('');
+    }
+}
+
 export async function loadAccountProfile() {
     const res = await apiFetch('/api/auth/profile');
     if (!res.ok) return;
@@ -99,5 +175,120 @@ export async function handleChangePassword(e) {
         btn.disabled = false;
         btn.textContent = 'Update Password & Re-Encrypt DB';
     }
+}
+
+let cachedOutgoingShares = [];
+let cachedIncomingRequests = [];
+let searchTimers = {};
+
+export function onShareSearchInput(val, mode, ddId) {
+    clearTimeout(searchTimers[ddId]);
+    searchTimers[ddId] = setTimeout(async () => {
+        const dd = document.getElementById(ddId);
+        if (!dd) return;
+        const res = await apiFetch(`/api/auth/users/search?q=${encodeURIComponent(val.trim())}&mode=${mode}`);
+        if (!res.ok) return;
+        const users = await res.json();
+        const targetInput = mode === 'request' ? 'reqOwnerInput' : 'shareViewerInput';
+        dd.innerHTML = users.length ? users.map(u => `<button type="button" onclick="pickShareCandidate('${targetInput}','${ddId}','${escHtml(u.user_id)}')"
+            class="w-full text-left px-3 py-2 hover:bg-cardHover flex justify-between text-xs"><span class="font-semibold">@${escHtml(u.user_id)}</span><span class="text-slate-400 text-[11px]">${escHtml(u.display_name||'')}</span></button>`).join('')
+            : `<div class="px-3 py-2 text-[11px] text-slate-500">No matching users</div>`;
+        dd.classList.remove('hidden');
+    }, 150);
+}
+export function pickShareCandidate(inputId, ddId, uid) {
+    const el = document.getElementById(inputId); if (el) el.value = uid;
+    document.getElementById(ddId)?.classList.add('hidden');
+}
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('#shareViewerInput') && !e.target.closest('#shareUserDropdown')) document.getElementById('shareUserDropdown')?.classList.add('hidden');
+    if (!e.target.closest('#reqOwnerInput') && !e.target.closest('#reqOwnerDropdown')) document.getElementById('reqOwnerDropdown')?.classList.add('hidden');
+});
+
+export async function handleGrantShare(e) {
+    e.preventDefault();
+    const input = document.getElementById('shareViewerInput');
+    const msg = document.getElementById('shareStatusMsg');
+    const viewer_user_id = input.value.trim();
+    if (!viewer_user_id) return;
+    const scopes = {
+        can_chart: Boolean(document.getElementById('scChart')?.checked),
+        can_tax: Boolean(document.getElementById('scTax')?.checked),
+        can_transactions: Boolean(document.getElementById('scTx')?.checked),
+        can_export: Boolean(document.getElementById('scExport')?.checked),
+    };
+    const res = await apiFetch('/api/auth/shares', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewer_user_id, scopes }),
+    });
+    const data = await res.json();
+    msg.className = res.ok
+        ? 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300'
+        : 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+    msg.textContent = res.ok ? `Granted read-only access to @${viewer_user_id}.` : (data.error || 'Failed');
+    msg.classList.remove('hidden');
+    if (res.ok) { input.value = ''; await refreshVaultSwitcher(); }
+}
+
+export async function updateShareScope(viewerId, key, val) {
+    const existing = cachedOutgoingShares.find(u => u.user_id === viewerId);
+    const scopes = { ...(existing?.scopes || { can_chart: true, can_tax: true, can_transactions: true, can_export: true }), [key]: val };
+    const res = await apiFetch('/api/auth/shares', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewer_user_id: viewerId, scopes }),
+    });
+    if (res.ok) await refreshVaultSwitcher();
+}
+
+export async function revokeShareUser(viewerId) {
+    if (!confirm(`Revoke read-only access for '@${viewerId}'?`)) return;
+    const res = await apiFetch(`/api/auth/shares/${encodeURIComponent(viewerId)}`, { method: 'DELETE' });
+    if (res.ok) await refreshVaultSwitcher();
+}
+
+export async function handleSendViewRequest(e) {
+    e.preventDefault();
+    const input = document.getElementById('reqOwnerInput'), msg = document.getElementById('reqStatusMsg');
+    const scopes = { can_chart: rqScChart.checked, can_tax: rqScTax.checked, can_transactions: rqScTx.checked, can_export: rqScExport.checked };
+    const res = await apiFetch('/api/auth/share-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ owner_user_id: input.value.trim(), scopes }) });
+    const data = await res.json();
+    msg.className = res.ok ? 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300' : 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+    msg.textContent = res.ok ? data.message : (data.error || 'Failed'); msg.classList.remove('hidden');
+    if (res.ok) { input.value = ''; await refreshVaultSwitcher(); }
+}
+export function openApproveShareModal(requesterId) {
+    const req = cachedIncomingRequests.find(r => r.user_id === requesterId);
+    const sc = req?.scopes || { can_chart: true, can_tax: true, can_transactions: true, can_export: true };
+    approveRequesterId.value = requesterId;
+    approveModalSubtitle.textContent = `Re-enter your username & password to grant @${requesterId} read-only access.`;
+    apScChart.checked = sc.can_chart; apScTax.checked = sc.can_tax; apScTx.checked = sc.can_transactions; apScExport.checked = sc.can_export;
+    approveConfirmUser.value = ''; approveConfirmPass.value = ''; approveModalErr.classList.add('hidden');
+    approveShareModal.classList.remove('hidden');
+}
+export function closeApproveShareModal() { approveShareModal.classList.add('hidden'); }
+export async function submitApproveShareRequest(e) {
+    e.preventDefault();
+    const reqId = approveRequesterId.value;
+    const scopes = { can_chart: apScChart.checked, can_tax: apScTax.checked, can_transactions: apScTx.checked, can_export: apScExport.checked };
+    const res = await apiFetch(`/api/auth/share-requests/${encodeURIComponent(reqId)}/approve`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: approveConfirmUser.value.trim(), password: approveConfirmPass.value, scopes }),
+    });
+    const data = await res.json();
+    if (!res.ok) { approveModalErr.textContent = data.error || 'Verification failed'; approveModalErr.classList.remove('hidden'); return; }
+    closeApproveShareModal(); await refreshVaultSwitcher();
+}
+export async function declineOrCancelRequest(userId) {
+    if ((await apiFetch(`/api/auth/share-requests/${encodeURIComponent(userId)}`, { method: 'DELETE' })).ok) await refreshVaultSwitcher();
+}
+export async function switchViewingVault(ownerId) {
+    state.viewingOwner = ownerId || '';
+    if (state.viewingOwner) sessionStorage.setItem('mf_viewing_owner', state.viewingOwner);
+    else sessionStorage.removeItem('mf_viewing_owner');
+    await refreshVaultSwitcher();
+    if (window.switchTab) await window.switchTab('overview');
+    if (window.loadDashboard) await window.loadDashboard();
 }
 

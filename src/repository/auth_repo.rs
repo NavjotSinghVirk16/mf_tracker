@@ -144,6 +144,32 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
         .map_err(|e| format!("Failed bootstrapping initial admin user: {}", e))?;
     }
 
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS portfolio_shares (
+            owner_user_id TEXT NOT NULL, viewer_user_id TEXT NOT NULL,
+            can_chart INTEGER NOT NULL DEFAULT 1, can_tax INTEGER NOT NULL DEFAULT 1,
+            can_transactions INTEGER NOT NULL DEFAULT 1, can_export INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (owner_user_id, viewer_user_id)
+        );
+        CREATE TABLE IF NOT EXISTS share_requests (
+            owner_user_id TEXT NOT NULL, requester_user_id TEXT NOT NULL,
+            can_chart INTEGER NOT NULL DEFAULT 1, can_tax INTEGER NOT NULL DEFAULT 1,
+            can_transactions INTEGER NOT NULL DEFAULT 1, can_export INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (owner_user_id, requester_user_id)
+        );",
+    )
+    .map_err(|e| format!("Failed ensuring sharing tables: {}", e))?;
+
+    let mut s_stmt = conn.prepare("PRAGMA table_info(portfolio_shares);").map_err(|e| e.to_string())?;
+    let s_cols: Vec<String> = s_stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    for col in ["can_chart", "can_tax", "can_transactions", "can_export"] {
+        if !s_cols.iter().any(|c| c == col) {
+            let _ = conn.execute(&format!("ALTER TABLE portfolio_shares ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1;"), []);
+        }
+    }
+
     Ok(())
 }
 
@@ -541,6 +567,188 @@ pub fn admin_reset_user_password_and_rekey<P: AsRef<Path>>(
     Ok(rekeyed_existing)
 }
 
+ 
+ 
+ 
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct ShareScopes {
+    #[serde(default = "default_true")]
+    pub can_chart: bool,
+    #[serde(default = "default_true")]
+    pub can_tax: bool,
+    #[serde(default = "default_true")]
+    pub can_transactions: bool,
+    #[serde(default = "default_true")]
+    pub can_export: bool,
+}
+fn default_true() -> bool { true }
+impl Default for ShareScopes {
+    fn default() -> Self { Self { can_chart: true, can_tax: true, can_transactions: true, can_export: true } }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ShareGrantDto {
+    pub user_id: String,
+    pub display_name: String,
+    pub scopes: ShareScopes,
+    pub granted_at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ShareCandidateDto {
+    pub user_id: String,
+    pub display_name: String,
+}
+
+fn map_share_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ShareGrantDto> {
+    Ok(ShareGrantDto {
+        user_id: r.get(0)?,
+        display_name: r.get(1)?,
+        scopes: ShareScopes {
+            can_chart: r.get::<_, i64>(2)? != 0,
+            can_tax: r.get::<_, i64>(3)? != 0,
+            can_transactions: r.get::<_, i64>(4)? != 0,
+            can_export: r.get::<_, i64>(5)? != 0,
+        },
+        granted_at: r.get(6)?,
+    })
+}
+
+pub fn upsert_portfolio_share(conn: &Connection, owner_id: &str, viewer_id: &str, sc: ShareScopes) -> Result<(), String> {
+    let owner = normalize_user_id(owner_id)?;
+    let viewer = normalize_user_id(viewer_id)?;
+    if owner == viewer { return Err("You already own your portfolio".to_string()); }
+    let exists: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE user_id = ?1", params![viewer], |r| r.get(0)).unwrap_or(0);
+    if exists == 0 { return Err(format!("User '@{}' does not exist", viewer)); }
+    conn.execute(
+        "INSERT INTO portfolio_shares (owner_user_id, viewer_user_id, can_chart, can_tax, can_transactions, can_export)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(owner_user_id, viewer_user_id) DO UPDATE SET
+            can_chart = excluded.can_chart, can_tax = excluded.can_tax,
+            can_transactions = excluded.can_transactions, can_export = excluded.can_export",
+        params![owner, viewer, sc.can_chart as i64, sc.can_tax as i64, sc.can_transactions as i64, sc.can_export as i64],
+    ).map_err(|e| format!("Failed saving share permissions: {e}"))?;
+    let _ = conn.execute("DELETE FROM share_requests WHERE owner_user_id = ?1 AND requester_user_id = ?2", params![owner, viewer]);
+    Ok(())
+}
+
+pub fn revoke_portfolio_share(conn: &Connection, owner_id: &str, viewer_id: &str) -> Result<(), String> {
+    let owner = normalize_user_id(owner_id)?;
+    let viewer = normalize_user_id(viewer_id)?;
+    conn.execute("DELETE FROM portfolio_shares WHERE owner_user_id = ?1 AND viewer_user_id = ?2", params![owner, viewer])
+        .map_err(|e| format!("Failed revoking share: {e}"))?;
+    Ok(())
+}
+
+pub fn list_outgoing_shares(conn: &Connection, owner_id: &str) -> Result<Vec<ShareGrantDto>, String> {
+    let owner = normalize_user_id(owner_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT s.viewer_user_id, u.display_name, s.can_chart, s.can_tax, s.can_transactions, s.can_export, s.created_at
+         FROM portfolio_shares s JOIN users u ON u.user_id = s.viewer_user_id WHERE s.owner_user_id = ?1 ORDER BY s.created_at DESC",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![owner], map_share_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn list_incoming_shares(conn: &Connection, viewer_id: &str) -> Result<Vec<ShareGrantDto>, String> {
+    let viewer = normalize_user_id(viewer_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT s.owner_user_id, u.display_name, s.can_chart, s.can_tax, s.can_transactions, s.can_export, s.created_at
+         FROM portfolio_shares s JOIN users u ON u.user_id = s.owner_user_id WHERE s.viewer_user_id = ?1 ORDER BY u.user_id ASC",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![viewer], map_share_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn get_shared_portfolio_access(conn: &Connection, owner_id: &str, viewer_id: &str) -> Result<(String, ShareScopes), String> {
+    let owner = normalize_user_id(owner_id)?;
+    let viewer = normalize_user_id(viewer_id)?;
+    let rec: Option<(String, ShareScopes)> = conn.query_row(
+        "SELECT u.portfolio_key_hex, s.can_chart, s.can_tax, s.can_transactions, s.can_export
+         FROM portfolio_shares s JOIN users u ON u.user_id = s.owner_user_id
+         WHERE s.owner_user_id = ?1 AND s.viewer_user_id = ?2",
+        params![owner, viewer],
+
+        |r| Ok((r.get(0)?, ShareScopes {
+            can_chart: r.get::<_, i64>(1)? != 0, can_tax: r.get::<_, i64>(2)? != 0,
+            can_transactions: r.get::<_, i64>(3)? != 0, can_export: r.get::<_, i64>(4)? != 0,
+        })),
+    ).optional().map_err(|e| format!("Share lookup failed: {e}"))?;
+    let (hex_key, scopes) = rec.ok_or_else(|| "Read-only access denied or revoked".to_string())?;
+    if hex_key.len() != 64 { return Err("Owner vault has not initialized a shareable recovery key yet".to_string()); }
+    Ok((hex_key, scopes))
+}
+
+pub fn search_users_for_sharing(conn: &Connection, caller_id: &str, query: &str, mode: &str) -> Result<Vec<ShareCandidateDto>, String> {
+    let caller = normalize_user_id(caller_id)?;
+    let q = query.trim().to_lowercase();
+    let pattern = format!("%{}%", q);
+    let sql = if mode == "request" {
+        "SELECT u.user_id, u.display_name FROM users u WHERE u.user_id != ?1
+         AND NOT EXISTS (SELECT 1 FROM portfolio_shares s WHERE s.owner_user_id = u.user_id AND s.viewer_user_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM share_requests r WHERE r.owner_user_id = u.user_id AND r.requester_user_id = ?1)
+         AND (?2 = '' OR LOWER(u.user_id) LIKE ?3 OR LOWER(u.display_name) LIKE ?3) ORDER BY u.user_id ASC LIMIT 10"
+    } else {
+        "SELECT u.user_id, u.display_name FROM users u WHERE u.user_id != ?1
+         AND NOT EXISTS (SELECT 1 FROM portfolio_shares s WHERE s.owner_user_id = ?1 AND s.viewer_user_id = u.user_id)
+         AND (?2 = '' OR LOWER(u.user_id) LIKE ?3 OR LOWER(u.display_name) LIKE ?3) ORDER BY u.user_id ASC LIMIT 10"
+    };
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![caller, q, pattern], |r| {
+        Ok(ShareCandidateDto { user_id: r.get(0)?, display_name: r.get(1)? })
+    }).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn create_share_request(conn: &Connection, requester_id: &str, owner_id: &str, sc: ShareScopes) -> Result<(), String> {
+    let req_id = normalize_user_id(requester_id)?;
+    let own_id = normalize_user_id(owner_id)?;
+    if req_id == own_id { return Err("You already own your portfolio".to_string()); }
+    let exists: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE user_id = ?1", params![own_id], |r| r.get(0)).unwrap_or(0);
+    if exists == 0 { return Err(format!("User '@{}' does not exist", own_id)); }
+    let already: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM portfolio_shares WHERE owner_user_id = ?1 AND viewer_user_id = ?2", params![own_id, req_id], |r| r.get(0),
+    ).unwrap_or(0);
+    if already > 0 { return Err(format!("You already have access to '@{}'", own_id)); }
+    conn.execute(
+        "INSERT INTO share_requests (owner_user_id, requester_user_id, can_chart, can_tax, can_transactions, can_export)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(owner_user_id, requester_user_id) DO UPDATE SET
+            can_chart = excluded.can_chart, can_tax = excluded.can_tax,
+            can_transactions = excluded.can_transactions, can_export = excluded.can_export, created_at = datetime('now')",
+        params![own_id, req_id, sc.can_chart as i64, sc.can_tax as i64, sc.can_transactions as i64, sc.can_export as i64],
+    ).map_err(|e| format!("Failed submitting view request: {e}"))?;
+    Ok(())
+}
+
+pub fn list_incoming_requests(conn: &Connection, owner_id: &str) -> Result<Vec<ShareGrantDto>, String> {
+    let owner = normalize_user_id(owner_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT r.requester_user_id, u.display_name, r.can_chart, r.can_tax, r.can_transactions, r.can_export, r.created_at
+         FROM share_requests r JOIN users u ON u.user_id = r.requester_user_id WHERE r.owner_user_id = ?1 ORDER BY r.created_at DESC",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![owner], map_share_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn list_outgoing_requests(conn: &Connection, requester_id: &str) -> Result<Vec<ShareGrantDto>, String> {
+    let req_id = normalize_user_id(requester_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT r.owner_user_id, u.display_name, r.can_chart, r.can_tax, r.can_transactions, r.can_export, r.created_at
+         FROM share_requests r JOIN users u ON u.user_id = r.owner_user_id WHERE r.requester_user_id = ?1 ORDER BY r.created_at DESC",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![req_id], map_share_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub fn decline_or_cancel_request(conn: &Connection, owner_id: &str, requester_id: &str) -> Result<(), String> {
+    let o = normalize_user_id(owner_id)?;
+    let r = normalize_user_id(requester_id)?;
+    conn.execute("DELETE FROM share_requests WHERE owner_user_id = ?1 AND requester_user_id = ?2", params![o, r])
+        .map_err(|e| format!("Failed removing request: {e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,5 +794,90 @@ mod tests {
         assert_eq!(reg_key, second_login_key);
 
         let _ = fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn test_portfolio_sharing_requests_scopes_and_revocation() {
+        let db_path = std::env::temp_dir().join("test_auth_sharing.db");
+        let _ = fs::remove_file(&db_path);
+        let conn = init_auth_db(&db_path, "admin", "SuperSecretAdmin123!").unwrap();
+
+        let (_, owner_key) = register_user_with_details(&conn, "alice", "Alice", "a@test.com", "AlicePass123!").unwrap();
+        register_user_with_details(&conn, "bob", "Bob", "b@test.com", "BobPass123!").unwrap();
+
+        assert!(get_shared_portfolio_access(&conn, "alice", "bob").is_err());
+        assert_eq!(search_users_for_sharing(&conn, "bob", "ali", "request").unwrap().len(), 1);
+
+        let req_scopes = ShareScopes { can_chart: true, can_tax: false, can_transactions: true, can_export: false };
+        create_share_request(&conn, "bob", "alice", req_scopes).unwrap();
+        assert_eq!(list_incoming_requests(&conn, "alice").unwrap().len(), 1);
+        assert!(search_users_for_sharing(&conn, "bob", "ali", "request").unwrap().is_empty());
+
+        upsert_portfolio_share(&conn, "alice", "bob", req_scopes).unwrap();
+        assert!(list_incoming_requests(&conn, "alice").unwrap().is_empty());
+
+        let (resolved_key, active_scopes) = get_shared_portfolio_access(&conn, "alice", "bob").unwrap();
+        assert_eq!(resolved_key, owner_key);
+        assert!(active_scopes.can_chart && active_scopes.can_transactions);
+        assert!(!active_scopes.can_tax && !active_scopes.can_export);
+
+        revoke_portfolio_share(&conn, "alice", "bob").unwrap();
+        assert!(get_shared_portfolio_access(&conn, "alice", "bob").is_err());
+        let _ = fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn test_shared_vault_pragma_query_only_blocks_writes() {
+        let port_p = std::env::temp_dir().join("test_ro_enforced.db");
+        let _ = fs::remove_file(&port_p);
+        let key = derive_sqlcipher_hex_key("alice:AlicePass123!", b"0123456789abcdef").unwrap();
+        let conn = crate::repository::portfolio_repo::init_user_portfolio_db(&port_p, &key).unwrap();
+        drop(conn);
+
+        let mut ro_conn = open_encrypted_db(&port_p, &key).unwrap();
+        ro_conn.execute_batch("PRAGMA query_only = ON;").unwrap();
+        let write_res = crate::repository::portfolio_repo::create_manual_transaction(
+            &mut ro_conn,
+            &crate::repository::portfolio_repo::ManualTransactionInput {
+                folio_no: "123".into(), amc_name: "AMC".into(), isin: "INF000000001".into(),
+                fund_name: "Test".into(), category: "Equity".into(), tx_date: "2026-01-01".into(),
+                tx_type: "Purchase".into(), description: "".into(),
+                units: 10.0, nav: 10.0, gross_amount: 100.0, stamp_duty: 0.0, stt: 0.0,
+            },
+        );
+        assert!(write_res.is_err(), "PRAGMA query_only = ON must reject writes");
+        let _ = fs::remove_file(&port_p);
+    }
+
+    #[test]
+    fn test_password_rekey_and_admin_guardrails() {
+        let dir = std::env::temp_dir();
+        let auth_p = dir.join("test_rekey_auth.db");
+        let port_p = dir.join("test_rekey_port.db");
+        let _ = fs::remove_file(&auth_p);
+        let _ = fs::remove_file(&port_p);
+
+        let aconn = init_auth_db(&auth_p, "admin", "RootSecret123!").unwrap();
+        let (role1, key1) = register_user_with_details(&aconn, "owner1", "Owner", "o@t.com", "OldPass123!").unwrap();
+        let (role2, _) = register_user_with_details(&aconn, "member2", "Member", "m@t.com", "MemPass123!").unwrap();
+        assert_eq!(role1, "admin");
+        assert_eq!(role2, "user");
+        assert!(set_user_role(&aconn, "owner1", "user").is_err());
+        assert!(delete_user_record(&aconn, "owner1").is_err());
+
+        let pconn = crate::repository::portfolio_repo::init_user_portfolio_db(&port_p, &key1).unwrap();
+        change_user_password_and_rekey(&aconn, &pconn, "owner1", "OldPass123!", "NewPass456!").unwrap();
+        drop(pconn);
+
+        let (_, _, key2) = verify_login_and_derive_key(&aconn, "owner1", "NewPass456!").unwrap();
+        assert_ne!(key1, key2);
+        assert!(open_encrypted_db(&port_p, &key1).is_err());
+        assert!(open_encrypted_db(&port_p, &key2).is_ok());
+
+        assert!(admin_reset_user_password_and_rekey(&aconn, &port_p, "owner1", "AdminReset789!").unwrap());
+        let (_, _, key3) = verify_login_and_derive_key(&aconn, "owner1", "AdminReset789!").unwrap();
+        assert!(open_encrypted_db(&port_p, &key3).is_ok());
+        let _ = fs::remove_file(&auth_p);
+        let _ = fs::remove_file(&port_p);
     }
 }

@@ -1,0 +1,116 @@
+use axum::{body::Body, http::{Request, StatusCode, header}};
+use http_body_util::BodyExt;
+use mf_tracker::{build_api_router, repository::{auth_repo, nav_repo}, state::AppState};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf};
+use tower::ServiceExt;
+
+struct TestEnv { dir: PathBuf, app: axum::Router }
+impl TestEnv {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("mf_api_test_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let nav_p = dir.join("amfi_nav.db");
+        let auth_p = dir.join("auth.db");
+        let nav = nav_repo::init_db(&nav_p).unwrap();
+        let auth = auth_repo::init_auth_db(&auth_p, "admin", "RootSecret123!").unwrap();
+        let st = AppState::new(dir.clone(), nav_p, nav, auth);
+        Self { dir, app: build_api_router(st) }
+    }
+    async fn req(&self, method: &str, uri: &str, token: Option<&str>, owner: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let mut b = Request::builder().method(method).uri(uri);
+        if let Some(t) = token { b = b.header(header::AUTHORIZATION, format!("Bearer {t}")); }
+        if let Some(o) = owner { b = b.header("x-portfolio-owner", o); }
+        let req = if let Some(v) = body {
+            b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap()
+        } else { b.body(Body::empty()).unwrap() };
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+        (status, json)
+    }
+}
+impl Drop for TestEnv { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.dir); } }
+#[tokio::test]
+async fn test_view_request_credential_approval_and_granular_scopes() {
+    let env = TestEnv::new("scopes_and_approval");
+
+    // 1. Register Owner (Alice) & Viewer (Bob)
+    let (s1, alice) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"alice","display_name":"Alice","email":"a@t.com","password":"AlicePass123!"}))).await;
+    assert_eq!(s1, StatusCode::CREATED);
+    let alice_tok = alice["token"].as_str().unwrap();
+
+    let (s2, bob) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"bob","display_name":"Bob","email":"b@t.com","password":"BobPass123!"}))).await;
+    assert_eq!(s2, StatusCode::CREATED);
+    let bob_tok = bob["token"].as_str().unwrap();
+
+    // 2. Unauthorized X-Portfolio-Owner header must return 403 Forbidden
+    let (s_unauth, _) = env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await;
+    assert_eq!(s_unauth, StatusCode::FORBIDDEN);
+
+    // 3. Bob submits view request with chart=true, tax=false, transactions=true, export=false
+    let scopes = json!({"can_chart":true,"can_tax":false,"can_transactions":true,"can_export":false});
+    let (s_req, _) = env.req("POST", "/api/auth/share-requests", Some(bob_tok), None,
+        Some(json!({"owner_user_id":"alice","scopes":scopes}))).await;
+    assert_eq!(s_req, StatusCode::OK);
+
+    // 4. Wrong username or wrong password on approval must fail with 401 Unauthorized
+    let (s_bad_u, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
+        Some(json!({"username":"wronguser","password":"AlicePass123!","scopes":scopes}))).await;
+    assert_eq!(s_bad_u, StatusCode::UNAUTHORIZED);
+
+    let (s_bad_p, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
+        Some(json!({"username":"alice","password":"WrongPassword!","scopes":scopes}))).await;
+    assert_eq!(s_bad_p, StatusCode::UNAUTHORIZED);
+
+    // 5. Valid credentials approve the request
+    let (s_ok, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
+        Some(json!({"username":"alice","password":"AlicePass123!","scopes":scopes}))).await;
+    assert_eq!(s_ok, StatusCode::OK);
+
+    // 6. Verify allowed vs blocked scopes on Alice's vault
+    assert_eq!(env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await.0, StatusCode::OK);
+    assert_eq!(env.req("GET", "/api/transactions", Some(bob_tok), Some("alice"), None).await.0, StatusCode::OK);
+    assert_eq!(env.req("GET", "/api/capital-gains", Some(bob_tok), Some("alice"), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(env.req("GET", "/api/export/xlsx", Some(bob_tok), Some("alice"), None).await.0, StatusCode::FORBIDDEN);
+}
+#[tokio::test]
+async fn test_write_isolation_and_immediate_revocation_eviction() {
+    let env = TestEnv::new("isolation_and_revoke");
+
+    let (_, alice) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+    let alice_tok = alice["token"].as_str().unwrap();
+
+    let (_, bob) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+    let bob_tok = bob["token"].as_str().unwrap();
+
+    // Alice grants Bob full read-only access
+    assert_eq!(env.req("POST", "/api/auth/shares", Some(alice_tok), None,
+        Some(json!({"viewer_user_id":"bob"}))).await.0, StatusCode::OK);
+
+    // Bob views Alice's dashboard (populates session shared_dbs cache)
+    assert_eq!(env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await.0, StatusCode::OK);
+
+    // Even if Bob sends X-Portfolio-Owner: alice on POST /api/transactions,
+    // it writes ONLY to Bob's own portfolio, never Alice's!
+    let tx_body = json!({
+        "folio_no":"555/01","amc_name":"PPFAS","isin":"INF879O01027","fund_name":"Parag Parikh Flexi Cap",
+        "category":"Equity","tx_date":"2026-02-01","tx_type":"Purchase","units":10.0,"nav":100.0,"gross_amount":1000.0
+    });
+    assert_eq!(env.req("POST", "/api/transactions", Some(bob_tok), Some("alice"), Some(tx_body)).await.0, StatusCode::OK);
+
+    let (_, alice_txs) = env.req("GET", "/api/transactions?days=0", Some(alice_tok), None, None).await;
+    let (_, bob_txs) = env.req("GET", "/api/transactions?days=0", Some(bob_tok), None, None).await;
+    assert_eq!(alice_txs.as_array().unwrap().len(), 0, "Alice's vault must remain untouched");
+    assert_eq!(bob_txs.as_array().unwrap().len(), 1, "Transaction must belong only to Bob");
+
+    // Alice revokes Bob's share -> cached connection evicted immediately -> next read returns 403
+    assert_eq!(env.req("DELETE", "/api/auth/shares/bob", Some(alice_tok), None, None).await.0, StatusCode::OK);
+    assert_eq!(env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await.0, StatusCode::FORBIDDEN);
+}

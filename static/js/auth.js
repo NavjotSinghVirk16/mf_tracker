@@ -1,5 +1,5 @@
 import { apiFetch, state } from './api.js';
-import { applyRolePermissions } from './settings.js';
+import { applyRolePermissions, refreshVaultSwitcher } from './settings.js';
 import { loadDashboard } from './overview.js';
 import { startLiveSync, stopLiveSync } from './live-sync.js';
 
@@ -103,8 +103,11 @@ export async function logout() {
     }
     stopLiveSync();
     state.token = '';
+    state.viewingOwner = '';
+    state.sharedWithMe = [];
     state.user = { user_id: '', role: 'user', display_name: '', email: '' };
     localStorage.removeItem('mf_token');
+    sessionStorage.removeItem('mf_viewing_owner');
     ['appView', 'desktopNav', 'mobileNav', 'headerActions', 'headerStatus'].forEach(id => document.getElementById(id).classList.add('hidden'));
     document.getElementById('authView').classList.remove('hidden');
 }
@@ -120,6 +123,7 @@ export async function enterApp() {
         }
     } catch { }
     applyRolePermissions();
+    await refreshVaultSwitcher();
     startLiveSync();
     await loadDashboard();
 }

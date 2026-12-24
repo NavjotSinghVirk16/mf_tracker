@@ -11,7 +11,7 @@ import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup } from './tax-lot
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js?v=4';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload } from './import.js';
-import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
+import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js?v=5';
 
 const loadedPartials = new Set();
@@ -72,7 +72,7 @@ export async function switchSettingsSubtab(sub) {
             ? 'subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white'
             : 'subtab-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white';
     });
-    if (sub === 'profile') await loadAccountProfile();
+    if (sub === 'profile') { await loadAccountProfile(); await refreshVaultSwitcher(); }
     else if (sub === 'users') await loadAdminUsers();
     else if (sub === 'maintenance') {
         await loadRuntimeLogLevel();
@@ -88,7 +88,7 @@ Object.assign(window, {
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload,
-    handleSaveProfile, handleChangePassword,
+    handleSaveProfile, handleChangePassword, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel,
 });

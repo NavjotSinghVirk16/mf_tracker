@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
-use tracing::{debug, error, info, trace};
+use tracing::{debug, error, info};
 
 use crate::repository::portfolio_repo::CasTransactionInput;
 
@@ -606,5 +606,31 @@ mod tests {
         assert!((tx.gross_amount - 5000.00).abs() < 1e-6);
         assert!((tx.stamp_duty - 0.25).abs() < 1e-6);
         assert!((tx.net_amount - 4999.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_casparser_stt_pairing_reversals_and_zsip_filtering() {
+        let json = r#"{
+            "statement_period": { "from": "01/01/2026", "to": "31/03/2026" },
+            "investor_info": { "name": "TEST USER" },
+            "folios": [{
+                "folio": "778899", "amc": "SBI Mutual Fund", "PAN": "AAAAA0000A", "KYC": "OK", "PANKYC": "OK",
+                "schemes": [{
+                    "scheme": "SBI Small Cap Fund - Direct Growth", "isin": "INF200K01T51", "amfi": "125497", "type": "EQUITY",
+                    "transactions": [
+                        { "date": "10-Jan-2026", "description": "Zero Balance SIP", "amount": 0, "units": 0, "nav": 0, "type": "MISC" },
+                        { "date": "15-Jan-2026", "description": "SIP Purchase", "amount": 5000.0, "units": 25.0, "nav": 200.0, "type": "PURCHASE_SIP" },
+                        { "date": "18-Jan-2026", "description": "Payment not received - NACH return", "amount": -5000.0, "units": -25.0, "nav": 200.0, "type": "REDEMPTION" },
+                        { "date": "20-Feb-2026", "description": "Redemption", "amount": -10000.0, "units": -45.0, "nav": 222.2222, "type": "REDEMPTION" },
+                        { "date": "20-Feb-2026", "description": "STT Paid", "amount": 1.0, "units": null, "nav": null, "type": "STT_TAX" }
+                    ]
+                }]
+            }]
+        }"#;
+        let parsed = parse_casparser_json(json).unwrap();
+        assert_eq!(parsed.transactions.len(), 3);
+        assert_eq!(parsed.transactions[1].tx_type, "Reversal");
+        assert!((parsed.transactions[2].stt - 1.0).abs() < 1e-6);
+        assert!((parsed.transactions[2].net_amount - (-9999.0)).abs() < 1e-6);
     }
 }

@@ -1,7 +1,13 @@
 export const state = {
     token: localStorage.getItem('mf_token') || '',
     user: { user_id: '', role: 'user', display_name: '', email: '' },
+    viewingOwner: sessionStorage.getItem('mf_viewing_owner') || '',
+    sharedWithMe: [],
 };
+
+export function isReadOnlyView() {
+    return Boolean(state.viewingOwner && state.viewingOwner !== state.user.user_id);
+}
 
 const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 export const inrCompact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 2 });
@@ -39,6 +45,7 @@ export async function apiFetch(url, options = {}) {
     mfLog.debug('API', `→ ${method} ${url}`);
     const headers = options.headers || {};
     if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+    if (isReadOnlyView()) headers['X-Portfolio-Owner'] = state.viewingOwner;
     try {
         const res = await fetch(url, { ...options, headers });
         const ms = (performance.now() - t0).toFixed(1);

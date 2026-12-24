@@ -852,3 +852,27 @@ fn round4(val: f64) -> f64 {
     let r = (val * 10000.0).round() / 10000.0;
     if r.abs() < 0.00005 { 0.0 } else { r }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generate_portfolio_xlsx_produces_valid_workbook() {
+        let txs = vec![PortfolioTxRow {
+            folio_no: "12345/67".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
+            fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(),
+            tx_date: "2026-12-01".into(), tx_type: "SIP".into(), description: "SIP".into(),
+            units: 50.0, nav: 100.0, gross_amount: 5000.0, stamp_duty: 0.25, stt: 0.0, net_amount: 4999.75,
+        }];
+        let mut hists = HashMap::new();
+        let mut navs = BTreeMap::new();
+        navs.insert(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), 100.0);
+        navs.insert(NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), 105.0);
+        hists.insert("INF879O01027".to_string(), navs);
+
+        let bytes = generate_portfolio_xlsx(&txs, &hists, Some("2026-12-01"), Some("2026-12-15")).unwrap();
+        assert!(bytes.len() > 2000);
+        assert_eq!(&bytes[0..2], b"PK");
+    }
+}

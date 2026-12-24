@@ -90,6 +90,63 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
     }
 }
 
+/// Extractor for read-only routes: opens the caller's own portfolio OR an authorized
+/// shared owner's portfolio (when `X-Portfolio-Owner` header is passed) with `query_only = ON`.
+pub struct PortfolioViewer {
+    pub viewer_user_id: String,
+    pub target_user_id: String,
+    pub is_read_only: bool,
+    pub scopes: auth_repo::ShareScopes,
+    pub portfolio_db: Arc<Mutex<Connection>>,
+}
+
+impl FromRequestParts<AppState> for PortfolioViewer {
+    type Rejection = (StatusCode, Json<ErrorResponse>);
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let auth = AuthenticatedUser::from_request_parts(parts, state).await?;
+        let requested_owner = parts.headers.get("x-portfolio-owner").and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty() && s != &auth.user_id);
+
+        let Some(owner_id) = requested_owner else {
+            return Ok(PortfolioViewer {
+                viewer_user_id: auth.user_id.clone(), target_user_id: auth.user_id,
+                is_read_only: false, scopes: auth_repo::ShareScopes::default(), portfolio_db: auth.portfolio_db,
+            });
+        };
+
+        let cached_opt = state.get_cached_shared_db(&auth.token, &owner_id);
+        let is_cached = cached_opt.is_some();
+        let auth_db = state.auth_db.clone();
+        let data_dir = state.data_dir.clone();
+        let viewer_id = auth.user_id.clone();
+        let owner_clone = owner_id.clone();
+
+        let (scopes, new_conn_opt) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let (hex_key, scopes) = {
+                let aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+                auth_repo::get_shared_portfolio_access(&aconn, &owner_clone, &viewer_id)?
+            };
+            if is_cached { return Ok((scopes, None)); }
+            let db_path = portfolio_repo::user_portfolio_db_path(&data_dir, &owner_clone);
+            if !db_path.exists() { return Err("Owner has not initialized their portfolio yet".to_string()); }
+            let pconn = auth_repo::open_encrypted_db(&db_path, &hex_key)?;
+            pconn.execute_batch("PRAGMA query_only = ON;").map_err(|e| format!("Read-only PRAGMA failed: {e}"))?;
+            Ok((scopes, Some(pconn)))
+        })
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Share worker panicked".into() })))?
+        .map_err(|e| (StatusCode::FORBIDDEN, Json(ErrorResponse { error: e })))?;
+
+        let portfolio_db = match (cached_opt, new_conn_opt) {
+            (Some(c), _) => c,
+            (None, Some(conn)) => state.cache_shared_db(&auth.token, owner_id.clone(), conn),
+            _ => unreachable!(),
+        };
+        Ok(PortfolioViewer { viewer_user_id: auth.user_id, target_user_id: owner_id, is_read_only: true, scopes, portfolio_db })
+    }
+}
+
 /// Axum extractor that guarantees the authenticated caller holds `role == "admin"` in `auth.db`.
 pub struct AdminUser {
     pub auth: AuthenticatedUser,
@@ -681,4 +738,176 @@ pub async fn admin_delete_user(
     Ok(Json(serde_json::json!({
         "message": format!("User '{}' and their encrypted portfolio database were deleted", clean_target)
     })))
+}
+
+#[derive(Deserialize)]
+pub struct ShareUserRequest {
+    pub viewer_user_id: String,
+    #[serde(default)]
+    pub scopes: auth_repo::ShareScopes,
+}
+
+#[derive(Deserialize)]
+pub struct ShareSearchQuery {
+    #[serde(default)]
+    pub q: String,
+    #[serde(default)]
+    pub mode: String,
+}
+
+pub async fn get_portfolio_shares(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let uid = auth.user_id.clone();
+    let payload = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        Ok(serde_json::json!({
+            "shared_by_me": auth_repo::list_outgoing_shares(&conn, &uid)?,
+            "shared_with_me": auth_repo::list_incoming_shares(&conn, &uid)?,
+            "incoming_requests": auth_repo::list_incoming_requests(&conn, &uid)?,
+            "outgoing_requests": auth_repo::list_outgoing_requests(&conn, &uid)?,
+        }))
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(payload))
+}
+
+/// `POST /api/auth/shares` — Grant read-only access to another user
+pub async fn add_portfolio_share(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<ShareUserRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let owner = auth.user_id.clone();
+    let viewer = payload.viewer_user_id;
+    let scopes = payload.scopes;
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        auth_repo::upsert_portfolio_share(&conn, &owner, &viewer, scopes)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({ "message": "Read-only access granted" })))
+}
+
+/// `DELETE /api/auth/shares/{viewer_id}` — Revoke read-only access immediately
+pub async fn remove_portfolio_share(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(viewer_id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let clean_viewer = auth_repo::normalize_user_id(&viewer_id)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    state.evict_shared_access(&auth.user_id, &clean_viewer);
+    let auth_db = state.auth_db.clone();
+    let owner = auth.user_id.clone();
+    let viewer_clone = clean_viewer.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        auth_repo::revoke_portfolio_share(&conn, &owner, &viewer_clone)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({ "message": format!("Revoked read-only access for '@{}'", clean_viewer) })))
+}
+
+pub async fn search_share_users(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    axum::extract::Query(params): axum::extract::Query<ShareSearchQuery>,
+) -> Result<Json<Vec<auth_repo::ShareCandidateDto>>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let caller = auth.user_id.clone();
+    let matches = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        auth_repo::search_users_for_sharing(&conn, &caller, &params.q, &params.mode)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(matches))
+}
+
+#[derive(Deserialize)]
+pub struct CreateViewRequestPayload {
+    pub owner_user_id: String,
+    #[serde(default)]
+    pub scopes: auth_repo::ShareScopes,
+}
+
+#[derive(Deserialize)]
+pub struct ApproveViewRequestPayload {
+    pub username: String,
+    pub password: String,
+    #[serde(default)]
+    pub scopes: auth_repo::ShareScopes,
+}
+
+pub async fn create_share_request_handler(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<CreateViewRequestPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let requester = auth.user_id.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        auth_repo::create_share_request(&conn, &requester, &payload.owner_user_id, payload.scopes)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "View request sent to portfolio owner" })))
+}
+
+pub async fn approve_share_request_handler(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(requester_id): Path<String>,
+    Json(payload): Json<ApproveViewRequestPayload>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let typed_user = auth_repo::normalize_user_id(&payload.username)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    if typed_user != auth.user_id {
+        return Err((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: "Entered username does not match your account".into() })));
+    }
+    let auth_db = state.auth_db.clone();
+    let owner = auth.user_id.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        auth_repo::verify_login_and_derive_key(&conn, &owner, &payload.password)?;
+        auth_repo::upsert_portfolio_share(&conn, &owner, &requester_id, payload.scopes)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Request approved and read-only access granted" })))
+}
+
+pub async fn decline_share_request_handler(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(other_user_id): Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let caller = auth.user_id.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let conn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        let _ = auth_repo::decline_or_cancel_request(&conn, &caller, &other_user_id);
+        let _ = auth_repo::decline_or_cancel_request(&conn, &other_user_id, &caller);
+        Ok(())
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Request removed" })))
 }

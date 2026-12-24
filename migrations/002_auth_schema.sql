@@ -12,3 +12,29 @@ CREATE TABLE IF NOT EXISTS users (
     created_at         TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS portfolio_shares (
+    owner_user_id      TEXT NOT NULL,
+    viewer_user_id     TEXT NOT NULL,
+    can_chart          INTEGER NOT NULL DEFAULT 1,
+    can_tax            INTEGER NOT NULL DEFAULT 1,
+    can_transactions   INTEGER NOT NULL DEFAULT 1,
+    can_export         INTEGER NOT NULL DEFAULT 1,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (owner_user_id, viewer_user_id),
+    FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (viewer_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS share_requests (
+    owner_user_id      TEXT NOT NULL,
+    requester_user_id  TEXT NOT NULL,
+    can_chart          INTEGER NOT NULL DEFAULT 1,
+    can_tax            INTEGER NOT NULL DEFAULT 1,
+    can_transactions   INTEGER NOT NULL DEFAULT 1,
+    can_export         INTEGER NOT NULL DEFAULT 1,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (owner_user_id, requester_user_id),
+    FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (requester_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
