@@ -154,13 +154,26 @@ pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
         ",
     )?;
 
+    // If `schemes` already exists from an older schema, add `status` / `status_updated_at`
+    // BEFORE `001_schema.sql` runs `CREATE INDEX idx_schemes_status ON schemes(status)`
+    let schemes_exists: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='schemes'",
+            [],
+
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if schemes_exists {
+        ensure_scheme_lifecycle_columns(&conn)?;
+    }
+
     // Execute schema DDL from migrations/001_schema.sql
     conn.execute_batch(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/migrations/001_schema.sql"
     )))?;
 
-    // Upgrade existing databases created before `status` / `status_updated_at` were added
     ensure_scheme_lifecycle_columns(&conn)?;
     info!("AMFI NAV database schema and WAL PRAGMAs ready");
 

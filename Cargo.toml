@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.2.4-beta.1"
+version = "0.3.0-beta.1"
 edition = "2024"
 
 [dependencies]
@@ -41,7 +41,16 @@ futures-util = "0.3"
 xirr = "0.2"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "rustls",
+     "multipart",
+    "json",
 ] }
+
+# For the CAMS IMAP automation module:
+async-imap = { version = "0.10", default-features = false, features = ["runtime-tokio"] }
+tokio-rustls = "0.26"
+rustls-pki-types = "1.10"
+webpki-roots = "0.26"
+mailparse = "0.15"
 
 # Excel (.xlsx) report generator (pure Rust, native formulas & formatting)
 rust_xlsxwriter = "0.84"

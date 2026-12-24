@@ -1,4 +1,5 @@
 pub mod api;
+pub mod cams_automation;
 pub mod config;
 pub mod models;
 pub mod parsers;
@@ -65,5 +66,6 @@ pub fn build_api_router(shared_state: AppState) -> Router {
         .route("/api/cas/upload", post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
         .route("/api/cas/imports", get(list_cas_imports_handler))
         .route("/api/cas/imports/{id}", delete(delete_cas_import_handler))
+        .nest("/api/cams-auto", crate::cams_automation::router())
         .with_state(shared_state)
 }

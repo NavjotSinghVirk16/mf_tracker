@@ -16,6 +16,7 @@ use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, reload, util::Sub
 
 use mf_tracker::{
     build_api_router,
+    cams_automation,
     config::AppConfig,
     repository::{auth_repo, nav_repo},
     services::nav_sync,
@@ -73,6 +74,7 @@ async fn main() {
     tokio::spawn(nav_sync::start_background_sync_worker(
         shared_state.sync_coordinator.clone(),
     ));
+    tokio::spawn(cams_automation::start_background_poller());
 
     // 6. Configure CORS
     let cors = CorsLayer::new()
