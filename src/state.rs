@@ -20,6 +20,8 @@ pub struct SessionEntry {
     pub expires_at: Instant,
 }
 
+pub type LogReloadFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct AppState {
     pub data_dir: PathBuf,
@@ -29,6 +31,8 @@ pub struct AppState {
     pub sync_coordinator: SyncCoordinator,
     pub nav_events_tx: broadcast::Sender<String>,
     pub startup_ready: Arc<AtomicBool>,
+    pub log_reload_fn: Option<LogReloadFn>,
+    pub active_log_filter: Arc<RwLock<String>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -47,6 +51,8 @@ impl AppState {
             SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
         let startup_ready = Arc::new(AtomicBool::new(true));
 
+        let initial_filter = std::env::var("RUST_LOG")
+            .unwrap_or_else(|_| "mf_tracker=trace,tower_http=debug".to_string());
         Self {
             data_dir,
             nav_db_path,
@@ -55,8 +61,32 @@ impl AppState {
             sync_coordinator,
             nav_events_tx,
             startup_ready,
+            log_reload_fn: None,
+            active_log_filter: Arc::new(RwLock::new(initial_filter)),
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    pub fn with_log_reloader(mut self, reload_fn: LogReloadFn) -> Self {
+        self.log_reload_fn = Some(reload_fn);
+        self
+    }
+
+    pub fn set_log_filter(&self, new_filter: &str) -> Result<String, String> {
+        let trimmed = new_filter.trim();
+        if trimmed.is_empty() {
+            return Err("Log filter directive cannot be empty".to_string());
+        }
+        let reload = self
+            .log_reload_fn
+            .as_ref()
+            .ok_or_else(|| "Runtime log reloader not initialized".to_string())?;
+        reload(trimmed)?;
+        if let Ok(mut guard) = self.active_log_filter.write() {
+            *guard = trimmed.to_string();
+        }
+        info!(filter = %trimmed, "Updated runtime RUST_LOG filter");
+        Ok(trimmed.to_string())
     }
     pub fn open_readonly_nav(&self) -> Result<Connection, String> {
         trace!(path = ?self.nav_db_path, "Opening read-only WAL connection to amfi_nav.db");

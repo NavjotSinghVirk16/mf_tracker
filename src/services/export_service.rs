@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use chrono::{Datelike, NaiveDate, Weekday};
 use rusqlite::Connection;
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Formula, Workbook};
+use tracing::{debug, debug_span, info, trace};
 
 use crate::services::report_service::PortfolioTxRow;
 
@@ -33,6 +34,7 @@ pub fn fetch_full_nav_histories(
     nav_conn: &Connection,
     txs: &[PortfolioTxRow],
 ) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String> {
+    let _span = debug_span!("fetch_full_nav_histories", tx_count = txs.len()).entered();
     let mut isin_to_code: HashMap<String, i64> = HashMap::new();
 
     let mut isin_stmt = nav_conn
@@ -88,9 +90,11 @@ pub fn fetch_full_nav_histories(
                 map.insert(d, nav);
             }
         }
+        trace!(%isin, scheme_code = code, nav_points = map.len(), "Loaded historical NAV series for export/chart");
         result.insert(isin, map);
     }
 
+    debug!(schemes_loaded = result.len(), "Completed full NAV history fetch");
     Ok(result)
 }
 
@@ -103,6 +107,13 @@ pub fn generate_portfolio_xlsx(
     from_filter: Option<&str>,
     to_filter: Option<&str>,
 ) -> Result<Vec<u8>, String> {
+    let _span = debug_span!(
+        "generate_portfolio_xlsx",
+        tx_count = transactions.len(),
+        ?from_filter,
+        ?to_filter
+    )
+    .entered();
     if transactions.is_empty() {
         return Err("No portfolio transactions available to export".to_string());
     }
@@ -241,6 +252,13 @@ pub fn generate_portfolio_xlsx(
         }
         cursor += chrono::Duration::days(1);
     }
+    debug!(
+        fund_columns = funds.len(),
+        %start_date,
+        %end_date,
+        timeline_days = timeline.len(),
+        "Built daily multi-fund ledger grid for XLSX export"
+    );
 
     // 2. Initialize Excel Workbook & Formats
     let mut workbook = Workbook::new();
@@ -748,9 +766,16 @@ pub fn generate_portfolio_xlsx(
         excel_row += 1;
     }
 
-    workbook
+    let buf = workbook
         .save_to_buffer()
-        .map_err(|e| format!("Failed serializing XLSX workbook: {}", e))
+        .map_err(|e| format!("Failed serializing XLSX workbook: {}", e))?;
+    info!(
+        fund_columns = funds.len(),
+        data_rows = excel_row.saturating_sub(4),
+        xlsx_bytes = buf.len(),
+        "Generated portfolio ledger .xlsx workbook"
+    );
+    Ok(buf)
 }
 
 /// Fast warm-started Newton-Raphson XIRR solver for daily time-series rows.

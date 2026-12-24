@@ -1,4 +1,4 @@
-import { apiFetch, state, escHtml, formatBytes } from './api.js';
+import { apiFetch, state, escHtml, formatBytes, mfLog } from './api.js';
 import { loadDashboard } from './overview.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
@@ -270,4 +270,52 @@ export async function executeAdminSql() {
     } finally {
         setButtonBusy(btn, false, '', 'Execute SQL');
     }
+}
+
+export async function loadRuntimeLogLevel() {
+    syncFrontendLogButtons(localStorage.getItem('mf_log_level') || 'debug');
+    const res = await apiFetch('/api/admin/log-level');
+    if (!res.ok) return;
+    const data = await res.json();
+    const badge = document.getElementById('activeLogBadge');
+    const input = document.getElementById('customRustLogInput');
+    if (badge) badge.textContent = data.filter;
+    if (input) input.value = data.filter;
+}
+
+export async function applyBackendLogLevel(filter) {
+    const msg = document.getElementById('logLevelStatusMsg');
+    if (!filter || !filter.trim()) return;
+    const res = await apiFetch('/api/admin/log-level', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filter: filter.trim() })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+        msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+        msg.textContent = data.error || 'Failed updating log filter';
+        msg.classList.remove('hidden');
+        return;
+    }
+    document.getElementById('activeLogBadge').textContent = data.filter;
+    document.getElementById('customRustLogInput').value = data.filter;
+    msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+    msg.textContent = `Backend log filter hot-reloaded to: ${data.filter}`;
+    msg.classList.remove('hidden');
+}
+
+function syncFrontendLogButtons(activeLvl) {
+    document.querySelectorAll('.fe-lvl-btn').forEach(btn => {
+        const isActive = btn.dataset.feLvl === activeLvl;
+        btn.className = isActive
+            ? 'fe-lvl-btn px-2.5 py-1 rounded-lg border border-blue-500 bg-blue-600 text-white font-semibold'
+            : 'fe-lvl-btn px-2.5 py-1 rounded-lg border border-border bg-card text-slate-300 hover:text-white font-semibold';
+    });
+}
+
+export function setFrontendLogLevel(lvl) {
+    localStorage.setItem('mf_log_level', lvl);
+    syncFrontendLogButtons(lvl);
+    mfLog.info('Diagnostics', `Frontend console log level set to ${lvl.toUpperCase()}`);
 }

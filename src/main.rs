@@ -19,8 +19,9 @@ use tower_http::{
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
+use std::sync::Arc;
 use tracing::{debug, info, trace};
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, reload, util::SubscriberInitExt};
 
 use crate::api::{
     auth_handler::{
@@ -33,7 +34,10 @@ use crate::api::{
         get_capital_gains, get_dashboard, get_portfolio_history, get_transactions,
         update_transaction_handler,
     },
-    sync_handler::{get_sync_health, run_admin_sql, run_maintenance_action, stream_nav_events, trigger_backfill},
+    sync_handler::{
+        get_log_level, get_sync_health, run_admin_sql, run_maintenance_action, set_log_level,
+        stream_nav_events, trigger_backfill,
+    },
 };
 
 use crate::config::AppConfig;
@@ -45,12 +49,24 @@ use crate::state::AppState;
 async fn main() {
     let env_filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("mf_tracker=trace,tower_http=debug"));
-    fmt()
-        .with_env_filter(env_filter)
-        .with_target(true)
-        .with_level(true)
-        .with_ansi(false)
+    let (filter_layer, reload_handle) = reload::Layer::new(env_filter);
+    tracing_subscriber::registry()
+        .with(filter_layer)
+        .with(
+            fmt::layer()
+                .with_target(true)
+                .with_level(true)
+                .with_ansi(false),
+        )
         .init();
+
+    let log_reloader: crate::state::LogReloadFn = Arc::new(move |directive: &str| {
+        let parsed = EnvFilter::try_new(directive)
+            .map_err(|e| format!("Invalid RUST_LOG directive '{}': {}", directive, e))?;
+        reload_handle
+            .reload(parsed)
+            .map_err(|e| format!("Failed reloading tracing filter: {}", e))
+    });
 
     // 1. Load DATA_DIR, PORT, ADMIN_USER, and ADMIN_PASSWORD from environment
     let cfg = AppConfig::from_env();
@@ -73,7 +89,8 @@ async fn main() {
             .expect("Failed to unlock/initialize encrypted auth.db");
 
     // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
-    let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn);
+    let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
+        .with_log_reloader(log_reloader);
 
     // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)
     tokio::spawn(nav_sync::start_background_sync_worker(
@@ -148,6 +165,7 @@ async fn main() {
         )
         .route("/api/admin/maintenance/action", post(run_maintenance_action))
         .route("/api/admin/maintenance/sql", post(run_admin_sql))
+        .route("/api/admin/log-level", get(get_log_level).post(set_log_level))
         .route(
             "/api/cas/upload",
             post(upload_cas_pdf).layer(DefaultBodyLimit::max(25 * 1024 * 1024)), // 25 MB max CAS PDF

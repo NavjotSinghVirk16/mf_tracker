@@ -399,3 +399,34 @@ fn execute_sql_on_conn(
         })
     }
 }
+
+#[derive(Deserialize, Serialize)]
+pub struct LogLevelPayload {
+    pub filter: String,
+}
+
+/// `GET /api/admin/log-level` (Admin Only)
+pub async fn get_log_level(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Json<LogLevelPayload> {
+    let current = state
+        .active_log_filter
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "mf_tracker=trace,tower_http=debug".to_string());
+    Json(LogLevelPayload { filter: current })
+}
+
+/// `POST /api/admin/log-level` (Admin Only)
+pub async fn set_log_level(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Json(payload): Json<LogLevelPayload>,
+) -> Result<Json<LogLevelPayload>, (StatusCode, Json<ErrorResponse>)> {
+    info!(admin_user = %admin.auth.user_id, new_filter = %payload.filter, "Admin changing runtime log level");
+    let applied = state
+        .set_log_filter(&payload.filter)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(LogLevelPayload { filter: applied }))
+}

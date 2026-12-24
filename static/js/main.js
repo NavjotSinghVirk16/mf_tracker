@@ -12,7 +12,7 @@ import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setT
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload } from './import.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword } from './settings.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql } from './admin.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js';
 
 const loadedPartials = new Set();
 
@@ -74,7 +74,10 @@ export async function switchSettingsSubtab(sub) {
     });
     if (sub === 'profile') await loadAccountProfile();
     else if (sub === 'users') await loadAdminUsers();
-    else if (sub === 'maintenance') await loadSyncHealth();
+    else if (sub === 'maintenance') {
+        await loadRuntimeLogLevel();
+        await loadSyncHealth();
+    }
 }
 
 Object.assign(window, {
@@ -87,7 +90,7 @@ Object.assign(window, {
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload,
     handleSaveProfile, handleChangePassword,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
-    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql,
+    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel,
 });
 
 async function waitForBackendReady() {

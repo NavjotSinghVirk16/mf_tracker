@@ -1,5 +1,6 @@
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
+use tracing::{debug, debug_span, info, trace, warn};
 
 use crate::parsers::casparser_adapter::parse_cas_pdf;
 use crate::repository::portfolio_repo::{
@@ -20,6 +21,12 @@ pub fn process_and_import_cams_pdf(
     pdf_bytes: &[u8],
     pdf_password: Option<&str>,
 ) -> Result<CasImportSummary, String> {
+    let _span = debug_span!(
+        "process_and_import_cams_pdf",
+        pdf_bytes = pdf_bytes.len(),
+        has_password = pdf_password.is_some()
+    )
+    .entered();
     let parsed_stmt = parse_cas_pdf(pdf_bytes, pdf_password)?;
 
     if parsed_stmt.transactions.is_empty() {
@@ -42,9 +49,21 @@ pub fn process_and_import_cams_pdf(
         }
 
         let isin_clean = tx.isin.trim().to_uppercase();
-        let resolved = isin_cache
-            .entry(isin_clean.clone())
-            .or_insert_with(|| lookup_scheme_by_isin(nav_conn, &isin_clean));
+        let resolved = isin_cache.entry(isin_clean.clone()).or_insert_with(|| {
+            let found = lookup_scheme_by_isin(nav_conn, &isin_clean);
+            if let Some(ref m) = found {
+                trace!(
+                    isin = %isin_clean,
+                    scheme_code = m.scheme_code,
+                    category = %m.category,
+                    amc = %m.amc_name,
+                    "Resolved CAS ISIN against AMFI scheme master"
+                );
+            } else {
+                warn!(isin = %isin_clean, fund = %tx.fund_name, "Unmapped CAS ISIN; no matching AMFI scheme_code found");
+            }
+            found
+        });
 
         if let Some(meta) = resolved {
             tx.scheme_code = Some(meta.scheme_code);
@@ -65,6 +84,13 @@ pub fn process_and_import_cams_pdf(
         enriched_inputs.push(tx);
     }
 
+    debug!(
+        %min_date,
+        %max_date,
+        distinct_isins = isin_cache.len(),
+        enriched_txs = enriched_inputs.len(),
+        "Completed CAS scheme enrichment; persisting to portfolio DB"
+    );
     import_cas_transactions(
         portfolio_conn,
         &min_date,

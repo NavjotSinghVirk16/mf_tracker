@@ -30,6 +30,7 @@ services:
       - CASPARSER_BIN=/config/.venvs/casparser/bin/casparser
       - STATIC_DIR=/app/static
       - OVERWRITE_STATIC=true            #Set it to false if you want your own UI modificatiosn to persist despite UI changes in the source
+      # Log levels: trace | debug | info | warn | error | off (supports target=level, e.g. mf_tracker=trace,tower_http=debug)
       - RUST_LOG=${RUST_LOG:-mf_tracker=trace,tower_http=debug}
 
     volumes:
