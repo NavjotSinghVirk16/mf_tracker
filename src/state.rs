@@ -185,7 +185,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repository::{auth_repo, nav_repo};
+    use crate::repository::nav_repo;
 
     #[test]
     fn test_app_state_shares_nav_db_with_sync_coordinator_and_manages_sessions() {

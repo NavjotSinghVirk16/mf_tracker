@@ -206,8 +206,6 @@ struct TxJson {
     balance: Option<f64>,
     #[serde(rename = "type", default, deserialize_with = "de_string_or_null")]
     tx_type: String,
-    #[serde(default, deserialize_with = "de_opt_f64")]
-    dividend_rate: Option<f64>,
 }
 
 /// RAII guard that removes both the temporary input PDF and temporary output `.json` file
