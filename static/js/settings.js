@@ -291,8 +291,16 @@ export async function switchViewingVault(ownerId) {
     state.viewingOwner = ownerId || '';
     if (state.viewingOwner) sessionStorage.setItem('mf_viewing_owner', state.viewingOwner);
     else sessionStorage.removeItem('mf_viewing_owner');
+
+    window.closeFundDrawer?.();
+    const fySel = document.getElementById('taxFySelect');
+    if (fySel) fySel.innerHTML = '';
+
     await refreshVaultSwitcher();
-    if (window.switchTab) await window.switchTab('overview');
     if (window.loadDashboard) await window.loadDashboard();
+    const activeTab = document.querySelector('.nav-btn.bg-card')?.dataset.tab || 'overview';
+    const tabBtn = document.querySelector(`.nav-btn[data-tab="${activeTab}"]`);
+    const targetTab = (tabBtn && !tabBtn.classList.contains('hidden')) ? activeTab : 'overview';
+    if (window.switchTab) await window.switchTab(targetTab);
 }
 

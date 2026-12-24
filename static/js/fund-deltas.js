@@ -1,6 +1,7 @@
-import { apiFetch, fmtINR, signClass } from './api.js';
+import { apiFetch, fmtINR, signClass, state } from './api.js';
 
 const deltaCache = new Map();
+const cacheKeyFor = (isin) => `${state.viewingOwner || 'self'}|${isin}`;
 let kpiSlots = [];
 let kpiIdx = 0;
 let kpiTimer = null;
@@ -24,20 +25,21 @@ function calcWindowDelta(series, daysBack) {
 }
 
 export function getFundDeltas(isin) {
-    return deltaCache.get(isin) || { w1: null, m1: null };
+    return deltaCache.get(cacheKeyFor(isin)) || { w1: null, m1: null };
 }
 
 export async function hydrateFundDeltas(activeFunds, onComplete) {
-    const missing = activeFunds.filter(f => f.is_active && !deltaCache.has(f.isin));
+    const missing = activeFunds.filter(f => f.is_active && !deltaCache.has(cacheKeyFor(f.isin)));
     if (missing.length === 0) return;
 
     await Promise.all(missing.map(async (f) => {
+        const key = cacheKeyFor(f.isin);
         try {
             const res = await apiFetch(`/api/portfolio-history?period=1M&interval=daily&isin=${encodeURIComponent(f.isin)}`);
             if (!res.ok) return;
             const data = await res.json();
             const s = data.series || [];
-            deltaCache.set(f.isin, {
+            deltaCache.set(key, {
                 w1: calcWindowDelta(s, 7),
                 m1: calcWindowDelta(s, 30),
             });
