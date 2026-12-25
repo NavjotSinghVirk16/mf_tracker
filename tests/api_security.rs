@@ -1,6 +1,6 @@
 use axum::{body::Body, http::{Request, StatusCode, header}};
 use http_body_util::BodyExt;
-use mf_tracker::{auth as auth_repo, build_api_router, repository::nav_repo, state::AppState};
+use mf_tracker::{auth as auth_repo, build_api_router, nav_sync as nav_repo, state::AppState};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 use tower::ServiceExt;

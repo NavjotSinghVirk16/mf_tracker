@@ -19,8 +19,7 @@ use mf_tracker::{
     build_api_router,
     cams_automation,
     config::AppConfig,
-    repository::nav_repo,
-    services::nav_sync,
+    nav_sync,
     state::{AppState, LogReloadFn},
 };
 
@@ -60,7 +59,7 @@ async fn main() {
     );
 
     // 2. Open (or create) shared `amfi_nav.db` with `migrations/001_schema.sql`
-    let nav_conn = nav_repo::init_db(&cfg.nav_db_path).expect("Failed to initialize amfi_nav.db");
+    let nav_conn = nav_sync::init_db(&cfg.nav_db_path).expect("Failed to initialize amfi_nav.db");
 
     // 3. Unlock (or initialize) SQLCipher-encrypted `auth.db` using admin credentials
     let auth_conn =

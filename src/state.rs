@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use tokio::sync::broadcast;
 use tracing::{info, trace, warn};
 
-use crate::services::nav_sync::SyncCoordinator;
+use crate::nav_sync::SyncCoordinator;
 
 fn session_ttl() -> Duration {
     let hrs = crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1);
@@ -113,7 +113,7 @@ impl AppState {
     }
     pub fn open_readonly_nav(&self) -> Result<Connection, String> {
         trace!(path = ?self.nav_db_path, "Opening read-only WAL connection to amfi_nav.db");
-        crate::repository::nav_repo::open_readonly_nav_db(&self.nav_db_path)
+        crate::nav_sync::open_readonly_nav_db(&self.nav_db_path)
             .map_err(|e| format!("Failed opening read-only NAV DB: {}", e))
     }
 
@@ -207,7 +207,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repository::nav_repo;
+    use crate::nav_sync::repository::nav_repo;
 
     #[test]
     fn test_app_state_shares_nav_db_with_sync_coordinator_and_manages_sessions() {

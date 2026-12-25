@@ -358,7 +358,8 @@ pub fn refresh_scheme_lifecycle_statuses(
     conn: &mut Connection,
     reference_date: NaiveDate,
 ) -> Result<LifecycleTransitionStats> {
-    let cutoff_str = (reference_date - chrono::Duration::days(100))
+    let closed_days = crate::nav_sync::config::NavSyncConfig::load().lifecycle_closed_days.max(1);
+    let cutoff_str = (reference_date - chrono::Duration::days(closed_days))
         .format("%Y-%m-%d")
         .to_string();
 
@@ -463,7 +464,8 @@ pub fn get_nav_on_or_before(
         _ => 0,
     };
 
-    let is_stale = days_stale > 5;
+    let stale_days = crate::nav_sync::config::NavSyncConfig::load().stale_days_threshold.max(1);
+    let is_stale = days_stale > stale_days;
     if is_stale {
         warn!(
             scheme_code,
@@ -614,7 +616,8 @@ pub fn get_sync_health_report(
         .query_map([], map_sync_run_row)?
         .collect::<Result<Vec<_>>>()?;
 
-    let stale_cutoff = (reference_date - chrono::Duration::days(5))
+    let stale_days = crate::nav_sync::config::NavSyncConfig::load().stale_days_threshold.max(1);
+    let stale_cutoff = (reference_date - chrono::Duration::days(stale_days))
         .format("%Y-%m-%d")
         .to_string();
 
