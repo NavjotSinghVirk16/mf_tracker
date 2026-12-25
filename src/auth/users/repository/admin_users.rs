@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 pub fn list_all_users(conn: &Connection) -> Result<Vec<UserProfile>, String> {
-    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |r| Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, created_at: r.get(4)?, updated_at: r.get(5)? })).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, live_updates_enabled, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, created_at: r.get(5)?, updated_at: r.get(6)? })).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 

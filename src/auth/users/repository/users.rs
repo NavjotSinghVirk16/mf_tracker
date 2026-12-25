@@ -3,7 +3,7 @@ use rusqlite::{Connection, params};
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct UserProfile {
     pub user_id: String, pub display_name: String, pub email: String,
-    pub role: String, pub created_at: String, pub updated_at: String,
+    pub role: String, pub live_updates_enabled: bool, pub created_at: String, pub updated_at: String,
 }
 
 pub fn normalize_user_id(raw: &str) -> Result<String, String> {
@@ -26,6 +26,7 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
         ("email", "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';"),
         ("role", "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';"),
         ("portfolio_key_hex", "ALTER TABLE users ADD COLUMN portfolio_key_hex TEXT NOT NULL DEFAULT '';"),
+        ("live_updates_enabled", "ALTER TABLE users ADD COLUMN live_updates_enabled INTEGER NOT NULL DEFAULT 1;"),
     ] {
         if !cols.iter().any(|c| c == col) { conn.execute(ddl, []).map_err(|e| format!("Failed adding {col}: {e}"))?; }
     }
@@ -37,17 +38,17 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
 
 pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile, String> {
     let clean_id = normalize_user_id(user_id)?;
-    conn.query_row("SELECT user_id, display_name, email, role, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
-        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, created_at: r.get(4)?, updated_at: r.get(5)? })
+    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, created_at: r.get(5)?, updated_at: r.get(6)? })
     }).map_err(|e| format!("Failed loading user profile: {e}"))
 }
 
-pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str) -> Result<UserProfile, String> {
+pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str, live_updates: Option<bool>) -> Result<UserProfile, String> {
     let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
     let (name_clean, email_clean) = (display_name.trim(), email.trim());
     if name_clean.len() > cfg.max_display_name_length { return Err(format!("Display name must be {} characters or fewer", cfg.max_display_name_length)); }
     if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > cfg.max_email_length) { return Err("Please enter a valid email address".into()); }
-    conn.execute("UPDATE users SET display_name = ?1, email = ?2, updated_at = datetime('now') WHERE user_id = ?3", params![name_clean, email_clean, clean_id]).map_err(|e| e.to_string())?;
+    conn.execute("UPDATE users SET display_name = ?1, email = ?2, live_updates_enabled = COALESCE(?3, live_updates_enabled), updated_at = datetime('now') WHERE user_id = ?4", params![name_clean, email_clean, live_updates.map(|b| b as i64), clean_id]).map_err(|e| e.to_string())?;
     get_user_profile(conn, &clean_id)
 }

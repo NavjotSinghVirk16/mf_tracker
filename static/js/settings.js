@@ -1,4 +1,5 @@
 import { apiFetch, state, escHtml } from './api.js';
+import { startLiveSync, stopLiveSync } from './live-sync.js';
 
 export function applyRolePermissions() {
     const isAdmin = state.user.role === 'admin';
@@ -109,6 +110,9 @@ export async function loadAccountProfile() {
     document.getElementById('accRoleBadge').textContent = p.role || 'user';
     document.getElementById('accDisplayName').value = p.display_name || '';
     document.getElementById('accEmail').value = p.email || '';
+    const liveEl = document.getElementById('accLiveUpdatesToggle');
+    if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
+    state.user.live_updates_enabled = p.live_updates_enabled !== false;
     document.getElementById('accMetaDates').textContent = `Created: ${p.created_at} • Updated: ${p.updated_at}`;
 
     document.getElementById('accStatsGrid').innerHTML = `
@@ -128,17 +132,36 @@ export async function loadAccountProfile() {
     `).join('');
 }
 
+export async function toggleUserLiveUpdates(enabled) {
+    const msg = document.getElementById('accProfileMsg');
+    const display_name = document.getElementById('accDisplayName')?.value ?? state.user.display_name;
+    const email = document.getElementById('accEmail')?.value ?? state.user.email;
+    const res = await apiFetch('/api/auth/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ display_name, email, live_updates_enabled: enabled })
+    });
+    if (!res.ok) return;
+    state.user.live_updates_enabled = enabled;
+    if (enabled) startLiveSync(); else stopLiveSync();
+    if (msg) {
+        msg.className = 'text-xs text-emerald-400';
+        msg.textContent = enabled ? 'Live UI updates enabled.' : 'Live UI updates paused.';
+    }
+}
+
 export async function handleSaveProfile(e) {
     e.preventDefault();
     const msg = document.getElementById('accProfileMsg');
     msg.textContent = 'Saving...';
     const display_name = document.getElementById('accDisplayName').value;
     const email = document.getElementById('accEmail').value;
+    const live_updates_enabled = document.getElementById('accLiveUpdatesToggle')?.checked ?? true;
 
     const res = await apiFetch('/api/auth/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display_name, email })
+        body: JSON.stringify({ display_name, email, live_updates_enabled })
     });
     const data = await res.json();
     msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';

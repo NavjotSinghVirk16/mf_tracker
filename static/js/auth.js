@@ -119,12 +119,12 @@ export async function enterApp() {
         const meRes = await apiFetch('/api/auth/me');
         if (meRes.ok) {
             const m = await meRes.json();
-            state.user = { user_id: m.user_id, role: m.role || 'user', display_name: m.display_name || '', email: m.email || '' };
+            state.user = { user_id: m.user_id, role: m.role || 'user', display_name: m.display_name || '', email: m.email || '', live_updates_enabled: m.live_updates_enabled !== false };
         }
     } catch { }
     applyRolePermissions();
     await refreshVaultSwitcher();
-    startLiveSync();
+    if (state.user.live_updates_enabled !== false) startLiveSync();
     await loadDashboard();
 }
 

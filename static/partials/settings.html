@@ -42,6 +42,18 @@
                 <input id="accEmail" type="email" placeholder="user@domain.com"
                     class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
             </div>
+            <div class="sm:col-span-2 flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5">
+                <div>
+                    <div class="font-semibold text-slate-100">Live UI Updates &amp; Toast Notifications</div>
+                    <div class="text-[11px] text-slate-400">Automatically refresh charts, holdings, and logs with subtle toast alerts when background syncs or updates occur.</div>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none shrink-0">
+                    <span class="relative inline-flex items-center">
+                        <input id="accLiveUpdatesToggle" type="checkbox" checked onchange="toggleUserLiveUpdates(this.checked)" class="sr-only peer" />
+                        <span class="w-9 h-5 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:shadow after:transition-transform peer-checked:after:translate-x-4"></span>
+                    </span>
+                </label>
+            </div>
             <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
                 <span id="accProfileMsg" class="text-xs text-emerald-400"></span>
                 <button type="submit"

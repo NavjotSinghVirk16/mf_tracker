@@ -80,5 +80,5 @@ pub async fn me(State(state): State<AppState>, auth: AuthenticatedUser) -> Resul
         get_user_profile(&c, &uid)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Session worker panicked".into() })))?
       .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
-    Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role })))
+    Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role, "live_updates_enabled": p.live_updates_enabled })))
 }

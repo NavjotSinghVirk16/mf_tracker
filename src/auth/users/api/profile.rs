@@ -5,7 +5,12 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-pub struct UpdateProfileRequest { pub display_name: String, pub email: String }
+pub struct UpdateProfileRequest {
+    pub display_name: String,
+    pub email: String,
+    #[serde(default)]
+    pub live_updates_enabled: Option<bool>,
+}
 
 #[derive(Deserialize)]
 pub struct ChangePasswordRequest { pub current_password: String, pub new_password: String }
@@ -24,7 +29,7 @@ pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUs
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
     let updated = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
-        update_user_profile(&c, &uid, &p.display_name, &p.email)
+        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     Ok(Json(updated))
