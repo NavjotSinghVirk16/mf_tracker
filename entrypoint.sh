@@ -21,4 +21,16 @@ else
     echo "Static UI up to date (preserving existing files in $TARGET_STATIC)."
 fi
 
+TARGET_CONFIG="${CONFIG_DIR:-/app/config}"
+if [ -d /app/default_config ] && [ -w "$TARGET_CONFIG" ]; then
+    for f in /app/default_config/*.json; do
+        [ -f "$f" ] || continue
+        dest="$TARGET_CONFIG/$(basename "$f")"
+        if [ ! -f "$dest" ]; then
+            echo "Seeding default config file: $dest"
+            cp "$f" "$dest"
+        fi
+    done
+fi
+
 exec /app/mf_tracker

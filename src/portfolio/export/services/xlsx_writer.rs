@@ -102,7 +102,7 @@ pub fn generate_portfolio_xlsx(
                         && (other.units - tx.units.abs()).abs() <= 1e-4
                         && (other.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.00
                         && NaiveDate::parse_from_str(other.tx_date.trim(), "%Y-%m-%d")
-                            .map(|od| (d - od).num_days().abs() <= 15)
+                            .map(|od| (d - od).num_days().abs() <= crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days)
                             .unwrap_or(false)
                 }));
 

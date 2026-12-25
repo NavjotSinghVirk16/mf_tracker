@@ -29,20 +29,21 @@ COPY --chmod=755 entrypoint.sh /app/entrypoint.sh
 ARG GITHUB_REPO=NavjotSinghVirk16/mf_tracker
 ARG VERSION=latest
 
-RUN mkdir -p /app/default_static \
+RUN mkdir -p /app/default_static /app/default_config \
     && python3 -c 'import os, json, tarfile, urllib.request; \
 repo = os.environ["GITHUB_REPO"]; ver = os.environ["VERSION"]; \
 api = "https:" + chr(47)*2 + "api.github." + "com" + chr(47) + "repos" + chr(47) + repo + "/releases?per_page=5"; \
 rel = next(r for r in json.load(urllib.request.urlopen(api)) if not r["draft"]) if ver == "latest" else None; \
-bin_url = next(a["browser_download_url"] for a in rel["assets"] if a["name"] == "mf_tracker-linux-gnu") if rel else ("https:" + chr(47)*2 + "github." + "com/" + repo + "/releases/download/" + ver + "/mf_tracker-linux-gnu"); \
-st_url = next(a["browser_download_url"] for a in rel["assets"] if a["name"] == "static.tar.gz") if rel else ("https:" + chr(47)*2 + "github." + "com/" + repo + "/releases/download/" + ver + "/static.tar.gz"); \
-print("Downloading binary:", bin_url); urllib.request.urlretrieve(bin_url, "/app/mf_tracker"); \
-print("Downloading static:", st_url); urllib.request.urlretrieve(st_url, "/tmp/static.tar.gz"); \
-tarfile.open("/tmp/static.tar.gz").extractall("/app/default_static"); \
-os.remove("/tmp/static.tar.gz")' \
+base = "https:" + chr(47)*2 + "github." + "com/" + repo + "/releases/download/" + ver; \
+url_for = lambda n: next((a["browser_download_url"] for a in rel["assets"] if a["name"] == n), base + "/" + n) if rel else (base + "/" + n); \
+urllib.request.urlretrieve(url_for("mf_tracker-linux-gnu"), "/app/mf_tracker"); \
+urllib.request.urlretrieve(url_for("static.tar.gz"), "/tmp/static.tar.gz"); \
+tarfile.open("/tmp/static.tar.gz").extractall("/app/default_static"); os.remove("/tmp/static.tar.gz"); \
+urllib.request.urlretrieve(url_for("config.tar.gz"), "/tmp/config.tar.gz"); \
+tarfile.open("/tmp/config.tar.gz").extractall("/app/default_config"); os.remove("/tmp/config.tar.gz")' \
     && chmod 755 /app/mf_tracker
 
-VOLUME ["/data", "/app/static"]
+VOLUME ["/data", "/app/static", "/app/config"]
 EXPOSE 8077
 
 ENTRYPOINT ["/app/entrypoint.sh"]

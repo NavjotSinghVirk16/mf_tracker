@@ -112,7 +112,7 @@ pub fn calculate_capital_gains(
         let latest_nav = q.scheme_code.and_then(|c| nav_by_code.get(&c).map(|s| s.latest_nav)).or_else(|| nav_by_isin.get(&q.isin).map(|s| s.latest_nav)).unwrap_or(q.last_tx_nav);
         if latest_nav <= 0.0 { continue; }
         for lot in &q.lots {
-            let cutoff = add_calendar_months(lot.purchase_date, 12);
+            let cutoff = add_calendar_months(lot.purchase_date, cfg.equity_ltcg_months);
             if today <= cutoff { break; }
             let cpu = if lot.units > 0.0 { lot.cost / lot.units } else { lot.purchase_nav };
             let gpu = latest_nav - cpu;

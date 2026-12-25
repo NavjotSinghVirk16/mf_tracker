@@ -28,11 +28,12 @@ jobs:
       - name: Build GNU Linux release binary
         run: cargo build --release --locked
 
-      - name: Package executable, static assets, and checksums
+      - name: Package executable, static assets, default configs, and checksums
         run: |
           cp target/release/mf_tracker mf_tracker-linux-gnu
           tar -czf static.tar.gz -C static .
-          sha256sum mf_tracker-linux-gnu static.tar.gz > checksums.sha256
+          tar -czf config.tar.gz -C config .
+          sha256sum mf_tracker-linux-gnu static.tar.gz config.tar.gz > checksums.sha256
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -42,4 +43,5 @@ jobs:
           files: |
             mf_tracker-linux-gnu
             static.tar.gz
+            config.tar.gz
             checksums.sha256

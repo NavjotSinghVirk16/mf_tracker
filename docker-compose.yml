@@ -29,7 +29,7 @@ services:
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
     volumes:
       - ${HOST_DATA_DIR:-./data}:/data
-      - ${HOST_CONFIG_DIR:-./config}:/app/config:ro
+      - ${HOST_CONFIG_DIR:-./config}:/app/config
       - ${HOST_STATIC_DIR:-./static}:/app/static
     networks:
       - virk
