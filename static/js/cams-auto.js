@@ -1,13 +1,7 @@
-import { apiFetch, escHtml } from './api.js';
+import { apiFetch, escHtml, formatUtcToLocal } from './api.js';
 import { loadDashboard } from './overview.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
-
-function formatSyncTimeLocal(utcStr) {
-    if (!utcStr) return '';
-    const dt = new Date(utcStr.includes('T') ? utcStr : utcStr.replace(' ', 'T') + 'Z');
-    return isNaN(dt.getTime()) ? `${utcStr} UTC` : dt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-}
 
 export function syncCamsAutoBadge() {
     const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
@@ -67,7 +61,7 @@ export async function loadCamsAutoSettings() {
 
     const statusEl = document.getElementById('camsLastSyncMeta');
     const btnHintEl = document.getElementById('camsBtnSyncHint');
-    const localTime = formatSyncTimeLocal(d.last_sync_at);
+    const localTime = formatUtcToLocal(d.last_sync_at);
     if (statusEl) {
         statusEl.textContent = d.last_sync_at
             ? `Last sync (${localTime}): ${d.last_sync_status || 'Done'}`

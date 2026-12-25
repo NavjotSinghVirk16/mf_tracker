@@ -1,4 +1,4 @@
-import { apiFetch, escHtml, isReadOnlyView } from './api.js';
+import { apiFetch, escHtml, formatUtcToLocal, isReadOnlyView } from './api.js';
 import { loadDashboard } from './overview.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
@@ -101,7 +101,7 @@ export async function loadCasImportHistory() {
         : items.map(c => `<div class="bg-bg border border-border rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0">
                 <div class="font-semibold text-slate-200 truncate">${escHtml(c.file_name || `CAS Import #${c.id}`)}</div>
-                <div class="text-[11px] text-slate-400">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)} • <b>${c.active_tx_count}</b> linked tx(s) • ${escHtml(c.imported_at)}</div>
+                <div class="text-[11px] text-slate-400">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)} • <b>${c.active_tx_count}</b> linked tx(s) • ${escHtml(formatUtcToLocal(c.imported_at))}</div>
             </div>
             <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(c.file_name || `Import #${c.id}`)}')"
                 class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium shrink-0">

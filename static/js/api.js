@@ -26,6 +26,15 @@ export function formatBytes(bytes) {
     return `${val.toFixed(1)} ${units[idx]}`;
 }
 
+export function formatUtcToLocal(utcStr) {
+    if (!utcStr) return '';
+    const iso = utcStr.includes('T') ? utcStr : utcStr.replace(' ', 'T') + 'Z';
+    const dt = new Date(iso);
+    return isNaN(dt.getTime())
+        ? `${utcStr} UTC`
+        : dt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 const LOG_LEVELS = { debug: 0, info: 1, warn: 2, error: 3, silent: 4 };
 function getLogLevel() {
     const raw = (localStorage.getItem('mf_log_level') || 'debug').toLowerCase();
