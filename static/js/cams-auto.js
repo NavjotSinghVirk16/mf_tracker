@@ -13,6 +13,8 @@ export async function loadCamsAutoSettings() {
     document.getElementById('camsImapUser').value = d.imap_username || '';
     document.getElementById('camsImapMailbox').value = d.imap_mailbox || '';
     document.getElementById('camsUnseenOnly').checked = d.unseen_only !== false;
+    document.getElementById('camsMaxEmails').value = d.max_emails_to_fetch || 1;
+    syncMaxEmailsHint();
     document.getElementById('camsSubjectFilter').value = d.subject_filter || '';
     document.getElementById('camsPanInput').value = d.cams_pan || '';
 
@@ -39,6 +41,7 @@ export async function handleSaveCamsAuto(e) {
         imap_app_password: document.getElementById('camsAppPwd').value.trim() || null,
         imap_mailbox: document.getElementById('camsImapMailbox').value.trim() || 'INBOX',
         unseen_only: document.getElementById('camsUnseenOnly').checked,
+        max_emails_to_fetch: Math.max(1, parseInt(document.getElementById('camsMaxEmails').value, 10) || 1),
         subject_filter: document.getElementById('camsSubjectFilter').value.trim() || null,
         cams_pan: document.getElementById('camsPanInput').value.trim().toUpperCase(),
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
@@ -80,4 +83,10 @@ export async function triggerCamsInboxSyncNow() {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = err.message;
     } finally { setButtonBusy(btn, false, '', 'Sync Inbox Now'); }
+}
+
+export function syncMaxEmailsHint() {
+    const n = Math.max(1, parseInt(document.getElementById('camsMaxEmails')?.value, 10) || 1);
+    const el = document.getElementById('camsMaxEmailsHint');
+    if (el) el.textContent = n === 1 ? 'Latest only' : `Last ${n} emails`;
 }

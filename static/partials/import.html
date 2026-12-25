@@ -59,13 +59,20 @@
             <div><label class="block text-slate-400 mb-1">CAS PDF Password</label><input id="camsPdfPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
             <div><label class="block text-slate-400 mb-1">Vault Password (For Poller)</label><input id="camsVaultPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex-1 min-w-[200px]"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="Leave blank to match all emails from CAMS" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <label class="flex items-center gap-2 pt-4 text-slate-300 cursor-pointer select-none">
-                <input id="camsUnseenOnly" type="checkbox" checked class="rounded border-border bg-bg text-blue-500" />
-                <span>Unread emails only</span>
-            </label>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="Leave blank to match all emails from CAMS" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
+            <div>
+                <label class="block text-slate-400 mb-1">Emails to Fetch</label>
+                <div class="flex items-center gap-1.5">
+                    <input id="camsMaxEmails" type="number" min="1" max="50" oninput="syncMaxEmailsHint()" class="w-16 px-2.5 py-2 rounded-xl bg-bg border border-border text-center" />
+                    <span id="camsMaxEmailsHint" class="text-[11px] text-slate-400">Latest only</span>
+                </div>
+            </div>
         </div>
+        <label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+            <input id="camsUnseenOnly" type="checkbox" checked class="rounded border-border bg-bg text-blue-500" />
+            <span>Unread emails only</span>
+        </label>
         <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
         <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()" class="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-semibold">Sync Inbox Now</button>

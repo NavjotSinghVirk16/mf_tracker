@@ -16,6 +16,7 @@ pub struct UserCamsRecord {
     pub imap_app_password: String,
     pub imap_mailbox: String,
     pub unseen_only: bool,
+    pub max_emails_to_fetch: usize,
     pub subject_filter: Option<String>,
     pub cams_pan: String,
     pub cas_pdf_password: String,
@@ -34,6 +35,7 @@ pub struct UserCamsSettingsView {
     pub has_imap_app_password: bool,
     pub imap_mailbox: String,
     pub unseen_only: bool,
+    pub max_emails_to_fetch: usize,
     pub subject_filter: String,
     pub cams_pan: String,
     pub has_cas_pdf_password: bool,
@@ -55,6 +57,8 @@ pub struct UpsertUserCamsSettings {
     pub imap_mailbox: String,
     #[serde(default = "default_true")]
     pub unseen_only: bool,
+    #[serde(default = "default_max_emails")]
+    pub max_emails_to_fetch: usize,
     #[serde(default)]
     pub subject_filter: Option<String>,
     #[serde(default)]
@@ -69,6 +73,7 @@ fn default_imap_host() -> String { crate::cams_automation::config::CamsAutoConfi
 fn default_imap_port() -> u16 { crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.imap_port).unwrap_or(993) }
 fn default_mailbox() -> String { crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.imap_mailbox).unwrap_or_else(|_| "INBOX".into()) }
 fn default_true() -> bool { true }
+fn default_max_emails() -> usize { crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.max_emails_to_fetch.max(1)).unwrap_or(1) }
 
 fn open_store_db() -> Result<Connection, String> {
     let data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
@@ -87,30 +92,32 @@ fn open_store_db() -> Result<Connection, String> {
         "CREATE TABLE IF NOT EXISTS user_cams_configs (
             user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, imap_host TEXT NOT NULL DEFAULT '',
             imap_port INTEGER NOT NULL DEFAULT 993, imap_username TEXT NOT NULL DEFAULT '', imap_app_password TEXT NOT NULL DEFAULT '',
-            imap_mailbox TEXT NOT NULL DEFAULT 'INBOX', unseen_only INTEGER NOT NULL DEFAULT 1, subject_filter TEXT NOT NULL DEFAULT '', cams_pan TEXT NOT NULL DEFAULT '',
+            imap_mailbox TEXT NOT NULL DEFAULT 'INBOX', unseen_only INTEGER NOT NULL DEFAULT 1, max_emails_to_fetch INTEGER NOT NULL DEFAULT 1,
+            subject_filter TEXT NOT NULL DEFAULT '', cams_pan TEXT NOT NULL DEFAULT '',
             cas_pdf_password TEXT NOT NULL DEFAULT '', vault_password TEXT NOT NULL DEFAULT '',
             last_sync_at TEXT, last_sync_status TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );"
     ).map_err(|e| format!("Schema init failed: {e}"))?;
     let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN unseen_only INTEGER NOT NULL DEFAULT 1;", []);
+    let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN max_emails_to_fetch INTEGER NOT NULL DEFAULT 1;", []);
     Ok(conn)
 }
 fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserCamsRecord> {
-    let subj: String = r.get(8)?;
+    let subj: String = r.get(9)?;
     Ok(UserCamsRecord {
         user_id: r.get(0)?, enabled: r.get::<_, i64>(1)? != 0, imap_host: r.get(2)?,
         imap_port: r.get::<_, i64>(3)? as u16, imap_username: r.get(4)?, imap_app_password: r.get(5)?,
         imap_mailbox: r.get(6)?, unseen_only: r.get::<_, i64>(7)? != 0,
+        max_emails_to_fetch: (r.get::<_, i64>(8)?.max(1)) as usize,
         subject_filter: if subj.trim().is_empty() { None } else { Some(subj) },
-        cams_pan: r.get(9)?, cas_pdf_password: r.get(10)?, vault_password: r.get(11)?,
-        last_sync_at: r.get(12)?, last_sync_status: r.get(13)?,
+        cams_pan: r.get(10)?, cas_pdf_password: r.get(11)?, vault_password: r.get(12)?,
+        last_sync_at: r.get(13)?, last_sync_status: r.get(14)?,
     })
 }
-
 pub fn get_user_record(user_id: &str) -> Result<Option<UserCamsRecord>, String> {
     let conn = open_store_db()?;
     conn.query_row(
-        "SELECT user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, subject_filter, cams_pan, cas_pdf_password, vault_password, last_sync_at, last_sync_status FROM user_cams_configs WHERE user_id = ?1",
+        "SELECT user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, max_emails_to_fetch, subject_filter, cams_pan, cas_pdf_password, vault_password, last_sync_at, last_sync_status FROM user_cams_configs WHERE user_id = ?1",
         params![user_id.trim().to_lowercase()], map_row,
     ).optional().map_err(|e| e.to_string())
 }
@@ -118,7 +125,7 @@ pub fn get_user_record(user_id: &str) -> Result<Option<UserCamsRecord>, String> 
 pub fn list_enabled_records() -> Result<Vec<UserCamsRecord>, String> {
     let conn = open_store_db()?;
     let mut stmt = conn.prepare(
-        "SELECT user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, subject_filter, cams_pan, cas_pdf_password, vault_password, last_sync_at, last_sync_status FROM user_cams_configs WHERE enabled = 1"
+        "SELECT user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, max_emails_to_fetch, subject_filter, cams_pan, cas_pdf_password, vault_password, last_sync_at, last_sync_status FROM user_cams_configs WHERE enabled = 1"
     ).map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], map_row).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
@@ -146,12 +153,13 @@ pub fn upsert_user_settings(user_id: &str, inp: &UpsertUserCamsSettings) -> Resu
     let mailbox = if inp.imap_mailbox.trim().is_empty() { default_mailbox() } else { inp.imap_mailbox.trim().to_string() };
     let subj = inp.subject_filter.as_deref().map(str::trim).unwrap_or("").to_string();
 
+    let max_fetch = inp.max_emails_to_fetch.max(1) as i64;
     let conn = open_store_db()?;
     conn.execute(
-        "INSERT INTO user_cams_configs (user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, subject_filter, cams_pan, cas_pdf_password, vault_password, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'))
-         ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, imap_host=excluded.imap_host, imap_port=excluded.imap_port, imap_username=excluded.imap_username, imap_app_password=excluded.imap_app_password, imap_mailbox=excluded.imap_mailbox, unseen_only=excluded.unseen_only, subject_filter=excluded.subject_filter, cams_pan=excluded.cams_pan, cas_pdf_password=excluded.cas_pdf_password, vault_password=excluded.vault_password, updated_at=datetime('now')",
-        params![uid, inp.enabled as i64, host, inp.imap_port as i64, inp.imap_username.trim(), app_pwd, mailbox, inp.unseen_only as i64, subj, inp.cams_pan.trim().to_uppercase(), cas_pwd, vault_pwd],
+        "INSERT INTO user_cams_configs (user_id, enabled, imap_host, imap_port, imap_username, imap_app_password, imap_mailbox, unseen_only, max_emails_to_fetch, subject_filter, cams_pan, cas_pdf_password, vault_password, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, datetime('now'))
+         ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, imap_host=excluded.imap_host, imap_port=excluded.imap_port, imap_username=excluded.imap_username, imap_app_password=excluded.imap_app_password, imap_mailbox=excluded.imap_mailbox, unseen_only=excluded.unseen_only, max_emails_to_fetch=excluded.max_emails_to_fetch, subject_filter=excluded.subject_filter, cams_pan=excluded.cams_pan, cas_pdf_password=excluded.cas_pdf_password, vault_password=excluded.vault_password, updated_at=datetime('now')",
+        params![uid, inp.enabled as i64, host, inp.imap_port as i64, inp.imap_username.trim(), app_pwd, mailbox, inp.unseen_only as i64, max_fetch, subj, inp.cams_pan.trim().to_uppercase(), cas_pwd, vault_pwd],
     ).map_err(|e| format!("Save settings failed: {e}"))?;
     get_user_view(&uid)
 }
@@ -163,15 +171,17 @@ pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
         Some(r) => UserCamsSettingsView {
             user_id: r.user_id, enabled: r.enabled, imap_host: r.imap_host, imap_port: r.imap_port,
             imap_username: r.imap_username, has_imap_app_password: !r.imap_app_password.is_empty(),
-            imap_mailbox: r.imap_mailbox, unseen_only: r.unseen_only, subject_filter: r.subject_filter.unwrap_or_default(),
-            cams_pan: r.cams_pan, has_cas_pdf_password: !r.cas_pdf_password.is_empty(),
-            has_vault_password: !r.vault_password.is_empty(), last_sync_at: r.last_sync_at, last_sync_status: r.last_sync_status,
+            imap_mailbox: r.imap_mailbox, unseen_only: r.unseen_only, max_emails_to_fetch: r.max_emails_to_fetch,
+            subject_filter: r.subject_filter.unwrap_or_default(), cams_pan: r.cams_pan,
+            has_cas_pdf_password: !r.cas_pdf_password.is_empty(), has_vault_password: !r.vault_password.is_empty(),
+            last_sync_at: r.last_sync_at, last_sync_status: r.last_sync_status,
         },
         None => UserCamsSettingsView {
             user_id: uid, enabled: false, imap_host: default_imap_host(), imap_port: default_imap_port(),
             imap_username: String::new(), has_imap_app_password: false, imap_mailbox: default_mailbox(),
-            unseen_only: default_unseen, subject_filter: String::new(), cams_pan: String::new(),
-            has_cas_pdf_password: false, has_vault_password: false, last_sync_at: None, last_sync_status: None,
+            unseen_only: default_unseen, max_emails_to_fetch: default_max_emails(), subject_filter: String::new(),
+            cams_pan: String::new(), has_cas_pdf_password: false, has_vault_password: false,
+            last_sync_at: None, last_sync_status: None,
         },
     })
 }

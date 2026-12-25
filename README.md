@@ -12,9 +12,9 @@ A lightweight, encrypted Indian mutual fund portfolio tracker built in Rust with
 1. **Download setup files (`Dockerfile`, `docker-compose.yml`, `sample.env` -> `.env`):**
    ```bash
    mkdir -p mf_tracker && cd mf_tracker
-   curl -fssL https://https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/Dockerfile -o Dockerfile
-   curl -fssL https://https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/docker-compose.yml -o docker-compose.yml
-   curl -fssL https://https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/sample.env -o .env
+   curl -fssL https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/Dockerfile -o Dockerfile
+   curl -fssL https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/docker-compose.yml -o docker-compose.yml
+   curl -fssL https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/sample.env -o .env
    ```
 2. **Edit `.env`** and set a strong `ADMIN_USER` and `ADMIN_PASSWORD` (encrypts `auth.db`), ensure `docker network create virk` exists, then build and start:
    ```bash
@@ -90,22 +90,11 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `CAS_RECONCILE_TOLERANCE` | Non-negative float (units) | `0.001` | Unit variance threshold before flagging a CAS closing-balance mismatch warning. |
 | `ADMIN_MAX_SQL_ROWS` | Positive integer (`>= 1`) | `500` | Row cap for `SELECT` queries executed in the Admin Manual SQL Console. |
 | `CAMS_AUTO_ENABLED` | `true` \| `false` | `false` | Enables the background IMAP poller worker for automated CAMS CAS ingestion. |
-| `CAMS_IMAP_HOST` | Hostname (no `https://`) | `imap.gmail.com` | TLS IMAP server hostname (`imap.gmail.com`, `outlook.office365.com`). |
-| `CAMS_IMAP_PORT` | TCP port (`1`–`65535`) | `993` | Implicit TLS IMAP port. |
-| `CAMS_IMAP_USER` | Email address | *(Empty)* | Fallback global IMAP username (per-user UI settings override this). |
-| `CAMS_IMAP_APP_PASSWORD` | Provider App Password | *(Empty)* | Fallback global IMAP App Password (use a 16-char App Password for Gmail). |
-| `CAMS_IMAP_MAILBOX` | IMAP folder name | `INBOX` | Mailbox folder scanned for CAMS mailback emails. |
 | `CAMS_IMAP_SENDER` | Email address (`""` = any) | `donotreply@camsonline.com` | `FROM` filter applied during IMAP `UID SEARCH`. |
-| `CAMS_IMAP_UNSEEN_ONLY` | `true` \| `false` | `true` | `true` fetches only unread (`UNSEEN`) emails; `false` also matches read emails. |
-| `CAMS_MAX_EMAILS` | Positive integer (`0` = unlimited) | `1` | Caps how many newest matching emails are processed per IMAP sync run. |
-| `CAMS_IMAP_SUBJECT` | Substring (`""` = any) | *(Empty)* | Optional `SUBJECT` filter for IMAP search. |
+| `CAMS_MAX_EMAILS` | Positive integer (`>= 1`) | `1` | Default cap for newest matching emails fetched per sync run (also configurable per user in UI). |
 | `CAMS_IMAP_DRY_RUN` | `true` \| `false` | `false` | `true` processes attachments without marking matched emails as `\Seen`. |
 | `CAMS_POLL_INTERVAL_SECS` | Positive integer (seconds) | `900` | Sleep interval between background IMAP polling sweeps (`900` = 15 minutes). |
 | `CAMS_DEFAULT_ATTACHMENT` | Filename (`*.pdf`) | `cams_cas.pdf` | Fallback filename if an email's PDF MIME part omits `filename=`. |
-| `CAMS_TARGET_UPLOAD_URL` | Loopback HTTP URL | `http://127.0.0.1:{PORT}/api/cas/upload` | Internal endpoint where fetched CAS PDFs are forwarded. |
-| `CAMS_CAS_PASSWORD` | PDF password (`PAN+DOB`) | *(Empty)* | Fallback global password used to decrypt password-protected CAMS CAS PDFs. |
-| `CAMS_VAULT_USER` / `CAMS_VAULT_PASSWORD` | Vault credentials | *(Empty)* | Fallback global vault login used when `CAMS_INTERNAL_AUTH_TOKEN` is unset. |
-| `CAMS_INTERNAL_AUTH_TOKEN` | 64-hex session bearer token | *(Empty)* | Optional pre-issued bearer token used instead of logging in with vault credentials. |
 
 
 ## Developer Architecture Guide

@@ -63,6 +63,7 @@ impl CamsAutoConfig {
         out.imap_app_password = rec.imap_app_password.clone();
         out.imap_mailbox = rec.imap_mailbox.clone();
         out.unseen_only = rec.unseen_only;
+        out.max_emails_to_fetch = rec.max_emails_to_fetch.max(1);
         out.subject_filter = rec.subject_filter.clone();
         out.cas_pdf_password = Some(rec.cas_pdf_password.clone()).filter(|s| !s.is_empty());
         out.vault_user = Some(rec.user_id.clone());
