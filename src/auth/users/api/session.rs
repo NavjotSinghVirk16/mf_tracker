@@ -65,6 +65,14 @@ pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> R
     (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie("", 0))], Json(serde_json::json!({ "message": "Logged out and portfolio locked" }))).into_response()
 }
 
+pub async fn registration_status(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
+    let count: i64 = state.auth_db.lock().ok()
+        .and_then(|c| c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).ok())
+        .unwrap_or(1);
+    Json(serde_json::json!({ "allowed": count == 0 || cfg.allow_registration }))
+}
+
 pub async fn me(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
     let p = tokio::task::spawn_blocking(move || -> Result<_, String> {

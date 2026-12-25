@@ -13,6 +13,28 @@ pub struct UpdateUserRoleRequest { pub role: String }
 #[derive(Deserialize)]
 pub struct AdminResetPasswordRequest { pub new_password: String }
 
+#[derive(Deserialize, Serialize)]
+pub struct RegistrationFeatureDto { pub enabled: bool, #[serde(default)] pub env_locked: bool }
+
+pub async fn get_registration_feature(_admin: AdminUser) -> Json<RegistrationFeatureDto> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
+    let env_locked = std::env::var("AUTH_ALLOW_REGISTRATION").ok().is_some_and(|s| !s.trim().is_empty());
+    Json(RegistrationFeatureDto { enabled: cfg.allow_registration, env_locked })
+}
+
+pub async fn set_registration_feature(_admin: AdminUser, Json(p): Json<RegistrationFeatureDto>) -> Result<Json<RegistrationFeatureDto>, (StatusCode, Json<ErrorResponse>)> {
+    if std::env::var("AUTH_ALLOW_REGISTRATION").ok().is_some_and(|s| !s.trim().is_empty()) {
+        return Err((StatusCode::BAD_REQUEST, Json(ErrorResponse { error: "AUTH_ALLOW_REGISTRATION is locked by .env; remove it from .env to toggle from UI.".into() })));
+    }
+    let dir = std::env::var("CONFIG_DIR").unwrap_or_else(|_| "./config".into());
+    let path = std::path::PathBuf::from(&dir).join("auth.json");
+    let mut obj: serde_json::Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| serde_json::json!({}));
+    obj["allow_registration"] = serde_json::Value::Bool(p.enabled);
+    std::fs::create_dir_all(&dir).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string() })))?;
+    std::fs::write(&path, serde_json::to_string_pretty(&obj).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string() })))?).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e.to_string() })))?;
+    Ok(Json(RegistrationFeatureDto { enabled: p.enabled, env_locked: false }))
+}
+
 pub async fn admin_list_users(State(state): State<AppState>, _admin: AdminUser) -> Result<Json<Vec<AdminUserListItem>>, (StatusCode, Json<ErrorResponse>)> {
     let vault = state.vault_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })))?;
     let auth_db = state.auth_db.clone();

@@ -152,7 +152,7 @@ export function renderTaxLots() {
     const fundGroups = groupLotsByFund(filtered);
     lastFundGroupKeys = byFund ? fundGroups.map(g => g.key) : [];
     const allOpen = lastFundGroupKeys.length > 0 && lastFundGroupKeys.every(k => expandedKeys.has(k));
-    if (expBtn) expBtn.textContent = allOpen ? 'Collapse All' : 'Expand All';
+    if (expBtn) expBtn.textContent = allOpen ? '▴ Collapse All' : '▾ Expand All';
     if (countEl) countEl.textContent = `Showing ${filtered.length} of ${allLots.length} sold tranches across ${fundGroups.length} fund${fundGroups.length === 1 ? '' : 's'}`;
     if (filtered.length === 0) {
         listEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-3.5 text-xs text-slate-400">No booked gains or losses for the selected filter.</div>`;

@@ -30,12 +30,19 @@ async fn resolve_session_token(
     Ok((tok.to_string(), true))
 }
 
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ForwardUploadResult {
+    pub total_parsed: usize,
+    pub inserted_count: usize,
+    pub skipped_duplicates: usize,
+}
+
 pub async fn forward_pdf_to_app(
     client: &reqwest::Client,
     cfg: &CamsAutoConfig,
     filename: String,
     pdf_bytes: Vec<u8>,
-) -> Result<(), String> {
+) -> Result<ForwardUploadResult, String> {
     let (token, owns_session) = resolve_session_token(client, cfg).await?;
 
     let file_part = Part::bytes(pdf_bytes)
@@ -67,5 +74,10 @@ pub async fn forward_pdf_to_app(
     if !status.is_success() {
         return Err(format!("CAS upload endpoint returned HTTP {status}: {body}"));
     }
-    Ok(())
+    let parsed: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    Ok(ForwardUploadResult {
+        total_parsed: parsed["total_parsed"].as_u64().unwrap_or(0) as usize,
+        inserted_count: parsed["inserted_count"].as_u64().unwrap_or(0) as usize,
+        skipped_duplicates: parsed["skipped_duplicates"].as_u64().unwrap_or(0) as usize,
+    })
 }

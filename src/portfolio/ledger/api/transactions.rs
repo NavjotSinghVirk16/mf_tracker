@@ -32,6 +32,7 @@ pub async fn create_transaction_handler(State(state): State<AppState>, _g: Owner
         Ok(new_id)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction added" }).to_string());
     Ok(Json(serde_json::json!({ "id": id, "message": "Transaction added" })))
 }
 
@@ -45,16 +46,18 @@ pub async fn update_transaction_handler(State(state): State<AppState>, _g: Owner
         Ok(())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction updated" }).to_string());
     Ok(Json(serde_json::json!({ "message": "Transaction updated" })))
 }
 
-pub async fn delete_transaction_handler(_g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+pub async fn delete_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let port_db = auth.portfolio_db.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
         transactions::delete_transaction(&mut pc, tx_id)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction deleted" }).to_string());
     Ok(Json(serde_json::json!({ "message": "Transaction deleted" })))
 }
 pub async fn relink_schemes_handler(

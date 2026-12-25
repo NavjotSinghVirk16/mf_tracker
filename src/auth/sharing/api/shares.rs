@@ -28,12 +28,13 @@ pub async fn get_portfolio_shares(State(state): State<AppState>, auth: Authentic
 }
 
 pub async fn add_portfolio_share(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<ShareUserRequest>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (auth_db, owner) = (state.auth_db.clone(), auth.user_id.clone());
+    let (auth_db, owner, viewer_raw) = (state.auth_db.clone(), auth.user_id.clone(), p.viewer_user_id.clone());
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         upsert_portfolio_share(&c, &owner, &p.viewer_user_id, p.scopes)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "share_updated", "user_id": viewer_raw.trim().to_lowercase(), "message": format!("@{} shared their portfolio with you", auth.user_id) }).to_string());
     Ok(Json(serde_json::json!({ "message": "Read-only access granted" })))
 }
 
@@ -46,6 +47,7 @@ pub async fn remove_portfolio_share(State(state): State<AppState>, auth: Authent
         revoke_portfolio_share(&c, &owner, &vc)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "share_updated", "user_id": clean, "message": format!("@{} revoked shared portfolio access", auth.user_id) }).to_string());
     Ok(Json(serde_json::json!({ "message": format!("Revoked read-only access for '@{clean}'") })))
 }
 
@@ -60,24 +62,26 @@ pub async fn search_share_users(State(state): State<AppState>, auth: Authenticat
 }
 
 pub async fn create_share_request_handler(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<CreateViewRequestPayload>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (auth_db, req) = (state.auth_db.clone(), auth.user_id.clone());
+    let (auth_db, req, own_raw) = (state.auth_db.clone(), auth.user_id.clone(), p.owner_user_id.clone());
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         create_share_request(&c, &req, &p.owner_user_id, p.scopes)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "share_updated", "user_id": own_raw.trim().to_lowercase(), "message": format!("New portfolio view request from @{}", auth.user_id) }).to_string());
     Ok(Json(serde_json::json!({ "message": "View request sent to portfolio owner" })))
 }
 pub async fn approve_share_request_handler(State(state): State<AppState>, auth: AuthenticatedUser, Path(req_id): Path<String>, Json(p): Json<ApproveViewRequestPayload>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let typed = normalize_user_id(&p.username).map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     if typed != auth.user_id { return Err((StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: "Entered username does not match your account".into() }))); }
-    let (auth_db, owner) = (state.auth_db.clone(), auth.user_id.clone());
+    let (auth_db, owner, req_clone) = (state.auth_db.clone(), auth.user_id.clone(), req_id.trim().to_lowercase());
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         verify_login_and_derive_key(&c, &owner, &p.password)?;
         upsert_portfolio_share(&c, &owner, &req_id, p.scopes)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "share_updated", "user_id": req_clone, "message": format!("@{} approved your portfolio view request", auth.user_id) }).to_string());
     Ok(Json(serde_json::json!({ "message": "Request approved and read-only access granted" })))
 }
 

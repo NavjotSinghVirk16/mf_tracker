@@ -1,38 +1,85 @@
 import { apiFetch, escHtml } from './api.js';
 import { loadDashboard } from './overview.js';
+import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
+function formatSyncTimeLocal(utcStr) {
+    if (!utcStr) return '';
+    const dt = new Date(utcStr.includes('T') ? utcStr : utcStr.replace(' ', 'T') + 'Z');
+    return isNaN(dt.getTime()) ? `${utcStr} UTC` : dt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function syncCamsAutoBadge() {
+    const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
+    const badge = document.getElementById('camsAutoBadgeText');
+    if (badge) {
+        badge.textContent = on ? 'Auto: ON' : 'Auto: OFF';
+        badge.className = on ? 'text-[11px] font-bold text-emerald-400' : 'text-[11px] text-slate-300';
+    }
+}
+
+export function toggleCamsAutomationDrawer() {
+    const drawer = document.getElementById('camsAutomationDrawer');
+    const chev = document.getElementById('camsDrawerChevron');
+    if (!drawer) return;
+    const open = drawer.classList.toggle('hidden') === false;
+    if (chev) chev.textContent = open ? '▲' : '▼';
+}
+
 export async function loadCamsAutoSettings() {
-    const res = await apiFetch('/api/cams-auto/settings');
+    const [res, meRes, statsRes] = await Promise.all([
+        apiFetch('/api/cams-auto/settings'),
+        apiFetch('/api/auth/me').catch(() => null),
+        apiFetch('/api/portfolio/stats').catch(() => null),
+    ]);
     if (!res.ok) return;
     const d = await res.json();
+    const me = meRes?.ok ? await meRes.json() : {};
+    const stats = statsRes?.ok ? await statsRes.json() : {};
+    const dbPan = (stats.folios || []).map(f => (f.pan || '').trim()).find(Boolean) || '';
+    const dbEmail = (me.email || '').trim();
 
-    document.getElementById('camsAutoEnabled').checked = Boolean(d.enabled);
+    const autoAllowed = Boolean(d.server_auto_enabled);
+    document.getElementById('btnToggleCamsDrawer')?.classList.toggle('hidden', !autoAllowed);
+    if (!autoAllowed) {
+        document.getElementById('camsAutomationDrawer')?.classList.add('hidden');
+        document.getElementById('camsAutoEnabled').checked = false;
+    } else {
+        document.getElementById('camsAutoEnabled').checked = Boolean(d.enabled);
+    }
+    syncCamsAutoBadge();
     document.getElementById('camsImapHost').value = d.imap_host || '';
     document.getElementById('camsImapPort').value = d.imap_port || '';
-    document.getElementById('camsImapUser').value = d.imap_username || '';
+    document.getElementById('camsImapUser').value = d.imap_username || dbEmail;
     document.getElementById('camsImapMailbox').value = d.imap_mailbox || '';
     document.getElementById('camsUnseenOnly').checked = d.unseen_only !== false;
     document.getElementById('camsMaxEmails').value = d.max_emails_to_fetch || 1;
     syncMaxEmailsHint();
     document.getElementById('camsSubjectFilter').value = d.subject_filter || '';
-    document.getElementById('camsPanInput').value = d.cams_pan || '';
+    document.getElementById('camsPanInput').value = d.cams_pan || dbPan;
+
+    const autofilled = (!d.imap_username && Boolean(dbEmail)) || (!d.cams_pan && Boolean(dbPan));
+    document.getElementById('camsAutofillBadge')?.classList.toggle('hidden', !autofilled);
 
     document.getElementById('camsAppPwd').placeholder = d.has_imap_app_password ? '•••••••• (Saved — leave blank to keep)' : 'IMAP App Password';
-    document.getElementById('camsPdfPwd').placeholder = d.has_cas_pdf_password ? '•••••••• (Saved — leave blank to keep)' : 'PAN + DOB (e.g. ABCDE1234F01011990)';
+    document.getElementById('camsPdfPwd').placeholder = d.has_cas_pdf_password ? '•••••••• (Saved — leave blank to keep)' : 'Password set on CAMS request form';
     document.getElementById('camsVaultPwd').placeholder = d.has_vault_password ? '•••••••• (Saved — leave blank to keep)' : 'Required for background auto-polling';
 
     const statusEl = document.getElementById('camsLastSyncMeta');
+    const btnHintEl = document.getElementById('camsBtnSyncHint');
+    const localTime = formatSyncTimeLocal(d.last_sync_at);
     if (statusEl) {
         statusEl.textContent = d.last_sync_at
-            ? `Last sync (${d.last_sync_at} UTC): ${d.last_sync_status || 'Done'}`
-            : 'No automated IMAP sync run recorded yet.';
+            ? `Last sync (${localTime}): ${d.last_sync_status || 'Done'}`
+            : 'No IMAP sync run recorded yet.';
+    }
+    if (btnHintEl) {
+        btnHintEl.textContent = d.last_sync_at
+            ? `Last synced: ${localTime} • ${d.last_sync_status || 'Done'}`
+            : 'Not synced yet — click above to scan your inbox';
     }
 }
-export async function handleSaveCamsAuto(e) {
-    e.preventDefault();
-    const box = document.getElementById('camsAutoStatusBox');
-    const btn = document.getElementById('btnSaveCamsAuto');
+async function persistCamsSettingsFromForm() {
     const payload = {
         enabled: document.getElementById('camsAutoEnabled').checked,
         imap_host: document.getElementById('camsImapHost').value.trim(),
@@ -47,42 +94,63 @@ export async function handleSaveCamsAuto(e) {
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
         vault_password: document.getElementById('camsVaultPwd').value.trim() || null,
     };
-    setButtonBusy(btn, true, 'Saving...', 'Save CAMS Auto-Sync');
+    const res = await apiFetch('/api/cams-auto/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text() || 'Failed saving CAMS settings');
+    ['camsAppPwd', 'camsPdfPwd', 'camsVaultPwd'].forEach(id => { document.getElementById(id).value = ''; });
+}
+
+export async function handleSaveCamsAuto(e) {
+    e.preventDefault();
+    const box = document.getElementById('camsAutoStatusBox');
+    const btn = document.getElementById('btnSaveCamsAuto');
+    setButtonBusy(btn, true, 'Saving...', 'Save Settings');
     try {
-        const res = await apiFetch('/api/cams-auto/settings', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error(await res.text() || 'Failed saving CAMS settings');
-        ['camsAppPwd', 'camsPdfPwd', 'camsVaultPwd'].forEach(id => { document.getElementById(id).value = ''; });
+        await persistCamsSettingsFromForm();
         box.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        box.textContent = 'CAMS IMAP auto-sync settings encrypted and saved.';
+        box.textContent = 'IMAP & CAMS sync settings encrypted and saved.';
         box.classList.remove('hidden');
         await loadCamsAutoSettings();
     } catch (err) {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = err.message;
         box.classList.remove('hidden');
-    } finally { setButtonBusy(btn, false, '', 'Save CAMS Auto-Sync'); }
+    } finally { setButtonBusy(btn, false, '', 'Save Settings'); }
 }
 
 export async function triggerCamsInboxSyncNow() {
     const box = document.getElementById('camsAutoStatusBox');
     const btn = document.getElementById('btnSyncCamsNow');
-    setButtonBusy(btn, true, 'Scanning Inbox...', 'Sync Inbox Now');
-    showBoxSpinner(box, 'Connecting to IMAP via TLS and scanning for unseen CAMS CAS PDFs...');
+    setButtonBusy(btn, true, 'Saving & Scanning...', 'Save & Sync Now');
+    showBoxSpinner(box, 'Saving settings and scanning IMAP inbox for CAMS CAS PDFs...');
     try {
+        if (document.getElementById('camsImapUser').value.trim()) {
+            await persistCamsSettingsFromForm();
+        }
         const res = await apiFetch('/api/cams-auto/imap-sync', { method: 'POST' });
-        if (!res.ok) throw new Error(await res.text() || 'IMAP sync failed');
-        const rep = await res.json();
+        const raw = await res.text();
+        let parsed = null;
+        try { parsed = JSON.parse(raw); } catch { }
+        if (!res.ok) {
+            if (raw.trimStart().startsWith('<')) {
+                throw new Error(`Upstream proxy error (HTTP ${res.status}). Check mf_tracker container logs.`);
+            }
+            throw new Error(parsed?.error || raw || `IMAP sync failed (HTTP ${res.status})`);
+        }
+        const rep = parsed || JSON.parse(raw);
         const errTxt = (rep.errors && rep.errors.length) ? ` Errors: ${escHtml(rep.errors.join('; '))}` : '';
         box.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        box.innerHTML = `<b>IMAP Sync Complete:</b> Matched ${rep.emails_matched} email(s), imported <b>${rep.pdfs_processed}</b> CAS PDF(s).${errTxt}`;
+        box.innerHTML = `<b>IMAP Sync Complete:</b> Matched ${rep.emails_matched} email(s), processed <b>${rep.pdfs_processed}</b> PDF(s) — parsed <b>${rep.total_parsed || 0}</b> txn(s) (<b>${rep.inserted_count || 0}</b> new, ${rep.skipped_duplicates || 0} duplicates skipped).${errTxt}`;
+        box.classList.remove('hidden');
         await loadCamsAutoSettings();
+        await loadCasImportHistory();
         if (rep.pdfs_processed > 0) await loadDashboard();
     } catch (err) {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = err.message;
-    } finally { setButtonBusy(btn, false, '', 'Sync Inbox Now'); }
+        box.classList.remove('hidden');
+    } finally { setButtonBusy(btn, false, '', 'Save & Sync Inbox Now'); }
 }
 
 export function syncMaxEmailsHint() {

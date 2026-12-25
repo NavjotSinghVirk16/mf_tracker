@@ -190,7 +190,7 @@ export function renderTransactionsExplorer() {
     const sortedFundGroups = sortTxGroups(Array.from(groups.values()), sortMetric, txSortDir);
     lastRenderedGroupKeys = byFund ? sortedFundGroups.map(g => g.key) : [];
     const allOpen = lastRenderedGroupKeys.length > 0 && lastRenderedGroupKeys.every(k => expandedTxKeys.has(k));
-    if (expBtn) expBtn.textContent = allOpen ? 'Collapse All' : 'Expand All';
+    if (expBtn) expBtn.textContent = allOpen ? '▴ Collapse All' : '▾ Expand All';
 
     const renderFundCard = (g) => {
         const isOpen = expandedTxKeys.has(g.key);

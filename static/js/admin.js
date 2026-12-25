@@ -319,3 +319,74 @@ export function setFrontendLogLevel(lvl) {
     syncFrontendLogButtons(lvl);
     mfLog.info('Diagnostics', `Frontend console log level set to ${lvl.toUpperCase()}`);
 }
+
+export async function loadAdminFeatureFlags() {
+    const [camsRes, regRes] = await Promise.all([
+        apiFetch('/api/cams-auto/admin/feature').catch(() => null),
+        apiFetch('/api/admin/auth/registration').catch(() => null),
+    ]);
+    if (camsRes?.ok) {
+        const d = await camsRes.json();
+        const chk = document.getElementById('featCamsAutoToggle');
+        if (chk) { chk.checked = Boolean(d.enabled); chk.disabled = Boolean(d.env_locked); }
+        const lbl = document.getElementById('featCamsAutoLabel');
+        if (lbl) lbl.textContent = d.enabled ? 'Enabled' : 'Disabled';
+        document.getElementById('featCamsEnvBadge')?.classList.toggle('hidden', !d.env_locked);
+    }
+    if (regRes?.ok) {
+        const r = await regRes.json();
+        const rChk = document.getElementById('featRegToggle');
+        if (rChk) { rChk.checked = Boolean(r.enabled); rChk.disabled = Boolean(r.env_locked); }
+        const rLbl = document.getElementById('featRegLabel');
+        if (rLbl) rLbl.textContent = r.enabled ? 'Enabled' : 'Disabled';
+        document.getElementById('featRegEnvBadge')?.classList.toggle('hidden', !r.env_locked);
+    }
+}
+
+export async function toggleRegistrationFeatureFlag(enabled) {
+    const msg = document.getElementById('featureFlagsStatusMsg');
+    const lbl = document.getElementById('featRegLabel');
+    const res = await apiFetch('/api/admin/auth/registration', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (msg) {
+            msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+            msg.textContent = data.error || 'Failed updating registration setting';
+            msg.classList.remove('hidden');
+        }
+        await loadAdminFeatureFlags();
+        return;
+    }
+    if (lbl) lbl.textContent = enabled ? 'Enabled' : 'Disabled';
+    if (msg) {
+        msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+        msg.textContent = `New user registration ${enabled ? 'enabled' : 'disabled'} server-wide.`;
+        msg.classList.remove('hidden');
+    }
+}
+
+export async function toggleCamsFeatureFlag(enabled) {
+    const msg = document.getElementById('featureFlagsStatusMsg');
+    const lbl = document.getElementById('featCamsAutoLabel');
+    const res = await apiFetch('/api/cams-auto/admin/feature', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        if (msg) {
+            msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+            msg.textContent = err || 'Failed updating feature flag';
+            msg.classList.remove('hidden');
+        }
+        await loadAdminFeatureFlags();
+        return;
+    }
+    if (lbl) lbl.textContent = enabled ? 'Enabled' : 'Disabled';
+    if (msg) {
+        msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+        msg.textContent = `Automatic Background CAMS Email Sync ${enabled ? 'enabled' : 'disabled'} server-wide.`;
+        msg.classList.remove('hidden');
+    }
+}

@@ -5,9 +5,13 @@ use mailparse::{parse_mail, DispositionType, ParsedMail};
 use rustls_pki_types::ServerName;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpStream;
+use tokio::time::timeout;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::{rustls, TlsConnector};
+
+use super::forwarder::ForwardUploadResult;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct FetchedPdfMeta {
@@ -15,12 +19,18 @@ pub struct FetchedPdfMeta {
     pub filename: String,
     pub size_bytes: usize,
     pub forwarded: bool,
+    pub total_parsed: usize,
+    pub inserted_count: usize,
+    pub skipped_duplicates: usize,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ImapSyncReport {
     pub emails_matched: usize,
     pub pdfs_processed: usize,
+    pub total_parsed: usize,
+    pub inserted_count: usize,
+    pub skipped_duplicates: usize,
     pub items: Vec<FetchedPdfMeta>,
     pub errors: Vec<String>,
 }
@@ -31,10 +41,10 @@ pub async fn fetch_and_process<F, Fut>(
 ) -> Result<ImapSyncReport, String>
 where
     F: FnMut(String, Vec<u8>) -> Fut,
-    Fut: Future<Output = Result<(), String>>,
+    Fut: Future<Output = Result<ForwardUploadResult, String>>,
 {
     if cfg.imap_username.is_empty() || cfg.imap_app_password.is_empty() {
-        return Err("CAMS_IMAP_USER or CAMS_IMAP_APP_PASSWORD is missing".to_string());
+        return Err("IMAP Email / Username or IMAP App Password is missing.".to_string());
     }
 
     let mut root_store = rustls::RootCertStore::empty();
@@ -47,24 +57,30 @@ where
         .with_root_certificates(root_store)
         .with_no_client_auth();
 
+    tracing::info!(host = %cfg.imap_host, port = cfg.imap_port, user = %cfg.imap_username, mailbox = %cfg.imap_mailbox, "Connecting to IMAP server");
+    let io_wait = Duration::from_secs(25);
     let connector = TlsConnector::from(Arc::new(tls_config));
-    let tcp = TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port))
+    let tcp = timeout(io_wait, TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port)))
         .await
+        .map_err(|_| format!("IMAP TCP connect timed out after {}s", io_wait.as_secs()))?
         .map_err(|e| format!("IMAP TCP connect failed: {e}"))?;
 
     let server_name = ServerName::try_from(cfg.imap_host.clone())
         .map_err(|e| format!("Invalid IMAP server hostname: {e}"))?;
 
-    let tls_stream: TlsStream<TcpStream> = connector
-        .connect(server_name, tcp)
+    let tls_stream: TlsStream<TcpStream> = timeout(io_wait, connector.connect(server_name, tcp))
         .await
+        .map_err(|_| format!("IMAP TLS handshake timed out after {}s", io_wait.as_secs()))?
         .map_err(|e| format!("IMAP TLS handshake failed: {e}"))?;
 
     let client = async_imap::Client::new(tls_stream);
-    let mut session: Session<TlsStream<TcpStream>> = client
-        .login(&cfg.imap_username, &cfg.imap_app_password)
-        .await
-        .map_err(|(e, _)| format!("IMAP login failed: {e}"))?;
+    let mut session: Session<TlsStream<TcpStream>> = timeout(
+        io_wait,
+        client.login(&cfg.imap_username, &cfg.imap_app_password),
+    )
+    .await
+    .map_err(|_| format!("IMAP login timed out after {}s", io_wait.as_secs()))?
+    .map_err(|(e, _)| format!("IMAP login failed: {e}"))?;
 
     session
         .select(&cfg.imap_mailbox)
@@ -98,6 +114,9 @@ where
     let mut report = ImapSyncReport {
         emails_matched: uids.len(),
         pdfs_processed: 0,
+        total_parsed: 0,
+        inserted_count: 0,
+        skipped_duplicates: 0,
         items: Vec::new(),
         errors: Vec::new(),
     };
@@ -132,7 +151,7 @@ where
         let size_bytes = pdf_bytes.len();
 
         match handler(filename.clone(), pdf_bytes).await {
-            Ok(()) => {
+            Ok(stats) => {
                 if !cfg.dry_run_no_mark_seen {
                     if let Ok(store_stream) =
                         session.uid_store(&uid_str, "+FLAGS (\\Seen)").await
@@ -141,11 +160,17 @@ where
                     }
                 }
                 report.pdfs_processed += 1;
+                report.total_parsed += stats.total_parsed;
+                report.inserted_count += stats.inserted_count;
+                report.skipped_duplicates += stats.skipped_duplicates;
                 report.items.push(FetchedPdfMeta {
                     uid,
                     filename,
                     size_bytes,
                     forwarded: true,
+                    total_parsed: stats.total_parsed,
+                    inserted_count: stats.inserted_count,
+                    skipped_duplicates: stats.skipped_duplicates,
                 });
             }
             Err(err) => {

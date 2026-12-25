@@ -29,7 +29,7 @@ pub struct CamsAutoConfig {
 impl Default for CamsAutoConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             imap_host: concat!("imap", ".", "gmail.com").to_string(),
             imap_port: 993,
             imap_username: String::new(),

@@ -4,37 +4,41 @@ use crate::cams_automation::config::CamsAutoConfig;
 use crate::cams_automation::repository::store;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, broadcast};
 
 static IMAP_SYNC_LOCK: Semaphore = Semaphore::const_new(1);
 
-/// Spawn once in `main.rs` via: `tokio::spawn(cams_automation::start_background_poller());`
-pub async fn start_background_poller() {
-    let Ok(cfg) = CamsAutoConfig::from_env() else {
-        tracing::error!("[cams_automation] Invalid configuration; poller not started.");
-        return;
-    };
-
-    if !cfg.enabled {
-        tracing::info!("[cams_automation] Disabled (set CAMS_AUTO_ENABLED=true to enable).");
-        return;
-    }
-
-    let interval = Duration::from_secs(cfg.poll_interval_secs);
+/// Spawn once in `main.rs` via: `tokio::spawn(cams_automation::start_background_poller(tx));`
+pub async fn start_background_poller(events_tx: broadcast::Sender<String>) {
+    let init_cfg = CamsAutoConfig::from_env().unwrap_or_default();
     tracing::info!(
-        "[cams_automation] IMAP poller active (every {}s -> {})",
-        cfg.poll_interval_secs,
-        cfg.target_upload_url
+        "[cams_automation] Background IMAP poller supervisor active (interval={}s)",
+        init_cfg.poll_interval_secs
     );
 
     loop {
+        let cfg = CamsAutoConfig::from_env().unwrap_or_default();
+        let interval = Duration::from_secs(cfg.poll_interval_secs.max(30));
         tokio::time::sleep(interval).await;
+        if !cfg.enabled {
+            continue;
+        }
         if let Ok(records) = store::list_enabled_records() {
             for rec in records {
                 let u_cfg = cfg.for_user_record(&rec);
                 match run_imap_sync(&u_cfg).await {
-                    Ok(rep) => store::record_sync_outcome(&rec.user_id, &format!("OK: {} PDF(s), {} err(s)", rep.pdfs_processed, rep.errors.len())),
-                    Err(e) => store::record_sync_outcome(&rec.user_id, &format!("ERR: {e}")),
+                    Ok(rep) => {
+                        store::record_sync_outcome(&rec.user_id, &format!("Auto: {} PDF(s), {} txns ({} new), {} err(s)", rep.pdfs_processed, rep.total_parsed, rep.inserted_count, rep.errors.len()));
+                        if !rep.errors.is_empty() {
+                            let ev = serde_json::json!({ "kind": "cams_sync_error", "user_id": rec.user_id, "message": format!("CAMS IMAP sync warning: {}", rep.errors.join("; ")) });
+                            let _ = events_tx.send(ev.to_string());
+                        }
+                    }
+                    Err(e) => {
+                        store::record_sync_outcome(&rec.user_id, &format!("ERR: {e}"));
+                        let ev = serde_json::json!({ "kind": "cams_sync_error", "user_id": rec.user_id, "message": format!("CAMS IMAP sync failed: {e}") });
+                        let _ = events_tx.send(ev.to_string());
+                    }
                 }
             }
         }

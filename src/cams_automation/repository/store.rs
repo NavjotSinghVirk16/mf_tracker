@@ -28,6 +28,7 @@ pub struct UserCamsRecord {
 #[derive(Debug, Clone, Serialize)]
 pub struct UserCamsSettingsView {
     pub user_id: String,
+    pub server_auto_enabled: bool,
     pub enabled: bool,
     pub imap_host: String,
     pub imap_port: u16,
@@ -141,6 +142,10 @@ pub fn record_sync_outcome(user_id: &str, status_msg: &str) {
 }
 pub fn upsert_user_settings(user_id: &str, inp: &UpsertUserCamsSettings) -> Result<UserCamsSettingsView, String> {
     let uid = user_id.trim().to_lowercase();
+    let server_enabled = crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.enabled).unwrap_or(false);
+    if inp.enabled && !server_enabled {
+        return Err("Automatic background email polling is disabled by the server administrator.".into());
+    }
     let existing = get_user_record(&uid)?;
     let pick = |new_val: &Option<String>, old_fn: fn(&UserCamsRecord) -> &str| -> String {
         new_val.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
@@ -166,20 +171,23 @@ pub fn upsert_user_settings(user_id: &str, inp: &UpsertUserCamsSettings) -> Resu
 
 pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
     let uid = user_id.trim().to_lowercase();
-    let default_unseen = crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.unseen_only).unwrap_or(true);
+    let cfg = crate::cams_automation::config::CamsAutoConfig::from_env().unwrap_or_default();
+    let server_auto_enabled = cfg.enabled;
     Ok(match get_user_record(&uid)? {
         Some(r) => UserCamsSettingsView {
-            user_id: r.user_id, enabled: r.enabled, imap_host: r.imap_host, imap_port: r.imap_port,
-            imap_username: r.imap_username, has_imap_app_password: !r.imap_app_password.is_empty(),
-            imap_mailbox: r.imap_mailbox, unseen_only: r.unseen_only, max_emails_to_fetch: r.max_emails_to_fetch,
+            user_id: r.user_id, server_auto_enabled, enabled: server_auto_enabled && r.enabled,
+            imap_host: r.imap_host, imap_port: r.imap_port, imap_username: r.imap_username,
+            has_imap_app_password: !r.imap_app_password.is_empty(), imap_mailbox: r.imap_mailbox,
+            unseen_only: r.unseen_only, max_emails_to_fetch: r.max_emails_to_fetch,
             subject_filter: r.subject_filter.unwrap_or_default(), cams_pan: r.cams_pan,
             has_cas_pdf_password: !r.cas_pdf_password.is_empty(), has_vault_password: !r.vault_password.is_empty(),
             last_sync_at: r.last_sync_at, last_sync_status: r.last_sync_status,
         },
         None => UserCamsSettingsView {
-            user_id: uid, enabled: false, imap_host: default_imap_host(), imap_port: default_imap_port(),
-            imap_username: String::new(), has_imap_app_password: false, imap_mailbox: default_mailbox(),
-            unseen_only: default_unseen, max_emails_to_fetch: default_max_emails(), subject_filter: String::new(),
+            user_id: uid, server_auto_enabled, enabled: false, imap_host: default_imap_host(),
+            imap_port: default_imap_port(), imap_username: String::new(), has_imap_app_password: false,
+            imap_mailbox: default_mailbox(), unseen_only: cfg.unseen_only,
+            max_emails_to_fetch: default_max_emails(), subject_filter: String::new(),
             cams_pan: String::new(), has_cas_pdf_password: false, has_vault_password: false,
             last_sync_at: None, last_sync_status: None,
         },

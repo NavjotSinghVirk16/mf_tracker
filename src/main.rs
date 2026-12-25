@@ -78,7 +78,9 @@ async fn main() {
     tokio::spawn(nav_sync::start_background_sync_worker(
         shared_state.sync_coordinator.clone(),
     ));
-    tokio::spawn(cams_automation::start_background_poller());
+    tokio::spawn(cams_automation::start_background_poller(
+        shared_state.nav_events_tx.clone(),
+    ));
 
     // 6. Configure CORS
     let cors = CorsLayer::new()

@@ -10,3 +10,5 @@ target/release/*
 !entrypoint.sh
 !static
 !static/**
+!config
+!config/**

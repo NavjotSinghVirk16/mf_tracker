@@ -15,6 +15,9 @@ pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name
     let min_len = cfg.min_password_length;
     if password.len() < min_len { return Err(format!("Password must be at least {min_len} characters long")); }
     let existing: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if existing > 0 && !cfg.allow_registration {
+        return Err("New user registration is disabled by the server administrator.".into());
+    }
     let role = if existing == 0 { "admin" } else { "user" };
     let pw_hash = Argon2::default().hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng)).map_err(|e| e.to_string())?.to_string();
     let mut db_salt = [0u8; 16];

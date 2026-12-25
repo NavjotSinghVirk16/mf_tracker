@@ -36,12 +36,12 @@ Precedence order (highest wins): **1. `.env` Environment Variables** $\rightarro
 | File (`config/*.json`) | Env Prefix | Key Configurable Parameters |
 | :--- | :--- | :--- |
 | **Core (`.env`)** | — | `ADMIN_USER`, `ADMIN_PASSWORD`, `PORT` (`8077`), `TZ` (`Asia/Kolkata`), `OVERWRITE_STATIC`, `RUST_LOG`, `CASPARSER_BIN` |
-| **`auth.json`** | `AUTH_*` | `session_ttl_hours` (`12`), `min_password_length` (`8`), `max_user_id_length` (`64`), `max_display_name_length` (`100`), `max_email_length` (`120`), `allowed_user_id_symbols` (`"@._-"`), `session_cookie_name` (`"mf_session"`), `max_share_search_results` (`10`) |
+| **`auth.json`** | `AUTH_*` | `allow_registration` (`true`, hot-toggleable in Admin UI), `session_ttl_hours` (`12`), `min_password_length` (`8`), `max_user_id_length` (`64`), `max_display_name_length` (`100`), `max_email_length` (`120`), `allowed_user_id_symbols` (`"@._-"`), `session_cookie_name` (`"mf_session"`), `max_share_search_results` (`10`) |
 | **`nav_sync.json`** | `NAV_*` | `rolling_window_days` (`85`), `default_seed_date` (`"2006-04-01"`), `morning_ist_hour` (`10`), `morning_ist_minute` (`30`), `night_ist_hour` (`23`), `night_ist_minute` (`45`), `stale_days_threshold` (`5`), `lifecycle_closed_days` (`100`), `min_rows_for_lifecycle_update` (`10000`), `http_timeout_secs` (`90`), `max_retries` (`4`), `retry_backoff_base_secs` (`5`), `chunk_delay_ms` (`500`), `scheme_types` (`[1, 2, 3]`), `readonly_cache_kb` (`16000`), `rw_cache_kb` (`32000`), `sse_keepalive_secs` (`25`) |
 | **`portfolio.json`** | `PORTFOLIO_*` | `default_sec_112a_limit` (`125000.0`), `equity_ltcg_months` (`12`), `debt_cutoff_date` (`"2023-04-01"`), `ltcg_reform_date` (`"2024-07-23"`), `legacy_ltcg_months` (`36`), `post_reform_ltcg_months` (`24`), `reversal_match_window_days` (`15`), `reversal_keywords`, `active_units_epsilon` (`0.0001`), `default_tx_days` (`30`), `xirr_max_iters` (`35`), `xirr_initial_guesses`, `xlsx_sheet_name` (`"Portfolio Ledger"`) |
 | **`cas_ingest.json`** | `CAS_*` | `max_upload_mb` (`25`), `casparser_bin` (`"/opt/casparser/bin/casparser"`), `history_limit` (`25`), `reconciliation_tolerance` (`0.001`), `equity_keywords`, `debt_keywords`, `hybrid_keywords`, `date_formats` |
 | **`admin_ops.json`** | `ADMIN_*` | `max_sql_rows` (`500`), `default_log_filter` (`"mf_tracker=trace,tower_http=debug"`) |
-| **`cams_automation.json`** | `CAMS_*` | `enabled` (`false`), `imap_host` (`"imap.gmail.com"`), `imap_port` (`993`), `imap_mailbox` (`"INBOX"`), `sender_filter` (`"donotreply@camsonline.com"`), `unseen_only` (`true`), `default_attachment_name` (`"cams_cas.pdf"`), `subject_filter`, `dry_run_no_mark_seen` (`false`), `poll_interval_secs` (`900`) |
+| **`cams_automation.json`** | `CAMS_*` | `enabled` (`true`, hot-toggleable in Admin UI), `imap_host` (`"imap.gmail.com"`), `imap_port` (`993`), `imap_mailbox` (`"INBOX"`), `sender_filter` (`"donotreply@camsonline.com"`), `unseen_only` (`true`), `default_attachment_name` (`"cams_cas.pdf"`), `subject_filter`, `dry_run_no_mark_seen` (`false`), `poll_interval_secs` (`900`) |
 
 ## Environment Variables Reference (`.env`)
 
@@ -59,6 +59,7 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `STATIC_DIR` / `HOST_STATIC_DIR` | Directory path | `./static` -> `/app/static` | Directory serving the Web UI (`index.html`, `js/`, `partials/`). |
 | `OVERWRITE_STATIC` | `true` \| `false` | `true` | `true` updates `STATIC_DIR` on new image releases; `false` preserves local UI edits. |
 | `RUST_LOG` | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `off` (or `target=level`) | `mf_tracker=trace,tower_http=debug` | Initial backend log verbosity (also hot-reloadable in **Settings → DB Maintenance**). |
+| `AUTH_ALLOW_REGISTRATION` | `true` \| `false` | `true` | Allows new user signups after the first admin account (locks the Admin UI toggle when set in `.env`). |
 | `AUTH_SESSION_TTL_HOURS` | Positive integer (`>= 1`) | `12` | Sliding session inactivity timeout in hours before locking an unlocked vault. |
 | `AUTH_MIN_PASSWORD_LEN` | Positive integer (`>= 1`) | `8` | Minimum character length enforced for user registration and password resets. |
 | `AUTH_MAX_SHARE_SEARCH` | Positive integer (`>= 1`) | `10` | Max user autocomplete results returned when sharing or requesting a vault. |
@@ -89,7 +90,7 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `CAS_HISTORY_LIMIT` | Positive integer (`>= 1`) | `25` | Number of past CAS imports displayed in the Import History list. |
 | `CAS_RECONCILE_TOLERANCE` | Non-negative float (units) | `0.001` | Unit variance threshold before flagging a CAS closing-balance mismatch warning. |
 | `ADMIN_MAX_SQL_ROWS` | Positive integer (`>= 1`) | `500` | Row cap for `SELECT` queries executed in the Admin Manual SQL Console. |
-| `CAMS_AUTO_ENABLED` | `true` \| `false` | `false` | Enables the background IMAP poller worker for automated CAMS CAS ingestion. |
+| `CAMS_AUTO_ENABLED` | `true` \| `false` | `true` | Enables background IMAP polling and the user Auto-Sync drawer (locks the Admin UI toggle when set in `.env`). |
 | `CAMS_IMAP_SENDER` | Email address (`""` = any) | `donotreply@camsonline.com` | `FROM` filter applied during IMAP `UID SEARCH`. |
 | `CAMS_MAX_EMAILS` | Positive integer (`>= 1`) | `1` | Default cap for newest matching emails fetched per sync run (also configurable per user in UI). |
 | `CAMS_IMAP_DRY_RUN` | `true` \| `false` | `false` | `true` processes attachments without marking matched emails as `\Seen`. |

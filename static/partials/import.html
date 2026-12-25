@@ -15,8 +15,11 @@
                 class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 bg-bg border border-border rounded-xl p-1.5" />
         </div>
         <div>
-            <label class="block text-xs text-slate-400 mb-1">PDF Password (if encrypted)</label>
-            <input id="casPdfPass" type="password" placeholder="e.g. PAN + DOB"
+            <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs text-slate-400">PDF Password (if encrypted)</label>
+                <button type="button" onclick="togglePassVisibility('casPdfPass', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
+            </div>
+            <input id="casPdfPass" type="password" placeholder="Custom password set during CAS request"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
         </div>
         <button type="submit" id="casUploadBtn"
@@ -36,47 +39,82 @@
     </div>
 </div>
 
-<div id="camsAutoImportCard" class="mt-4 bg-card border border-border rounded-2xl p-5 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-            <h3 class="text-base font-bold">Automated CAMS CAS Email Sync (IMAP)</h3>
-            <p id="camsLastSyncMeta" class="text-[11px] text-slate-400 mt-0.5">Loading sync status...</p>
+<div id="camsAutoImportCard" class="mt-4 bg-card border border-border rounded-2xl p-5 space-y-4 shadow-lg">
+    <div class="flex items-start justify-between gap-3">
+        <div class="space-y-0.5">
+            <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                <h3 class="text-base font-bold tracking-tight">CAMS Email Inbox Sync</h3>
+                <span id="camsAutofillBadge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 text-[10px] font-medium">Autofilled from Vault</span>
+            </div>
+            <p id="camsLastSyncMeta" class="text-[11px] text-slate-400">Loading sync status...</p>
         </div>
-        <label class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-bg border border-border text-xs font-semibold cursor-pointer">
-            <input id="camsAutoEnabled" type="checkbox" class="rounded border-border bg-bg text-blue-500" />
-            <span>Enable Auto-Polling</span>
-        </label>
+        <button type="button" id="btnToggleCamsDrawer" onclick="toggleCamsAutomationDrawer()"
+            class="px-2.5 py-1.5 rounded-xl bg-bg hover:bg-cardHover border border-border hover:border-blue-500/60 text-xs font-semibold flex items-center gap-1.5 transition shrink-0"
+            title="Configure Automatic Background Email Scanning">
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+            <span id="camsAutoBadgeText" class="text-[11px] text-slate-300">Auto: OFF</span>
+            <span id="camsDrawerChevron" class="text-[10px] text-slate-400">▼</span>
+        </button>
     </div>
 
-    <form onsubmit="handleSaveCamsAuto(event)" class="space-y-3 text-xs">
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">IMAP Host</label><input id="camsImapHost" type="text" required class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">IMAP Port</label><input id="camsImapPort" type="number" required class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">IMAP Email / Username</label><input id="camsImapUser" type="email" required placeholder="user@domain.com" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">IMAP App Password</label><input id="camsAppPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">Mailbox Folder</label><input id="camsImapMailbox" type="text" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">CAMS PAN (Optional)</label><input id="camsPanInput" type="text" maxlength="10" placeholder="ABCDE1234F" class="w-full px-3 py-2 rounded-xl bg-bg border border-border uppercase" /></div>
-            <div><label class="block text-slate-400 mb-1">CAS PDF Password</label><input id="camsPdfPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-            <div><label class="block text-slate-400 mb-1">Vault Password (For Poller)</label><input id="camsVaultPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-            <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="Leave blank to match all emails from CAMS" class="w-full px-3 py-2 rounded-xl bg-bg border border-border" /></div>
+    <form onsubmit="handleSaveCamsAuto(event)" class="space-y-3.5 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="block text-slate-400 mb-1">IMAP Email / Username</label><input id="camsImapUser" type="email" required placeholder="you@gmail.com" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" /></div>
             <div>
-                <label class="block text-slate-400 mb-1">Emails to Fetch</label>
-                <div class="flex items-center gap-1.5">
-                    <input id="camsMaxEmails" type="number" min="1" max="50" oninput="syncMaxEmailsHint()" class="w-16 px-2.5 py-2 rounded-xl bg-bg border border-border text-center" />
-                    <span id="camsMaxEmailsHint" class="text-[11px] text-slate-400">Latest only</span>
-                </div>
+                <div class="flex items-center justify-between mb-1"><label class="text-slate-400">IMAP App Password</label><button type="button" onclick="togglePassVisibility('camsAppPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
+                <input id="camsAppPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" />
+            </div>
+            <div><label class="block text-slate-400 mb-1">CAMS PAN</label><input id="camsPanInput" type="text" maxlength="10" placeholder="ABCDE1234F" class="w-full px-3 py-2 rounded-xl bg-bg border border-border uppercase focus:outline-none focus:border-blue-500" /></div>
+            <div>
+                <div class="flex items-center justify-between mb-1"><label class="text-slate-400">CAS PDF Password</label><button type="button" onclick="togglePassVisibility('camsPdfPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
+                <input id="camsPdfPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" />
             </div>
         </div>
-        <label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none">
-            <input id="camsUnseenOnly" type="checkbox" checked class="rounded border-border bg-bg text-blue-500" />
-            <span>Unread emails only</span>
-        </label>
+
+        <div id="camsAutomationDrawer" class="hidden rounded-2xl bg-bg/90 border border-blue-500/35 p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-border/80">
+                <div>
+                    <div class="font-bold text-slate-100 text-xs">Automatic Background Email Scanning</div>
+                    <div class="text-[11px] text-slate-400">Polls your inbox every 15 minutes and auto-imports new CAMS statements</div>
+                </div>
+                <label class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-card border border-border cursor-pointer select-none">
+                    <span class="relative inline-flex items-center">
+                        <input id="camsAutoEnabled" type="checkbox" onchange="syncCamsAutoBadge()" class="sr-only peer" />
+                        <span class="w-8 h-4 bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span>
+                    </span>
+                    <span class="font-semibold text-slate-200">Enabled</span>
+                </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">IMAP Server Host</label><input id="camsImapHost" type="text" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">IMAP Port</label><input id="camsImapPort" type="number" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Mailbox Folder</label><input id="camsImapMailbox" type="text" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Emails per Scan</label>
+                    <div class="flex items-center gap-1.5"><input id="camsMaxEmails" type="number" min="1" max="50" oninput="syncMaxEmailsHint()" class="w-16 px-2 py-1.5 rounded-xl bg-card border border-border text-center" /><span id="camsMaxEmailsHint" class="text-[11px] text-slate-400">Latest only</span></div>
+                </div>
+                <div class="flex items-end pb-1"><label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none"><span class="relative inline-flex items-center"><input id="camsUnseenOnly" type="checkbox" checked class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span>Unread only</span></label></div>
+                <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="All emails from CAMS" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                <div>
+                    <div class="flex items-center justify-between mb-1"><label class="text-slate-400">Vault Password (Poller)</label><button type="button" onclick="togglePassVisibility('camsVaultPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
+                    <input id="camsVaultPwd" type="password" autocomplete="new-password" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" />
+                </div>
+            </div>
+            <div class="flex justify-end pt-1">
+                <button type="submit" id="btnSaveCamsAuto" class="px-3.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-blue-500/40 font-semibold text-blue-300">Save Automation Settings</button>
+            </div>
+        </div>
+
         <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
-        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()" class="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-semibold">Sync Inbox Now</button>
-            <button type="submit" id="btnSaveCamsAuto" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-white">Save CAMS Auto-Sync</button>
+        <div class="space-y-1.5">
+            <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
+                class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">
+                Save &amp; Sync Inbox Now
+            </button>
+            <div id="camsBtnSyncHint" class="text-center text-[11px] text-slate-400">Never synced yet</div>
         </div>
     </form>
 </div>

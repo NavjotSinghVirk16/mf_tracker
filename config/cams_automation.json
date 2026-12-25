@@ -1,5 +1,5 @@
 {
-  "enabled": false,
+  "enabled": true,
   "imap_host": "imap.gmail.com",
   "imap_port": 993,
   "imap_mailbox": "INBOX",

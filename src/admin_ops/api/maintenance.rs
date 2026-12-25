@@ -24,6 +24,7 @@ pub async fn run_maintenance_action(
             .map_err(|e| (StatusCode::BAD_GATEWAY, Json(ErrorResponse { error: e.to_string() })))?;
         let val: serde_json::Value = res.json().await.unwrap_or_default();
         let message = val["message"].as_str().unwrap_or("Maintenance action completed").to_string();
+        let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "maintenance", "message": message }).to_string());
         return Ok(Json(MaintenanceActionResponse { action: payload.action, message }));
     }
     let (nav_db, auth_db) = (state.nav_db.clone(), state.auth_db.clone());

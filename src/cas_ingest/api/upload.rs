@@ -44,6 +44,14 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
     };
     if !warnings.is_empty() { warn!(user_id = %auth.user_id, count = warnings.len(), "CAS reconciliation warnings"); }
     info!(user_id = %auth.user_id, inserted = summary.inserted_count, "CAS import finished");
+    if summary.inserted_count > 0 {
+        let ev = serde_json::json!({
+            "kind": "cas_imported",
+            "user_id": auth.user_id,
+            "message": format!("CAS imported: {} new transaction(s) added", summary.inserted_count)
+        });
+        let _ = state.nav_events_tx.send(ev.to_string());
+    }
     Ok(Json(CasUploadResponse { requires_confirmation: false, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, reconciliation_warnings: warnings }))
 }
 

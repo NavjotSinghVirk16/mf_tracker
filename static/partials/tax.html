@@ -68,18 +68,14 @@
                 <button type="button" onclick="setTaxLotTermFilter('LTCG')" data-term="LTCG"
                     class="lot-term-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white">LTCG</button>
             </div>
-            <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500">
-                <input id="taxGroupByAmcToggle" type="checkbox" onchange="renderTaxLots()" checked class="rounded border-border bg-bg text-blue-500 focus:ring-0" />
+            <label class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500">
+                <span class="relative inline-flex items-center"><input id="taxGroupByAmcToggle" type="checkbox" onchange="renderTaxLots()" checked class="sr-only peer" /><span class="w-7 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-3"></span></span>
                 <span>Group by AMC</span>
             </label>
-            <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500">
-                <input id="taxGroupByFundToggle" type="checkbox" onchange="renderTaxLots()" checked class="rounded border-border bg-bg text-blue-500 focus:ring-0" />
+            <label class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-bg border border-border text-xs text-slate-200 cursor-pointer select-none hover:border-blue-500">
+                <span class="relative inline-flex items-center"><input id="taxGroupByFundToggle" type="checkbox" onchange="renderTaxLots()" checked class="sr-only peer" /><span class="w-7 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-3"></span></span>
                 <span>Group by Fund</span>
             </label>
-            <button type="button" id="btnTaxExpandAll" onclick="toggleAllTaxGroups()"
-                class="px-2.5 py-1 rounded-xl bg-bg hover:bg-cardHover border border-border text-xs font-medium text-slate-200">
-                Expand All
-            </button>
             <div class="flex items-center bg-bg border border-border rounded-xl overflow-hidden">
                 <select id="taxLotSortSelect" onchange="onTaxLotSortMetricChange()" style="color-scheme: dark;"
                     class="px-2 py-1 bg-bg text-xs text-slate-100 focus:outline-none">
@@ -109,7 +105,13 @@
     </div>
 
     <div id="taxPane-realised" class="hidden space-y-2">
-        <div id="taxLotsCount" class="text-[11px] text-slate-400">Sold &amp; switched-out tranches</div>
+        <div class="flex items-center justify-between gap-2">
+            <div id="taxLotsCount" class="text-[11px] text-slate-400">Sold &amp; switched-out tranches</div>
+            <button type="button" id="btnTaxExpandAll" onclick="toggleAllTaxGroups()"
+                class="px-2.5 py-1 rounded-lg bg-bg hover:bg-cardHover border border-border hover:border-blue-500/50 text-[11px] font-medium text-blue-300 transition shrink-0">
+                ▾ Expand All
+            </button>
+        </div>
         <div id="taxLotsList" class="space-y-2"></div>
     </div>
 </div>

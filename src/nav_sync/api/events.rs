@@ -3,25 +3,41 @@ use crate::state::AppState;
 use axum::{extract::State, response::sse::{Event, KeepAlive, Sse}};
 use std::{convert::Infallible, time::Duration};
 
-struct NavBroadcastStream(tokio::sync::broadcast::Receiver<String>);
+struct NavBroadcastStream {
+    rx: tokio::sync::broadcast::Receiver<String>,
+    user_id: String,
+}
 
 impl futures_util::Stream for NavBroadcastStream {
     type Item = Result<Event, Infallible>;
     fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
-        match self.0.try_recv() {
-            Ok(msg) => std::task::Poll::Ready(Some(Ok(Event::default().event("nav_updated").data(msg)))),
-            Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => { cx.waker().wake_by_ref(); std::task::Poll::Pending }
-            Err(tokio::sync::broadcast::error::TryRecvError::Closed) => std::task::Poll::Ready(None),
-            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {
-                let (waker, mut rx) = (cx.waker().clone(), self.0.resubscribe());
-                tokio::spawn(async move { let _ = rx.recv().await; waker.wake(); });
-                std::task::Poll::Pending
+        loop {
+            match self.rx.try_recv() {
+                Ok(msg) => {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&msg)
+                        && let Some(target) = val["user_id"].as_str()
+                        && !target.is_empty()
+                        && target != self.user_id
+                    {
+                        continue;
+                    }
+                    let ev_name = if msg.starts_with('{') { "app_event" } else { "nav_updated" };
+                    return std::task::Poll::Ready(Some(Ok(Event::default().event(ev_name).data(msg))));
+                }
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::TryRecvError::Closed) => return std::task::Poll::Ready(None),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty) => {
+                    let (waker, mut rx) = (cx.waker().clone(), self.rx.resubscribe());
+                    tokio::spawn(async move { let _ = rx.recv().await; waker.wake(); });
+                    return std::task::Poll::Pending;
+                }
             }
         }
     }
 }
 
-pub async fn stream_nav_events(State(state): State<AppState>, _auth: AuthenticatedUser) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
+pub async fn stream_nav_events(State(state): State<AppState>, auth: AuthenticatedUser) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
     let keepalive_secs = crate::nav_sync::config::NavSyncConfig::load().sse_keepalive_secs.max(5);
-    Sse::new(NavBroadcastStream(state.nav_events_tx.subscribe())).keep_alive(KeepAlive::new().interval(Duration::from_secs(keepalive_secs)))
+    let stream = NavBroadcastStream { rx: state.nav_events_tx.subscribe(), user_id: auth.user_id };
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(keepalive_secs)))
 }

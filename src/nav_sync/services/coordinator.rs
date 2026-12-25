@@ -103,7 +103,15 @@ impl SyncCoordinator {
                 let (db_fin, fi, ti) = (self.nav_db.clone(), from_iso.clone(), to_iso.clone());
                 let _ = tokio::task::spawn_blocking(move || { if let Ok(c) = db_fin.lock() { let _ = nav_repo::finish_sync_run(&c, run_id, Some(&fi), Some(&ti), total_parsed, counts, None); } }).await;
                 let msg = format!("[{trigger}] Synced {from_iso} -> {to_iso}: parsed={total_parsed}, inserted={}, updated={}, reactivated={}, closed={}", counts.inserted, counts.updated, lifecycle.reactivated_count, lifecycle.closed_count);
-                if let Some(tx) = &self.events_tx { let _ = tx.send(format!("nav_updated:{to_iso}")); }
+                if let Some(tx) = &self.events_tx {
+                    let toast = if counts.inserted + counts.updated > 0 {
+                        format!("AMFI NAVs updated (+{} new, ~{} revised)", counts.inserted, counts.updated)
+                    } else {
+                        String::new()
+                    };
+                    let ev = serde_json::json!({ "kind": "nav_updated", "to_date": to_iso, "message": toast });
+                    let _ = tx.send(ev.to_string());
+                }
                 Ok(BackfillSummary { trigger: trigger.into(), status: "success".into(), from_date: from_iso, to_date: to_iso, rows_parsed: total_parsed, rows_inserted: counts.inserted, rows_updated: counts.updated, reactivated_schemes: lifecycle.reactivated_count, closed_schemes: lifecycle.closed_count, message: msg })
             }
             Err(err_msg) => {

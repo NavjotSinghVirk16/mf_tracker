@@ -11,9 +11,9 @@ import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGrou
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import.js';
-import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint } from './cams-auto.js';
+import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './cams-auto.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag } from './admin.js';
 
 const loadedPartials = new Set();
 
@@ -80,6 +80,7 @@ export async function switchSettingsSubtab(sub) {
     if (sub === 'profile') { await loadAccountProfile(); await refreshVaultSwitcher(); }
     else if (sub === 'users') await loadAdminUsers();
     else if (sub === 'maintenance') {
+        await loadAdminFeatureFlags();
         await loadRuntimeLogLevel();
         await loadSyncHealth();
     }
@@ -93,10 +94,10 @@ Object.assign(window, {
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport,
-    handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint,
+    handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge,
     handleSaveProfile, handleChangePassword, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
-    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel,
+    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag,
 });
 
 async function waitForBackendReady() {
@@ -124,6 +125,12 @@ async function waitForBackendReady() {
 (async function init() {
     await waitForBackendReady();
     await ensurePartialLoaded('overview');
+    fetch('/api/auth/registration-status').then(r => r.ok ? r.json() : null).then(d => {
+        if (d && d.allowed === false) {
+            document.getElementById('tabRegisterMode')?.classList.add('hidden');
+            document.getElementById('tabLoginMode')?.parentElement?.classList.replace('grid-cols-2', 'grid-cols-1');
+        }
+    }).catch(() => {});
     if (!state.token) return;
     try {
         const res = await apiFetch('/api/auth/me');

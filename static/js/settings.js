@@ -72,7 +72,7 @@ export async function refreshVaultSwitcher() {
             ? `<div class="text-slate-500">No users currently have read-only access to your vault.</div>`
             : out.map(u => {
                 const s = u.scopes || {};
-                const chk = (k, label) => `<label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${s[k] ? 'checked' : ''} onchange="updateShareScope('${escHtml(u.user_id)}','${k}',this.checked)" /><span>${label}</span></label>`;
+                const chk = (k, label) => `<label class="inline-flex items-center gap-2 cursor-pointer select-none"><span class="relative inline-flex items-center"><input type="checkbox" ${s[k] ? 'checked' : ''} onchange="updateShareScope('${escHtml(u.user_id)}','${k}',this.checked)" class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span>${label}</span></label>`;
                 return `<div class="bg-bg border border-border rounded-xl p-2.5 space-y-1.5">
                   <div class="flex items-center justify-between">
                     <span><b>@${escHtml(u.user_id)}</b> ${u.display_name ? `(${escHtml(u.display_name)})` : ''}</span>
