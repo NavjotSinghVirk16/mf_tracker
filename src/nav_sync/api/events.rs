@@ -22,6 +22,6 @@ impl futures_util::Stream for NavBroadcastStream {
 }
 
 pub async fn stream_nav_events(State(state): State<AppState>, _auth: AuthenticatedUser) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
-    let keepalive_secs = crate::admin_ops::config::AdminOpsConfig::load().sse_keepalive_secs.max(5);
+    let keepalive_secs = crate::nav_sync::config::NavSyncConfig::load().sse_keepalive_secs.max(5);
     Sse::new(NavBroadcastStream(state.nav_events_tx.subscribe())).keep_alive(KeepAlive::new().interval(Duration::from_secs(keepalive_secs)))
 }

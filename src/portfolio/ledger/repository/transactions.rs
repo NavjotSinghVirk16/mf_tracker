@@ -1,6 +1,5 @@
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tracing::{debug, trace};
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,14 +21,7 @@ pub struct ManualTransactionInput {
 fn default_eq_cat() -> String { "Equity".to_string() }
 
 pub fn compute_fingerprint_parts(folio: &str, isin: &str, date: &str, tx_type: &str, units: f64, gross: f64, stamp: f64, stt: f64, occ: usize) -> String {
-    let canonical = format!(
-        "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}#{occ}",
-        folio.trim().to_uppercase(), isin.trim().to_uppercase(), date.trim(), tx_type.trim().to_uppercase(),
-        units, gross, stamp, stt
-    );
-    let mut h = Sha256::new();
-    h.update(canonical.as_bytes());
-    hex::encode(h.finalize())
+    crate::utils::compute_canonical_tx_fingerprint(folio, isin, date, tx_type, units, gross, stamp, stt, occ)
 }
 pub fn query_transactions(conn: &Connection, days: Option<i64>, from_date: Option<&str>, to_date: Option<&str>, isin: Option<&str>, folio: Option<&str>) -> Result<Vec<TransactionRow>, String> {
     let day_mod = match days { Some(d) if d > 0 => Some(format!("-{d} days")), _ => None };

@@ -24,7 +24,6 @@ pub struct CamsAutoConfig {
 
 impl Default for CamsAutoConfig {
     fn default() -> Self {
-        let port = env::var("PORT").unwrap_or_else(|_| "8077".to_string());
         Self {
             enabled: false,
             imap_host: concat!("imap", ".", "gmail.com").to_string(),
@@ -35,7 +34,7 @@ impl Default for CamsAutoConfig {
             subject_filter: None,
             dry_run_no_mark_seen: false,
             poll_interval_secs: 900,
-            target_upload_url: format!("http://127.0.0.1:{}/api/cas/upload", port.trim()),
+            target_upload_url: crate::config::AppConfig::loopback_url("/api/cas/upload"),
             file_field_name: "file".to_string(),
             password_field_name: Some("password".to_string()),
             cas_pdf_password: None,

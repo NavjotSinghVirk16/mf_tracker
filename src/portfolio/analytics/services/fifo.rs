@@ -36,8 +36,7 @@ pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<Portfoli
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 pub fn has_reversal_keyword(tx: &PortfolioTxRow) -> bool {
-    let (t, d) = (tx.tx_type.trim().to_ascii_lowercase(), tx.description.trim().to_ascii_lowercase());
-    t == "reversal" || ["reversal", "reversed", "bounced", "dishonour", "rejected", "credit not received", "payment not received", "not realised", "not realized", "insufficient fund", "ecs return", "nach return"].iter().any(|k| d.contains(k))
+    crate::utils::is_reversal_description(&tx.tx_type, &tx.description)
 }
 
 pub fn is_reversal_candidate(tx: &PortfolioTxRow, tx_date: NaiveDate, fifo_lots: &VecDeque<FifoLot>) -> bool {

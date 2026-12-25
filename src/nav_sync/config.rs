@@ -15,6 +15,7 @@ pub struct NavSyncConfig {
     pub lifecycle_closed_days: i64,
     pub http_timeout_secs: u64,
     pub max_retries: u32,
+    pub sse_keepalive_secs: u64,
 }
 
 impl Default for NavSyncConfig {
@@ -31,6 +32,7 @@ impl Default for NavSyncConfig {
             lifecycle_closed_days: 100,
             http_timeout_secs: 90,
             max_retries: 4,
+            sse_keepalive_secs: 25,
         }
     }
 }

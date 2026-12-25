@@ -36,15 +36,10 @@ pub struct CasImportRecordDto {
     pub inserted_count: i64, pub skipped_count: i64, pub active_tx_count: i64, pub imported_at: String,
 }
 pub fn compute_tx_fingerprint(tx: &CasTransactionInput, occ: usize) -> String {
-    let canonical = format!(
-        "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}#{occ}",
-        tx.folio_no.trim().to_uppercase(), tx.isin.trim().to_uppercase(),
-        tx.tx_date.trim(), tx.tx_type.trim().to_uppercase(),
-        tx.units, tx.gross_amount, tx.stamp_duty, tx.stt
-    );
-    let mut hasher = Sha256::new();
-    hasher.update(canonical.as_bytes());
-    hex::encode(hasher.finalize())
+    crate::utils::compute_canonical_tx_fingerprint(
+        &tx.folio_no, &tx.isin, &tx.tx_date, &tx.tx_type,
+        tx.units, tx.gross_amount, tx.stamp_duty, tx.stt, occ,
+    )
 }
 
 pub fn import_cas_transactions_named(

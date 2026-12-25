@@ -15,3 +15,22 @@ pub async fn get_sync_health(State(state): State<AppState>, viewer: PortfolioVie
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     Ok(Json(report))
 }
+pub async fn refresh_lifecycle_handler(
+    State(state): State<AppState>,
+    _admin: crate::auth::AdminUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (nav_db, today_ist) = (state.nav_db.clone(), SyncCoordinator::today_ist());
+    let st = tokio::task::spawn_blocking(move || -> Result<nav_repo::LifecycleTransitionStats, String> {
+        let mut n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        nav_repo::refresh_scheme_lifecycle_statuses(&mut n, today_ist).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({
+        "reactivated_count": st.reactivated_count,
+        "closed_count": st.closed_count,
+        "message": format!("100-day lifecycle refresh complete: {} reactivated, {} closed.", st.reactivated_count, st.closed_count)
+    })))
+}

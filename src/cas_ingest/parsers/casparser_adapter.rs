@@ -450,21 +450,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
 }
 
 fn map_casparser_tx_type(kind: &str, description: &str, units: f64) -> &'static str {
-    let desc_lower = description.to_ascii_lowercase();
-    if kind == "REVERSAL"
-        || desc_lower.contains("reversal")
-        || desc_lower.contains("reversed")
-        || desc_lower.contains("bounced")
-        || desc_lower.contains("dishonour")
-        || desc_lower.contains("rejected")
-        || desc_lower.contains("credit not received")
-        || desc_lower.contains("payment not received")
-        || desc_lower.contains("not realised")
-        || desc_lower.contains("not realized")
-        || desc_lower.contains("insufficient fund")
-        || desc_lower.contains("ecs return")
-        || desc_lower.contains("nach return")
-    {
+    if crate::utils::is_reversal_description(kind, description) {
         return "Reversal";
     }
     match kind {

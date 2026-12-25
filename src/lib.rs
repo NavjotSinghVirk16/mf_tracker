@@ -7,6 +7,7 @@ pub mod config_loader;
 pub mod nav_sync;
 pub mod portfolio;
 pub mod state;
+pub mod utils;
 
 use crate::state::AppState;
 use axum::Router;

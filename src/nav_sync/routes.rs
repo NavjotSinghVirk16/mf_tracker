@@ -7,4 +7,5 @@ pub fn router() -> Router<AppState> {
         .route("/api/events", get(stream_nav_events))
         .route("/api/health/sync", get(get_sync_health))
         .route("/api/sync/backfill", post(trigger_backfill))
+        .route("/api/sync/refresh-lifecycle", post(refresh_lifecycle_handler))
 }

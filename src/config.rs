@@ -68,3 +68,11 @@ impl AppConfig {
         }
     }
 }
+
+impl AppConfig {
+    pub fn loopback_url(path: &str) -> String {
+        let port = env::var("PORT").unwrap_or_else(|_| "8077".to_string());
+        let slash_path = if path.starts_with('/') { path.to_string() } else { format!("/{path}") };
+        format!("http:{}{}{}:{}{}", "/", "/", "127.0.0.1", port.trim(), slash_path)
+    }
+}

@@ -93,22 +93,7 @@ pub fn generate_portfolio_xlsx(
         }
 
         // Cashflow sign: purchase = negative outflow, redemption/dividend = positive inflow
-        let d_low = tx.description.to_ascii_lowercase();
-        let has_kw = tx.tx_type.trim().eq_ignore_ascii_case("REVERSAL")
-            || d_low.contains("reversal")
-            || d_low.contains("reversed")
-            || d_low.contains("bounced")
-            || d_low.contains("dishonour")
-            || d_low.contains("rejected")
-            || d_low.contains("credit not received")
-            || d_low.contains("payment not received")
-            || d_low.contains("not realised")
-            || d_low.contains("not realized")
-            || d_low.contains("insufficient fund")
-            || d_low.contains("ecs return")
-            || d_low.contains("nach return");
-
-        let is_rev = has_kw
+        let is_rev = crate::utils::is_reversal_description(&tx.tx_type, &tx.description)
             || (tx.units < -1e-9
                 && transactions.iter().any(|other| {
                     other.folio_no == tx.folio_no
@@ -502,7 +487,7 @@ pub fn generate_portfolio_xlsx(
         let days_elapsed = (day - start_date).num_days() as f64;
         let daily_xirr =
             if day_total_value > 1.0 && days_elapsed >= 1.0 && !xirr_cashflows.is_empty() {
-                if let Some(r) = solve_fast_xirr(
+                if let Some(r) = crate::portfolio::analytics::services::history::solve_warm_xirr(
                     &xirr_cashflows,
                     days_elapsed,
                     day_total_value,
@@ -708,55 +693,6 @@ pub fn generate_portfolio_xlsx(
     Ok(buf)
 }
 
-/// Fast warm-started Newton-Raphson XIRR solver for daily time-series rows.
-fn solve_fast_xirr(
-    cashflows: &[(f64, f64)],
-    terminal_day: f64,
-    terminal_value: f64,
-    initial_guess: f64,
-) -> Option<f64> {
-    let mut guesses = [initial_guess, 0.12, 0.0, -0.15, 0.30];
-
-    for g in &mut guesses {
-        let mut rate = g.clamp(-0.95, 10.0);
-        for _ in 0..35 {
-            let base = 1.0 + rate;
-            if base <= 1e-6 {
-                break;
-            }
-
-            let mut npv = terminal_value * base.powf(-terminal_day / 365.0);
-            let mut d_npv =
-                (-terminal_day / 365.0) * terminal_value * base.powf((-terminal_day / 365.0) - 1.0);
-
-            for &(t_days, cf) in cashflows {
-                let exp = -t_days / 365.0;
-                let disc = base.powf(exp);
-                npv += cf * disc;
-                d_npv += exp * cf * base.powf(exp - 1.0);
-            }
-
-            if npv.abs() < 1e-4 {
-                return if rate.is_finite() { Some(rate) } else { None };
-            }
-            if d_npv.abs() < 1e-12 {
-                break;
-            }
-
-            let next_rate = rate - (npv / d_npv);
-            if !next_rate.is_finite() || next_rate <= -0.999 || next_rate > 50.0 {
-                break;
-            }
-            if (next_rate - rate).abs() < 1e-7 {
-                return Some(next_rate);
-            }
-            rate = next_rate;
-        }
-    }
-
-    None
-}
-
 /// Converts a 0-based column index (`0 -> A`, `25 -> Z`, `26 -> AA`) into Excel column letters.
 fn col_idx_to_excel_letters(mut col: u16) -> String {
     let mut chars = Vec::new();
@@ -790,10 +726,20 @@ mod tests {
     #[test]
     fn test_generate_portfolio_xlsx_produces_valid_workbook() {
         let txs = vec![PortfolioTxRow {
-            folio_no: "12345/67".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
-            fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(),
-            tx_date: "2026-12-01".into(), tx_type: "SIP".into(), description: "SIP".into(),
-            units: 50.0, nav: 100.0, gross_amount: 5000.0, stamp_duty: 0.25, stt: 0.0, net_amount: 4999.75,
+            folio_no: "12345/67".into(),
+            isin: "INF879O01027".into(),
+            scheme_code: Some(122639),
+            fund_name: "Parag Parikh Flexi Cap".into(),
+            category: "Equity".into(),
+            tx_date: "2026-12-01".into(),
+            tx_type: "SIP".into(),
+            description: "SIP".into(),
+            units: 50.0,
+            nav: 100.0,
+            gross_amount: 5000.0,
+            stamp_duty: 0.25,
+            stt: 0.0,
+            net_amount: 4999.75,
         }];
         let mut hists = HashMap::new();
         let mut navs = BTreeMap::new();
@@ -801,7 +747,8 @@ mod tests {
         navs.insert(NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), 105.0);
         hists.insert("INF879O01027".to_string(), navs);
 
-        let bytes = generate_portfolio_xlsx(&txs, &hists, Some("2026-12-01"), Some("2026-12-15")).unwrap();
+        let bytes =
+            generate_portfolio_xlsx(&txs, &hists, Some("2026-12-01"), Some("2026-12-15")).unwrap();
         assert!(bytes.len() > 2000);
         assert_eq!(&bytes[0..2], b"PK");
     }
