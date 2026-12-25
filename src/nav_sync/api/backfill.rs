@@ -13,11 +13,8 @@ pub async fn trigger_backfill(
         let st = if err.contains("already running") { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
         (st, Json(ErrorResponse { error: err }))
     })?;
-    let (nav_db, port_db) = (state.nav_db.clone(), admin.auth.portfolio_db.clone());
-    let _ = tokio::task::spawn_blocking(move || {
-        if let (Ok(mut p), Ok(n)) = (port_db.lock(), nav_db.lock()) {
-            let _ = crate::repository::portfolio_repo::backfill_missing_scheme_codes(&mut p, &n);
-        }
-    }).await;
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8077".to_string());
+    let url = format!("http://127.0.0.1:{}/api/portfolio/relink-schemes", port.trim());
+    let _ = reqwest::Client::new().post(&url).bearer_auth(&admin.auth.token).send().await;
     Ok(Json(summary))
 }

@@ -17,19 +17,21 @@ pub async fn run_maintenance_action(
 ) -> Result<Json<MaintenanceActionResponse>, (StatusCode, Json<ErrorResponse>)> {
     let action = payload.action.trim().to_lowercase();
     info!(admin_user = %admin.auth.user_id, %action, "Executing admin maintenance action");
-    let (nav_db, auth_db, port_db) = (state.nav_db.clone(), state.auth_db.clone(), admin.auth.portfolio_db.clone());
-    let today_ist = crate::nav_sync::SyncCoordinator::today_ist();
+    if action == "relink_schemes" {
+        let port = std::env::var("PORT").unwrap_or_else(|_| "8077".to_string());
+        let url = format!("http://127.0.0.1:{}/api/portfolio/relink-schemes", port.trim());
+        let res = reqwest::Client::new().post(&url).bearer_auth(&admin.auth.token).send().await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, Json(ErrorResponse { error: e.to_string() })))?;
+        let val: serde_json::Value = res.json().await.unwrap_or_default();
+        let message = val["message"].as_str().unwrap_or("Relink completed").to_string();
+        return Ok(Json(MaintenanceActionResponse { action: payload.action, message }));
+    }
+    let (nav_db, auth_db) = (state.nav_db.clone(), state.auth_db.clone());
     let msg = tokio::task::spawn_blocking(move || -> Result<String, String> {
         match action.as_str() {
-            "relink_schemes" => {
-                let mut p = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-                let n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
-                let u = crate::repository::portfolio_repo::backfill_missing_scheme_codes(&mut p, &n)?;
-                Ok(format!("Scheme code & category relink complete: updated {u} transaction rows."))
-            }
             "refresh_lifecycle" => {
                 let mut n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
-                let st = crate::nav_sync::repository::nav_repo::refresh_scheme_lifecycle_statuses(&mut n, today_ist).map_err(|e| e.to_string())?;
+                let st = crate::nav_sync::repository::nav_repo::refresh_scheme_lifecycle_statuses(&mut n, chrono::Utc::now().date_naive()).map_err(|e| e.to_string())?;
                 Ok(format!("100-day lifecycle refresh complete: {} reactivated, {} closed.", st.reactivated_count, st.closed_count))
             }
             "wal_checkpoint" => {

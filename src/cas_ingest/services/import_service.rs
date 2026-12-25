@@ -2,11 +2,12 @@ use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 use tracing::{debug, debug_span, trace, warn};
 
-use crate::parsers::casparser_adapter::parse_cas_pdf;
-use crate::repository::portfolio_repo::{
+use crate::cas_ingest::parsers::casparser_adapter::parse_cas_pdf;
+use crate::cas_ingest::repository::cas_store::{
     CasImportSummary, CasTransactionInput, IdentityMismatch, detect_cas_identity_mismatches,
     import_cas_transactions_named,
 };
+
 
 pub enum CasImportOutcome {
     Imported(CasImportSummary),

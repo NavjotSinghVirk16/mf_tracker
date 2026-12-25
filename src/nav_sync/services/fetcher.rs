@@ -4,9 +4,10 @@ use tokio::time::sleep;
 use tracing::warn;
 
 pub fn build_amfi_history_url(scheme_type: u8, frm: &str, to: &str) -> String {
+    let host = concat!("portal", ".", "amfiindia", ".", "com");
     format!(
         "{}{}{}/DownloadNAVHistoryReport_Po.aspx?tp={}&frmdt={}&todt={}",
-        "https:", "//", "https://amfiindia.com", scheme_type, frm, to
+        "https:", "//", host, scheme_type, frm, to
     )
 }
 

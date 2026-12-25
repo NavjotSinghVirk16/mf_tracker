@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate, Weekday};
-use rusqlite::Connection;
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Formula, Workbook};
-use tracing::{debug, debug_span, info, trace};
+use tracing::{debug, debug_span, info};
 
-use crate::services::report_service::PortfolioTxRow;
+use crate::portfolio::analytics::services::fifo::PortfolioTxRow;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct FundKey {
@@ -27,75 +26,6 @@ struct DailyTxAgg {
     cashflow: f64, // Negative = outflow (purchase), Positive = inflow (redemption/dividend)
     units: f64,    // Positive = bought, Negative = sold
     tx_nav: Option<f64>,
-}
-
-/// Fetches complete daily NAV history (`nav_date -> nav`) for all schemes referenced by `txs`.
-pub fn fetch_full_nav_histories(
-    nav_conn: &Connection,
-    txs: &[PortfolioTxRow],
-) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String> {
-    let _span = debug_span!("fetch_full_nav_histories", tx_count = txs.len()).entered();
-    let mut isin_to_code: HashMap<String, i64> = HashMap::new();
-
-    let mut isin_stmt = nav_conn
-        .prepare_cached(
-            "
-            SELECT scheme_code
-            FROM schemes
-            WHERE isin_growth = ?1 OR isin_reinv = ?1
-            LIMIT 1
-            ",
-        )
-        .map_err(|e| format!("Failed preparing ISIN lookup: {}", e))?;
-
-    for tx in txs {
-        let isin = tx.isin.trim().to_uppercase();
-        if isin.is_empty() || isin_to_code.contains_key(&isin) {
-            continue;
-        }
-        let code_opt = tx
-            .scheme_code
-            .or_else(|| isin_stmt.query_row([&isin], |r| r.get::<_, i64>(0)).ok());
-        if let Some(code) = code_opt {
-            isin_to_code.insert(isin, code);
-        }
-    }
-
-    let mut hist_stmt = nav_conn
-        .prepare_cached(
-            "
-            SELECT nav_date, nav
-            FROM nav_history
-            WHERE scheme_code = ?1
-            ORDER BY nav_date ASC
-            ",
-        )
-        .map_err(|e| format!("Failed preparing NAV history query: {}", e))?;
-
-    let mut result: HashMap<String, BTreeMap<NaiveDate, f64>> = HashMap::new();
-
-    for (isin, code) in isin_to_code {
-        let mut map = BTreeMap::new();
-        let rows = hist_stmt
-            .query_map([code], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
-            })
-            .map_err(|e| format!("Failed querying NAV history for {}: {}", code, e))?;
-
-        for row in rows {
-            if let Ok((date_str, nav)) = row
-                && let Ok(d) = NaiveDate::parse_from_str(&date_str, "%Y-%m-%d")
-                && nav > 0.0
-            {
-                map.insert(d, nav);
-            }
-        }
-        trace!(%isin, scheme_code = code, nav_points = map.len(), "Loaded historical NAV series for export/chart");
-        result.insert(isin, map);
-    }
-
-    debug!(schemes_loaded = result.len(), "Completed full NAV history fetch");
-    Ok(result)
 }
 
 /// Generates an `.xlsx` workbook buffer replicating the daily multi-fund ledger

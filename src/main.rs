@@ -67,7 +67,7 @@ async fn main() {
             .expect("Failed to unlock/initialize encrypted auth.db");
 
     // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
-    let vault = Arc::new(mf_tracker::repository::portfolio_repo::SqlCipherVaultProvider {
+    let vault = Arc::new(mf_tracker::portfolio::SqlCipherVaultProvider {
         data_dir: cfg.data_dir.clone(),
     });
     let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)

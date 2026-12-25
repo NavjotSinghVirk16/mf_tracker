@@ -1,0 +1,139 @@
+use super::{fifo::*, nav_lookup::NavSnapshot};
+use crate::portfolio::{config::PortfolioConfig, models::analytics::{Category, DashboardResponse, FundSummary}};
+use chrono::NaiveDate;
+use std::collections::{HashMap, VecDeque};
+use xirr::{Payment, compute};
+
+pub fn calculate_dashboard(
+    transactions: &[PortfolioTxRow],
+    nav_by_code: &HashMap<i64, NavSnapshot>,
+    nav_by_isin: &HashMap<String, NavSnapshot>,
+) -> DashboardResponse {
+    if transactions.is_empty() {
+        return DashboardResponse {
+            funds: Vec::new(), exited_funds: Vec::new(), overall_invested: 0.0,
+            overall_current_value: 0.0, overall_unrealised_gain: 0.0, overall_realised_gain: 0.0,
+            overall_gain: 0.0, overall_xirr: 0.0, overall_todays_gain: 0.0,
+        };
+    }
+
+    struct HoldingAcc {
+        folio: String, isin: String, scheme_code: Option<i64>, fund_name: String,
+        category: Category, fifo_lots: VecDeque<FifoLot>, total_cost_sold: f64,
+        realised_gain: f64, last_tx_nav: f64, cashflows: Vec<Payment>,
+    }
+
+    let mut holdings_map: HashMap<(String, String), HoldingAcc> = HashMap::new();
+    let mut overall_cashflows: Vec<Payment> = Vec::new();
+    let mut latest_valuation_date: Option<NaiveDate> = None;
+    for tx in transactions {
+        let parsed_date = NaiveDate::parse_from_str(tx.tx_date.trim(), "%Y-%m-%d").ok();
+        let fallback_date = parsed_date.unwrap_or_else(|| chrono::Local::now().date_naive());
+        let key = (tx.folio_no.clone(), tx.isin.trim().to_uppercase());
+        let entry = holdings_map.entry(key).or_insert_with(|| HoldingAcc {
+            folio: tx.folio_no.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
+            fund_name: tx.fund_name.clone(), category: parse_category(&tx.category),
+            fifo_lots: VecDeque::new(), total_cost_sold: 0.0, realised_gain: 0.0,
+            last_tx_nav: tx.nav, cashflows: Vec::new(),
+        });
+        if entry.scheme_code.is_none() && tx.scheme_code.is_some() { entry.scheme_code = tx.scheme_code; }
+        if !tx.fund_name.is_empty() { entry.fund_name = tx.fund_name.clone(); }
+        if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; }
+
+        let signed_cf = if tx.units > 0.0 {
+            let gross = tx.gross_amount.abs();
+            entry.fifo_lots.push_back(FifoLot { purchase_date: fallback_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross });
+            -gross
+        } else if is_reversal_candidate(tx, fallback_date, &entry.fifo_lots) {
+            let (_, cc, md) = apply_reversal_to_fifo(&mut entry.fifo_lots, tx);
+            if let Some(d) = md {
+                if let Some(p) = entry.cashflows.iter().rposition(|x| x.date == d && (x.amount + cc).abs() <= 1.0) { entry.cashflows.remove(p); }
+                if let Some(p) = overall_cashflows.iter().rposition(|x| x.date == d && (x.amount + cc).abs() <= 1.0) { overall_cashflows.remove(p); }
+            }
+            0.0
+        } else if tx.units < 0.0 {
+            let (mut rem, mut cost_sold) = (tx.units.abs(), 0.0);
+            while rem > 1e-9 {
+                let Some(front) = entry.fifo_lots.front_mut() else { break };
+                if front.units <= rem + 1e-9 { cost_sold += front.cost; rem = (rem - front.units).max(0.0); entry.fifo_lots.pop_front(); }
+                else { let f = rem / front.units; cost_sold += front.cost * f; front.units -= rem; front.cost -= front.cost * f; rem = 0.0; }
+            }
+            let net = tx.net_amount.abs();
+            entry.total_cost_sold += cost_sold;
+            entry.realised_gain += net - cost_sold;
+            net
+        } else if tx.tx_type.eq_ignore_ascii_case("DIVIDEND") {
+            let div = tx.net_amount.abs(); entry.realised_gain += div; div
+        } else { -tx.gross_amount.abs() };
+
+        if let Some(d) = parsed_date {
+            if signed_cf.abs() > f64::EPSILON {
+                let p = Payment { date: d, amount: signed_cf };
+                entry.cashflows.push(p);
+                overall_cashflows.push(p);
+            }
+            if latest_valuation_date.map_or(true, |ld| d > ld) { latest_valuation_date = Some(d); }
+        }
+    }
+
+    let eps = PortfolioConfig::load().active_units_epsilon;
+    let today = chrono::Local::now().date_naive();
+    let val_date = latest_valuation_date.map_or(today, |d| d.max(today));
+    let (mut active_funds, mut exited_funds) = (Vec::new(), Vec::new());
+    let (mut tot_val, mut tot_inv, mut tot_unr, mut tot_real, mut tot_1d) = (0.0, 0.0, 0.0, 0.0, 0.0);
+
+    for (_, mut acc) in holdings_map {
+        let raw_units: f64 = acc.fifo_lots.iter().map(|l| l.units).sum();
+        let rem_cost: f64 = acc.fifo_lots.iter().map(|l| l.cost).sum();
+        tot_real += acc.realised_gain;
+        if raw_units > eps {
+            let snap = acc.scheme_code.and_then(|c| nav_by_code.get(&c).copied())
+                .or_else(|| nav_by_isin.get(&acc.isin).copied())
+                .unwrap_or(NavSnapshot { latest_nav: acc.last_tx_nav, prev_nav: acc.last_tx_nav });
+            let cur = raw_units * snap.latest_nav;
+            let inv = rem_cost.max(0.0);
+            let unr = cur - inv;
+            let abs_g = unr + acc.realised_gain;
+            let d1 = raw_units * (snap.latest_nav - snap.prev_nav);
+            let xirr = if cur > 0.0 && !acc.cashflows.is_empty() { acc.cashflows.push(Payment { date: val_date, amount: cur }); compute_xirr_pct(&acc.cashflows) } else { 0.0 };
+            tot_val += cur; tot_inv += inv; tot_unr += unr; tot_1d += d1;
+            active_funds.push(FundSummary {
+                isin: acc.isin, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: true,
+                active_units: round4(raw_units), amount_invested: round2(inv), current_value: round2(cur),
+                unrealised_gain: round2(unr), unrealised_gain_pct: if inv > 0.0 { round2((unr / inv) * 100.0) } else { 0.0 },
+                realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
+                absolute_gain_pct: if inv > 0.0 { round2((abs_g / inv) * 100.0) } else { 0.0 },
+                xirr: round2(xirr), todays_gain: round2(d1), todays_change_pct_of_total: 0.0,
+            });
+        } else {
+            let xirr = if !acc.cashflows.is_empty() { compute_xirr_pct(&acc.cashflows) } else { 0.0 };
+            let pct = if acc.total_cost_sold > 0.0 { (acc.realised_gain / acc.total_cost_sold) * 100.0 } else { 0.0 };
+            exited_funds.push(FundSummary {
+                isin: acc.isin, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: false,
+                active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
+                realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
+                absolute_gain_pct: round2(pct), xirr: round2(xirr), todays_gain: 0.0, todays_change_pct_of_total: 0.0,
+            });
+        }
+    }
+
+    active_funds.sort_by(|a, b| b.current_value.partial_cmp(&a.current_value).unwrap_or(std::cmp::Ordering::Equal));
+    exited_funds.sort_by(|a, b| b.realised_gain.partial_cmp(&a.realised_gain).unwrap_or(std::cmp::Ordering::Equal));
+    if tot_val > 0.0 {
+        for f in &mut active_funds { f.todays_change_pct_of_total = round2((f.todays_gain / tot_val) * 100.0); }
+    }
+    let overall_xirr = if tot_val > 0.0 && !overall_cashflows.is_empty() {
+        overall_cashflows.push(Payment { date: val_date, amount: tot_val });
+        compute_xirr_pct(&overall_cashflows)
+    } else { 0.0 };
+
+    DashboardResponse {
+        funds: active_funds, exited_funds, overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
+        overall_unrealised_gain: round2(tot_unr), overall_realised_gain: round2(tot_real),
+        overall_gain: round2(tot_unr + tot_real), overall_xirr: round2(overall_xirr), overall_todays_gain: round2(tot_1d),
+    }
+}
+
+fn compute_xirr_pct(payments: &Vec<Payment>) -> f64 {
+    match compute(payments) { Ok(r) if r.is_finite() => r * 100.0, _ => 0.0 }
+}

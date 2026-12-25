@@ -15,7 +15,7 @@ impl TestEnv {
         let auth_p = dir.join("auth.db");
         let nav = nav_repo::init_db(&nav_p).unwrap();
         let auth = auth_repo::init_auth_db(&auth_p, "admin", "RootSecret123!").unwrap();
-        let vault = std::sync::Arc::new(mf_tracker::repository::portfolio_repo::SqlCipherVaultProvider { data_dir: dir.clone() });
+        let vault = std::sync::Arc::new(mf_tracker::portfolio::SqlCipherVaultProvider { data_dir: dir.clone() });
         let st = AppState::new(dir.clone(), nav_p, nav, auth).with_vault_provider(vault);
         Self { dir, app: build_api_router(st) }
     }

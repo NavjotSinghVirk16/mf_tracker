@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde::de::{self, Visitor};
 use tracing::{debug, error, info};
 
-use crate::repository::portfolio_repo::CasTransactionInput;
+use crate::cas_ingest::repository::cas_store::CasTransactionInput;
 
 /// Complete parsed output from `casparser` CLI JSON, preserving statement-level
 /// and folio-level metadata alongside enriched transactions.
@@ -242,15 +242,9 @@ impl Drop for TempCasWorkspace {
 }
 
 fn resolve_casparser_bin() -> String {
-    if let Ok(bin) = std::env::var("CASPARSER_BIN") {
-        let trimmed = bin.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_string();
-        }
-    }
-    let venv_bin = "/opt/casparser/bin/casparser";
-    if std::path::Path::new(venv_bin).exists() {
-        venv_bin.to_string()
+    let configured = crate::cas_ingest::config::CasIngestConfig::load().casparser_bin;
+    if std::path::Path::new(&configured).exists() || !configured.starts_with('/') {
+        configured
     } else {
         "casparser".to_string()
     }

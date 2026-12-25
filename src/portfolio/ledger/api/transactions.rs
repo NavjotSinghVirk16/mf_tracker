@@ -1,0 +1,79 @@
+use crate::auth::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer};
+use crate::portfolio::{config::PortfolioConfig, ledger::repository::{scheme_linker, transactions::{self, ManualTransactionInput, TransactionRow}}};
+use crate::state::AppState;
+use axum::{Json, extract::{Path, Query, State}, http::StatusCode};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct TransactionFilterParams {
+    pub days: Option<i64>, pub from: Option<String>, pub to: Option<String>, pub isin: Option<String>, pub folio: Option<String>,
+}
+
+pub async fn get_transactions(viewer: PortfolioViewer, Query(q): Query<TransactionFilterParams>) -> Result<Json<Vec<TransactionRow>>, (StatusCode, Json<ErrorResponse>)> {
+    if !viewer.scopes.can_transactions {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Owner has not granted Transactions Ledger access".into() })));
+    }
+    let port_db = viewer.portfolio_db.clone();
+    let days = if q.days.is_none() && q.from.is_none() && q.to.is_none() { Some(PortfolioConfig::load().default_tx_days) } else { q.days };
+    let rows = tokio::task::spawn_blocking(move || {
+        let c = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        transactions::query_transactions(&c, days, q.from.as_deref(), q.to.as_deref(), q.isin.as_deref(), q.folio.as_deref())
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    Ok(Json(rows))
+}
+pub async fn create_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    let id = tokio::task::spawn_blocking(move || -> Result<i64, String> {
+        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let nc = st.open_readonly_nav()?;
+        let new_id = transactions::create_manual_transaction(&mut pc, &p)?;
+        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc);
+        Ok(new_id)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "id": id, "message": "Transaction added" })))
+}
+
+pub async fn update_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let nc = st.open_readonly_nav()?;
+        transactions::update_transaction(&mut pc, tx_id, &p)?;
+        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc);
+        Ok(())
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Transaction updated" })))
+}
+
+pub async fn delete_transaction_handler(_g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let port_db = auth.portfolio_db.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        transactions::delete_transaction(&mut pc, tx_id)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "message": "Transaction deleted" })))
+}
+pub async fn relink_schemes_handler(
+    State(state): State<AppState>,
+    _g: OwnerWriteGuard,
+    auth: AuthenticatedUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    let updated = tokio::task::spawn_blocking(move || -> Result<usize, String> {
+        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let nc = st.open_readonly_nav()?;
+        scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    Ok(Json(serde_json::json!({
+        "updated": updated,
+        "message": format!("Scheme code & category relink complete: updated {updated} transaction rows.")
+    })))
+}
