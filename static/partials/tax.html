@@ -13,7 +13,7 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div class="bg-bg border border-border rounded-xl p-3">
             <div class="text-[10px] text-slate-400 uppercase tracking-wider">Harvestable LTCG</div>
             <div id="thEligible" class="text-base sm:text-lg font-bold text-emerald-400 mt-0.5">₹0</div>
@@ -25,6 +25,11 @@
             <div id="thRedeemSub" class="text-[11px] text-slate-400 mt-0.5">Redeem: ₹0</div>
         </div>
         <div class="bg-bg border border-border rounded-xl p-3">
+            <div class="text-[10px] text-slate-400 uppercase tracking-wider">Total Sale Value</div>
+            <div id="cgSaleTotal" class="text-base sm:text-lg font-bold text-blue-400 mt-0.5">₹0</div>
+            <div id="cgCostSub" class="text-[11px] text-slate-400 mt-0.5">Cost: ₹0</div>
+        </div>
+        <div class="bg-bg border border-border rounded-xl p-3">
             <div class="text-[10px] text-slate-400 uppercase tracking-wider">Realised Equity</div>
             <div id="cgEqTotal" class="text-base sm:text-lg font-bold mt-0.5">₹0</div>
             <div id="cgEqSplit" class="text-[11px] text-slate-400 mt-0.5">STCG ₹0 • LTCG ₹0</div>
@@ -34,7 +39,7 @@
             <div id="cgDebtTotal" class="text-base sm:text-lg font-bold mt-0.5">₹0</div>
             <div id="cgDebtSplit" class="text-[11px] text-slate-400 mt-0.5">STCG ₹0 • LTCG ₹0</div>
         </div>
-        <div class="col-span-2 lg:col-span-1 bg-bg border border-border rounded-xl p-3">
+        <div class="bg-bg border border-border rounded-xl p-3">
             <div class="text-[10px] text-slate-400 uppercase tracking-wider">Taxes &amp; Charges Paid</div>
             <div id="cgTaxesTotal" class="text-base sm:text-lg font-bold text-rose-400 mt-0.5">₹0</div>
             <div id="cgTaxesSplit" class="text-[11px] text-slate-400 mt-0.5">Stamp ₹0 • STT ₹0</div>
@@ -80,6 +85,7 @@
                     class="px-2 py-1 bg-bg text-xs text-slate-100 focus:outline-none">
                     <option value="date" class="bg-bg text-slate-100">Sort: Sale Date</option>
                     <option value="gain" class="bg-bg text-slate-100">Sort: Booked Gain ₹</option>
+                    <option value="proceeds" class="bg-bg text-slate-100">Sort: Sale Value ₹</option>
                     <option value="cost" class="bg-bg text-slate-100">Sort: Cost ₹</option>
                     <option value="days" class="bg-bg text-slate-100">Sort: Holding Days</option>
                     <option value="name" class="bg-bg text-slate-100">Sort: Fund Name</option>

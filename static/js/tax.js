@@ -98,6 +98,36 @@ async function updateTaxChargesCard(selectedFy, lotsStt) {
         const stt = txs.reduce((acc, t) => acc + (t.stt || 0), 0) || lotsStt;
         totEl.textContent = fmtINR(stamp + stt);
         splitEl.textContent = `Stamp ${fmtINR(stamp)} • STT ${fmtINR(stt)}`;
+
+        const saleMeta = window.__mfFilteredSale || { totSale: 0, totCost: 0 };
+        const sales = txs
+            .filter(t => ['redemption', 'switch-out'].includes((t.tx_type || '').toLowerCase()))
+            .map(t => ({ ms: Date.parse(t.tx_date), rem: Math.abs(t.net_amount || 0), isSwitch: (t.tx_type || '').toLowerCase() === 'switch-out' }))
+            .sort((a, b) => a.ms - b.ms);
+        const buys = txs
+            .filter(t => ['switch-in', 'purchase'].includes((t.tx_type || '').toLowerCase()))
+            .map(t => ({ ms: Date.parse(t.tx_date), amt: Math.abs(t.gross_amount || 0), isSwitch: (t.tx_type || '').toLowerCase() === 'switch-in' }))
+            .sort((a, b) => a.ms - b.ms);
+
+        let reinv = 0;
+        for (const b of buys) {
+            let need = b.amt;
+            for (const s of sales) {
+                const diffDays = (b.ms - s.ms) / 86400000;
+                const maxWindow = b.isSwitch ? 3 : 10;
+                if (s.rem > 0 && diffDays >= 0 && diffDays <= maxWindow) {
+                    const take = Math.min(s.rem, need);
+                    s.rem -= take;
+                    need -= take;
+                    reinv += take;
+                    if (need <= 0.01) break;
+                }
+            }
+        }
+        reinv = Math.min(saleMeta.totSale, reinv);
+        window.__mfLastReinv = reinv;
+        const costSubEl = document.getElementById('cgCostSub');
+        if (costSubEl) costSubEl.textContent = `Cost: ${inrCompact.format(saleMeta.totCost)} • Reinv: ${inrCompact.format(reinv)}`;
     } catch {
         totEl.textContent = fmtINR(lotsStt);
         splitEl.textContent = `Stamp ₹0.00 • STT ${fmtINR(lotsStt)}`;

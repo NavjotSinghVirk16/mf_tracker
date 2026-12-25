@@ -1,4 +1,4 @@
-import { fmtINR, signClass, escHtml } from './api.js';
+import { fmtINR, inrCompact, signClass, escHtml } from './api.js';
 import { detectFundHouse } from './holdings-filter.js';
 
 let allLots = [];
@@ -84,6 +84,7 @@ function groupLotsByFund(lots) {
     return Array.from(map.values()).sort((a, b) => {
         if (metric === 'name') return dir * a.fund_name.localeCompare(b.fund_name);
         if (metric === 'gain') return dir * (a.gain - b.gain);
+        if (metric === 'proceeds') return dir * (a.proceeds - b.proceeds);
         if (metric === 'cost') return dir * (a.cost - b.cost);
         if (metric === 'days') return dir * ((a.items[0]?.holding_days || 0) - (b.items[0]?.holding_days || 0));
         return dir * a.latestSale.localeCompare(b.latestSale);
@@ -95,6 +96,7 @@ function renderLotTable(items, showFundCol) {
     const sorted = items.slice().sort((a, b) => {
         if (metric === 'name') return dir * a.fund_name.localeCompare(b.fund_name);
         if (metric === 'gain') return dir * (a.capital_gain - b.capital_gain);
+        if (metric === 'proceeds') return dir * (a.net_sale_consideration - b.net_sale_consideration);
         if (metric === 'cost') return dir * (a.cost_of_acquisition - b.cost_of_acquisition);
         if (metric === 'days') return dir * (a.holding_days - b.holding_days);
         return dir * a.sale_date.localeCompare(b.sale_date);
@@ -102,18 +104,20 @@ function renderLotTable(items, showFundCol) {
     return `<div onclick="event.stopPropagation()" class="overflow-x-auto cursor-default">
         <table class="w-full text-left text-[11px]">
             <thead class="text-slate-400 border-b border-border/60">
-                <tr>${showFundCol ? '<th class="py-1 pr-2">Fund / Folio</th>' : ''}<th class="py-1 pr-2">Buy → Sell</th><th class="py-1 px-1.5">Term</th><th class="py-1 px-1.5">Units</th><th class="py-1 px-1.5">Cost</th><th class="py-1 pl-1.5 text-right">Booked P&amp;L</th></tr>
+                <tr>${showFundCol ? '<th class="py-1 pr-2">Fund / Folio</th>' : ''}<th class="py-1 pr-2">Buy → Sell</th><th class="py-1 px-1.5">Term</th><th class="py-1 px-1.5">Units</th><th class="py-1 px-1.5 text-right">Total Cost</th><th class="py-1 px-1.5 text-right">Sale Value</th><th class="py-1 pl-1.5 text-right">Booked P&amp;L</th></tr>
             </thead>
             <tbody class="divide-y divide-border/40">${sorted.map(i => {
                 const isLtcg = (i.gain_term || '').toUpperCase() === 'LTCG';
                 const badge = isLtcg ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300';
+                const sttSub = (i.stt_paid || 0) > 0 ? `<div class="text-[10px] text-rose-400">STT: ₹${i.stt_paid.toFixed(2)}</div>` : '';
                 return `<tr>
                     ${showFundCol ? `<td class="py-1.5 pr-2"><div class="font-semibold text-slate-100">${escHtml(i.fund_name)}</div><div class="text-[10px] text-slate-400">Folio ${escHtml(i.folio)}</div></td>` : ''}
                     <td class="py-1.5 pr-2 font-mono whitespace-nowrap">${escHtml(i.purchase_date)} → <b>${escHtml(i.sale_date)}</b> <span class="text-slate-400">(${i.holding_days}d)</span></td>
                     <td class="py-1.5 px-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badge}">${escHtml(i.gain_term)}</span></td>
-                    <td class="py-1.5 px-1.5">${i.units_sold.toFixed(3)}</td>
-                    <td class="py-1.5 px-1.5">${fmtINR(i.cost_of_acquisition)}</td>
-                    <td class="py-1.5 pl-1.5 text-right font-semibold ${signClass(i.capital_gain)}">${fmtINR(i.capital_gain)}</td>
+                    <td class="py-1.5 px-1.5 whitespace-nowrap">${i.units_sold.toFixed(3)}</td>
+                    <td class="py-1.5 px-1.5 text-right whitespace-nowrap">${fmtINR(i.cost_of_acquisition)}</td>
+                    <td class="py-1.5 px-1.5 text-right whitespace-nowrap"><div>${fmtINR(i.net_sale_consideration)}</div>${sttSub}</td>
+                    <td class="py-1.5 pl-1.5 text-right whitespace-nowrap font-semibold ${signClass(i.capital_gain)}">${fmtINR(i.capital_gain)}</td>
                 </tr>`;
             }).join('')}</tbody>
         </table></div>`;
@@ -137,6 +141,14 @@ export function renderTaxLots() {
         return true;
     });
 
+    const totSale = filtered.reduce((acc, x) => acc + (x.net_sale_consideration || 0), 0);
+    const totCost = filtered.reduce((acc, x) => acc + (x.cost_of_acquisition || 0), 0);
+    window.__mfFilteredSale = { totSale, totCost, minSaleDate: filtered.reduce((m, x) => (!m || x.sale_date < m ? x.sale_date : m), '') };
+    const saleEl = document.getElementById('cgSaleTotal');
+    const costSubEl = document.getElementById('cgCostSub');
+    if (saleEl) saleEl.textContent = fmtINR(totSale);
+    if (costSubEl) costSubEl.textContent = `Cost: ${inrCompact.format(totCost)} • Reinv: ${inrCompact.format(window.__mfLastReinv || 0)}`;
+
     const fundGroups = groupLotsByFund(filtered);
     lastFundGroupKeys = byFund ? fundGroups.map(g => g.key) : [];
     const allOpen = lastFundGroupKeys.length > 0 && lastFundGroupKeys.every(k => expandedKeys.has(k));
@@ -149,6 +161,7 @@ export function renderTaxLots() {
 
     const renderFundCard = (g) => {
         const isOpen = expandedKeys.has(g.key);
+        const totStt = g.items.reduce((acc, x) => acc + (x.stt_paid || 0), 0);
         return `<div onclick="toggleTaxLotGroup('${escHtml(g.key)}')" role="button" tabindex="0"
             class="bg-bg hover:bg-cardHover border ${isOpen ? 'border-blue-500/60' : 'border-border'} rounded-xl p-2.5 text-xs cursor-pointer transition space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -156,17 +169,18 @@ export function renderTaxLots() {
                     <div class="font-semibold text-slate-100 truncate">${escHtml(g.fund_name)}</div>
                     <div class="text-[11px] text-slate-400">Folio ${escHtml(g.folio)} • <b>${g.items.length}</b> tranche${g.items.length > 1 ? 's' : ''} • Latest sale ${escHtml(g.latestSale)}</div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                <div class="flex flex-wrap items-center gap-2.5 shrink-0 text-[11px]">
+                    <span class="text-slate-400">Cost: <b class="text-slate-200">${fmtINR(g.cost)}</b></span>
+                    <span class="text-slate-400">Sale: <b class="text-blue-300">${fmtINR(g.proceeds)}</b>${totStt > 0 ? ` <span class="text-rose-400 text-[10px]">(STT ₹${totStt.toFixed(2)})</span>` : ''}</span>
                     ${g.stcg !== 0 ? `<span class="text-amber-300">STCG: <b>${fmtINR(g.stcg)}</b></span>` : ''}
                     ${g.ltcg !== 0 ? `<span class="text-emerald-400">LTCG: <b>${fmtINR(g.ltcg)}</b></span>` : ''}
-                    <span class="font-bold ${signClass(g.gain)}">${fmtINR(g.gain)}</span>
+                    <span><span class="text-slate-400">Net:</span> <b class="${signClass(g.gain)}">${fmtINR(g.gain)}</b></span>
                     <span class="text-slate-400 text-[10px]">${isOpen ? '▲' : '▼'}</span>
                 </div>
             </div>
             ${isOpen ? `<div class="pt-2 border-t border-border/70">${renderLotTable(g.items, false)}</div>` : ''}
         </div>`;
     };
-
     if (!byAmc && !byFund) {
         listEl.innerHTML = `<div class="bg-bg border border-border rounded-xl p-2.5">${renderLotTable(filtered, true)}</div>`;
         return;
@@ -180,13 +194,14 @@ export function renderTaxLots() {
     const dir = taxLotSortDir === 'asc' ? 1 : -1;
     const amcMap = new Map();
     for (const fg of fundGroups) {
-        if (!amcMap.has(fg.amc)) amcMap.set(fg.amc, { amc: fg.amc, funds: [], gain: 0, cost: 0, stcg: 0, ltcg: 0, latestSale: fg.latestSale });
+        if (!amcMap.has(fg.amc)) amcMap.set(fg.amc, { amc: fg.amc, funds: [], gain: 0, cost: 0, proceeds: 0, stcg: 0, ltcg: 0, latestSale: fg.latestSale });
         const a = amcMap.get(fg.amc);
-        a.funds.push(fg); a.gain += fg.gain; a.cost += fg.cost; a.stcg += fg.stcg; a.ltcg += fg.ltcg;
+        a.funds.push(fg); a.gain += fg.gain; a.cost += fg.cost; a.proceeds += fg.proceeds; a.stcg += fg.stcg; a.ltcg += fg.ltcg;
         if (fg.latestSale > a.latestSale) a.latestSale = fg.latestSale;
     }
     listEl.innerHTML = Array.from(amcMap.values()).sort((a, b) => {
         if (metric === 'name') return dir * a.amc.localeCompare(b.amc);
+        if (metric === 'proceeds') return dir * (a.proceeds - b.proceeds);
         if (metric === 'cost') return dir * (a.cost - b.cost);
         if (metric === 'date') return dir * a.latestSale.localeCompare(b.latestSale);
         return dir * (a.gain - b.gain);
@@ -195,7 +210,9 @@ export function renderTaxLots() {
         return `<div class="bg-card/50 border border-border rounded-2xl p-2.5 sm:p-3 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/80">
                 <div class="flex items-center gap-2"><span class="text-sm font-bold text-blue-300">${escHtml(a.amc)}</span><span class="px-2 py-0.5 rounded-full bg-bg border border-border text-[10px] text-slate-300">${a.funds.length} fund${a.funds.length > 1 ? 's' : ''}</span></div>
-                <div class="flex flex-wrap items-center gap-3 text-[11px]">
+                <div class="flex flex-wrap items-center gap-2.5 text-[11px]">
+                    <span><span class="text-slate-400">Cost:</span> <b class="text-slate-200">${fmtINR(a.cost)}</b></span>
+                    <span><span class="text-slate-400">Sale:</span> <b class="text-blue-300">${fmtINR(a.proceeds)}</b></span>
                     ${a.stcg !== 0 ? `<span><span class="text-slate-400">STCG:</span> <b class="text-amber-300">${fmtINR(a.stcg)}</b></span>` : ''}
                     ${a.ltcg !== 0 ? `<span><span class="text-slate-400">LTCG:</span> <b class="text-emerald-400">${fmtINR(a.ltcg)}</b></span>` : ''}
                     <span><span class="text-slate-400">Net:</span> <b class="${signClass(a.gain)}">${fmtINR(a.gain)}</b></span>
