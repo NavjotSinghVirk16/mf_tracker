@@ -14,9 +14,7 @@ export function isFundExpanded(folio, isin) {
 
 function classifyDrawerTx(t) {
     const type = (t.tx_type || '').toLowerCase();
-    const desc = (t.description || '').toLowerCase();
-    const revWords = ['reversal', 'reversed', 'bounced', 'dishonour', 'rejected', 'credit not received', 'payment not received', 'not realised', 'not realized', 'insufficient fund', 'ecs return', 'nach return', 'failed'];
-    if (type === 'reversal' || revWords.some(w => desc.includes(w))) return 'reversal';
+    if (type === 'reversal') return 'reversal';
     if (['purchase', 'sip', 'switch-in', 'gift-in', 'transmission-in'].includes(type)) return 'purchase';
     if (['redemption', 'switch-out', 'gift-out', 'transmission-out'].includes(type)) return 'redemption';
     return 'other';

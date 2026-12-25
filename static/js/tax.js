@@ -17,13 +17,17 @@ export function switchTaxPane(pane) {
 
 export async function loadCapitalGains() {
     const fySelect = document.getElementById('taxFySelect');
-    const limit = document.getElementById('taxLimitInput').value || 125000;
-    const params = new URLSearchParams({ limit });
+    const limitEl = document.getElementById('taxLimitInput');
+    const params = new URLSearchParams();
+    if (limitEl?.value) params.set('limit', limitEl.value);
     if (fySelect.value && fySelect.value !== 'ALL') params.set('fy', fySelect.value);
 
     const res = await apiFetch(`/api/capital-gains?${params.toString()}`);
     if (!res.ok) return;
     const data = await res.json();
+    if (limitEl && !limitEl.value && data.tax_harvesting?.annual_ltcg_exemption_limit) {
+        limitEl.value = data.tax_harvesting.annual_ltcg_exemption_limit;
+    }
 
     if (fySelect.options.length === 0) {
         const curFy = data.tax_harvesting?.current_fy || '';

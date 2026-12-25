@@ -84,10 +84,16 @@ where
     }
     let search_query = if query_parts.is_empty() { "ALL".to_string() } else { query_parts.join(" ") };
 
-    let uids = session
+    let raw_uids = session
         .uid_search(&search_query)
         .await
         .map_err(|e| format!("IMAP UID search failed: {e}"))?;
+
+    let mut uids: Vec<u32> = raw_uids.into_iter().collect();
+    uids.sort_unstable_by(|a, b| b.cmp(a));
+    if cfg.max_emails_to_fetch > 0 && uids.len() > cfg.max_emails_to_fetch {
+        uids.truncate(cfg.max_emails_to_fetch);
+    }
 
     let mut report = ImapSyncReport {
         emails_matched: uids.len(),

@@ -12,6 +12,7 @@ pub struct CamsAutoConfig {
     pub imap_mailbox: String,
     pub sender_filter: String,
     pub unseen_only: bool,
+    pub max_emails_to_fetch: usize,
     pub default_attachment_name: String,
     pub subject_filter: Option<String>,
     pub dry_run_no_mark_seen: bool,
@@ -36,6 +37,7 @@ impl Default for CamsAutoConfig {
             imap_mailbox: "INBOX".to_string(),
             sender_filter: concat!("donotreply@", "camsonline.com").to_string(),
             unseen_only: true,
+            max_emails_to_fetch: 1,
             default_attachment_name: "cams_cas.pdf".to_string(),
             subject_filter: None,
             dry_run_no_mark_seen: false,
@@ -60,6 +62,7 @@ impl CamsAutoConfig {
         out.imap_username = rec.imap_username.clone();
         out.imap_app_password = rec.imap_app_password.clone();
         out.imap_mailbox = rec.imap_mailbox.clone();
+        out.unseen_only = rec.unseen_only;
         out.subject_filter = rec.subject_filter.clone();
         out.cas_pdf_password = Some(rec.cas_pdf_password.clone()).filter(|s| !s.is_empty());
         out.vault_user = Some(rec.user_id.clone());
@@ -82,6 +85,7 @@ impl CamsAutoConfig {
         if let Some(v) = env::var("CAMS_IMAP_MAILBOX").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_mailbox = v; }
         if let Some(v) = env::var("CAMS_IMAP_SENDER").ok().filter(|s| !s.trim().is_empty()) { cfg.sender_filter = v; }
         if let Ok(v) = env::var("CAMS_IMAP_UNSEEN_ONLY") { cfg.unseen_only = v.eq_ignore_ascii_case("true"); }
+        if let Some(v) = env::var("CAMS_MAX_EMAILS").ok().and_then(|s| s.parse().ok()) { cfg.max_emails_to_fetch = v; }
         if let Some(v) = env::var("CAMS_DEFAULT_ATTACHMENT").ok().filter(|s| !s.trim().is_empty()) { cfg.default_attachment_name = v; }
         if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
         if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }

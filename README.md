@@ -41,7 +41,73 @@ Precedence order (highest wins): **1. `.env` Environment Variables** $\rightarro
 | **`portfolio.json`** | `PORTFOLIO_*` | `default_sec_112a_limit` (`125000.0`), `equity_ltcg_months` (`12`), `debt_cutoff_date` (`"2023-04-01"`), `ltcg_reform_date` (`"2024-07-23"`), `legacy_ltcg_months` (`36`), `post_reform_ltcg_months` (`24`), `reversal_match_window_days` (`15`), `reversal_keywords`, `active_units_epsilon` (`0.0001`), `default_tx_days` (`30`), `xirr_max_iters` (`35`), `xirr_initial_guesses`, `xlsx_sheet_name` (`"Portfolio Ledger"`) |
 | **`cas_ingest.json`** | `CAS_*` | `max_upload_mb` (`25`), `casparser_bin` (`"/opt/casparser/bin/casparser"`), `history_limit` (`25`), `reconciliation_tolerance` (`0.001`), `equity_keywords`, `debt_keywords`, `hybrid_keywords`, `date_formats` |
 | **`admin_ops.json`** | `ADMIN_*` | `max_sql_rows` (`500`), `default_log_filter` (`"mf_tracker=trace,tower_http=debug"`) |
-| **`cams_automation.json`** | `CAMS_*` | `enabled` (`false`), `imap_host` (`"https://gmail.com"`), `imap_port` (`993`), `imap_mailbox` (`"INBOX"`), `sender_filter` (`"donotreply@camsonline.com"`), `unseen_only` (`true`), `default_attachment_name` (`"cams_cas.pdf"`), `subject_filter`, `dry_run_no_mark_seen` (`false`), `poll_interval_secs` (`900`) |
+| **`cams_automation.json`** | `CAMS_*` | `enabled` (`false`), `imap_host` (`"imap.gmail.com"`), `imap_port` (`993`), `imap_mailbox` (`"INBOX"`), `sender_filter` (`"donotreply@camsonline.com"`), `unseen_only` (`true`), `default_attachment_name` (`"cams_cas.pdf"`), `subject_filter`, `dry_run_no_mark_seen` (`false`), `poll_interval_secs` (`900`) |
+
+## Environment Variables Reference (`.env`)
+
+Every variable below can be set in `.env` (highest priority, overriding `config/<module>.json` and built-in Rust defaults):
+
+| Variable | Allowed Values & Format | Default | What It Controls |
+| :--- | :--- | :--- | :--- |
+| `ADMIN_USER` | Non-empty string (`a-z0-9@._-`) | `admin` | Master administrator ID used to derive the SQLCipher key for `auth.db`. |
+| `ADMIN_PASSWORD` | Strong string (min 8 chars) | *(Required)* | Master password used to encrypt and unlock `auth.db` at startup. |
+| `PORT` / `HOST_PORT` | TCP port (`1`–`65535`) | `8077` | Internal HTTP bind port (`PORT`) and Docker host-mapped port (`HOST_PORT`). |
+| `HOST_BIND_IP` | IPv4/IPv6 address (`0.0.0.0`, `127.0.0.1`) | `0.0.0.0` | Host network interface Docker binds to. |
+| `TZ` | IANA timezone (`Asia/Kolkata`, `UTC`) | `Asia/Kolkata` | Controls IST sync schedules (`10:30 AM` / `11:45 PM IST`) and log timestamps. |
+| `DATA_DIR` / `HOST_DATA_DIR` | Directory path | `./data` -> `/data` | Persistent storage for `amfi_nav.db`, `auth.db`, `cams_automation.db`, and `users/`. |
+| `CONFIG_DIR` / `HOST_CONFIG_DIR` | Directory path | `./config` -> `/app/config` | Directory holding hot-reloadable module JSON configs (`*.json`). |
+| `STATIC_DIR` / `HOST_STATIC_DIR` | Directory path | `./static` -> `/app/static` | Directory serving the Web UI (`index.html`, `js/`, `partials/`). |
+| `OVERWRITE_STATIC` | `true` \| `false` | `true` | `true` updates `STATIC_DIR` on new image releases; `false` preserves local UI edits. |
+| `RUST_LOG` | `trace` \| `debug` \| `info` \| `warn` \| `error` \| `off` (or `target=level`) | `mf_tracker=trace,tower_http=debug` | Initial backend log verbosity (also hot-reloadable in **Settings → DB Maintenance**). |
+| `AUTH_SESSION_TTL_HOURS` | Positive integer (`>= 1`) | `12` | Sliding session inactivity timeout in hours before locking an unlocked vault. |
+| `AUTH_MIN_PASSWORD_LEN` | Positive integer (`>= 1`) | `8` | Minimum character length enforced for user registration and password resets. |
+| `AUTH_MAX_SHARE_SEARCH` | Positive integer (`>= 1`) | `10` | Max user autocomplete results returned when sharing or requesting a vault. |
+| `AUTH_COOKIE_NAME` | Valid HTTP cookie token | `mf_session` | Name of the `HttpOnly; SameSite=Strict` session cookie. |
+| `NAV_ROLLING_WINDOW_DAYS` | Positive integer (`1`–`90`) | `85` | Rolling window (days) swept on every automatic AMFI NAV sync run. |
+| `NAV_DEFAULT_SEED_DATE` | ISO date (`YYYY-MM-DD`) | `2006-04-01` | Historical start date used when `amfi_nav.db` is completely empty. |
+| `NAV_MIN_LIFECYCLE_ROWS` | Positive integer | `10000` | Minimum parsed NAV rows required before running 100-day scheme closure checks. |
+| `NAV_STALE_DAYS` | Positive integer (`>= 1`) | `5` | Days without a fresh NAV before a held scheme triggers a staleness alert. |
+| `NAV_CLOSED_DAYS` | Positive integer (`>= 1`) | `100` | Days without a NAV before marking a scheme `closed` (auto-reactivates on new NAV). |
+| `NAV_HTTP_TIMEOUT_SECS` | Positive integer (`>= 1`) | `90` | HTTP request timeout in seconds for AMFI portal downloads. |
+| `NAV_MAX_RETRIES` | Positive integer (`>= 1`) | `4` | Maximum retry attempts per AMFI chunk on network/HTML truncation errors. |
+| `NAV_RETRY_BACKOFF_SECS` | Positive integer (`>= 1`) | `5` | Exponential retry base delay (`base * 2^(attempt-1)` seconds). |
+| `NAV_CHUNK_DELAY_MS` | Non-negative integer (`ms`) | `500` | Polite delay in milliseconds between AMFI scheme-type requests. |
+| `NAV_SSE_KEEPALIVE_SECS` | Positive integer (`>= 5`) | `25` | Heartbeat interval in seconds for `/api/events` live UI updates. |
+
+| Variable | Allowed Values & Format | Default | What It Controls |
+| :--- | :--- | :--- | :--- |
+| `PORTFOLIO_SEC_112A_LIMIT` | Positive float (INR) | `125000.0` | Annual Indian Equity LTCG tax-free exemption limit (₹1,25,000 default). |
+| `PORTFOLIO_EQUITY_LTCG_MONTHS` | Positive integer (months) | `12` | Holding period required for Equity funds to qualify as LTCG (`Sec 112A`). |
+| `PORTFOLIO_REVERSAL_DAYS` | Positive integer (days) | `15` | Day window for pairing negative bounce/reversal entries with original buys. |
+| `PORTFOLIO_ACTIVE_EPSILON` | Small positive float | `0.0001` | Minimum remaining units required to classify a holding as `Active` vs `Exited`. |
+| `PORTFOLIO_DEFAULT_TX_DAYS` | Positive integer (`0` = all) | `30` | Default lookback period in days when opening the Transactions Explorer. |
+| `PORTFOLIO_XIRR_MAX_ITERS` | Positive integer (`>= 10`) | `35` | Maximum Newton-Raphson solver iterations per point when computing XIRR. |
+| `PORTFOLIO_XLSX_SHEET` | Excel sheet title (`<= 31` chars) | `Portfolio Ledger` | Worksheet tab name inside exported `.xlsx` portfolio workbooks. |
+| `PORTFOLIO_REVERSAL_KEYWORDS` | Comma-separated lowercase phrases | `reversal,reversed,bounced,...` | Phrases in transaction descriptions treated as non-taxable payment reversals. |
+| `CASPARSER_BIN` | Executable path or command | `/opt/casparser/bin/casparser` | Path to the Python `casparser` CLI binary used to decrypt and parse CAS PDFs. |
+| `CAS_MAX_UPLOAD_MB` | Positive integer (MiB) | `25` | Maximum allowed multipart upload size for CAS PDFs on `/api/cas/upload`. |
+| `CAS_HISTORY_LIMIT` | Positive integer (`>= 1`) | `25` | Number of past CAS imports displayed in the Import History list. |
+| `CAS_RECONCILE_TOLERANCE` | Non-negative float (units) | `0.001` | Unit variance threshold before flagging a CAS closing-balance mismatch warning. |
+| `ADMIN_MAX_SQL_ROWS` | Positive integer (`>= 1`) | `500` | Row cap for `SELECT` queries executed in the Admin Manual SQL Console. |
+| `CAMS_AUTO_ENABLED` | `true` \| `false` | `false` | Enables the background IMAP poller worker for automated CAMS CAS ingestion. |
+| `CAMS_IMAP_HOST` | Hostname (no `https://`) | `imap.gmail.com` | TLS IMAP server hostname (`imap.gmail.com`, `outlook.office365.com`). |
+| `CAMS_IMAP_PORT` | TCP port (`1`–`65535`) | `993` | Implicit TLS IMAP port. |
+| `CAMS_IMAP_USER` | Email address | *(Empty)* | Fallback global IMAP username (per-user UI settings override this). |
+| `CAMS_IMAP_APP_PASSWORD` | Provider App Password | *(Empty)* | Fallback global IMAP App Password (use a 16-char App Password for Gmail). |
+| `CAMS_IMAP_MAILBOX` | IMAP folder name | `INBOX` | Mailbox folder scanned for CAMS mailback emails. |
+| `CAMS_IMAP_SENDER` | Email address (`""` = any) | `donotreply@camsonline.com` | `FROM` filter applied during IMAP `UID SEARCH`. |
+| `CAMS_IMAP_UNSEEN_ONLY` | `true` \| `false` | `true` | `true` fetches only unread (`UNSEEN`) emails; `false` also matches read emails. |
+| `CAMS_MAX_EMAILS` | Positive integer (`0` = unlimited) | `1` | Caps how many newest matching emails are processed per IMAP sync run. |
+| `CAMS_IMAP_SUBJECT` | Substring (`""` = any) | *(Empty)* | Optional `SUBJECT` filter for IMAP search. |
+| `CAMS_IMAP_DRY_RUN` | `true` \| `false` | `false` | `true` processes attachments without marking matched emails as `\Seen`. |
+| `CAMS_POLL_INTERVAL_SECS` | Positive integer (seconds) | `900` | Sleep interval between background IMAP polling sweeps (`900` = 15 minutes). |
+| `CAMS_DEFAULT_ATTACHMENT` | Filename (`*.pdf`) | `cams_cas.pdf` | Fallback filename if an email's PDF MIME part omits `filename=`. |
+| `CAMS_TARGET_UPLOAD_URL` | Loopback HTTP URL | `http://127.0.0.1:{PORT}/api/cas/upload` | Internal endpoint where fetched CAS PDFs are forwarded. |
+| `CAMS_CAS_PASSWORD` | PDF password (`PAN+DOB`) | *(Empty)* | Fallback global password used to decrypt password-protected CAMS CAS PDFs. |
+| `CAMS_VAULT_USER` / `CAMS_VAULT_PASSWORD` | Vault credentials | *(Empty)* | Fallback global vault login used when `CAMS_INTERNAL_AUTH_TOKEN` is unset. |
+| `CAMS_INTERNAL_AUTH_TOKEN` | 64-hex session bearer token | *(Empty)* | Optional pre-issued bearer token used instead of logging in with vault credentials. |
+
+
 ## Developer Architecture Guide
 
 MF Tracker is organized as a **vertically sliced modular monolith** with strict domain isolation:

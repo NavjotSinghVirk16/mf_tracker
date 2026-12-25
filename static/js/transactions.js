@@ -3,7 +3,7 @@ import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcT
 import { setTxCrudRows } from './tx-crud.js';
 
 let txRows = [];
-let txDays = '30';
+let txDays = null;
 let txTypeFilter = 'all';
 let expandedTxKeys = new Set();
 let lastRenderedGroupKeys = [];
@@ -48,9 +48,7 @@ export function toggleAllTxFundGroups() {
 }
 function classifyTx(t) {
     const type = (t.tx_type || '').toLowerCase();
-    const desc = (t.description || '').toLowerCase();
-    const revWords = ['reversal', 'reversed', 'bounced', 'dishonour', 'rejected', 'credit not received', 'payment not received', 'not realised', 'not realized', 'insufficient fund', 'ecs return', 'nach return', 'failed'];
-    if (type === 'reversal' || revWords.some(w => desc.includes(w))) return 'reversal';
+    if (type === 'reversal') return 'reversal';
     if (['purchase', 'sip', 'switch-in', 'gift-in', 'transmission-in'].includes(type)) return 'purchase';
     if (['redemption', 'switch-out', 'gift-out', 'transmission-out'].includes(type)) return 'redemption';
     return 'other';
@@ -80,7 +78,7 @@ export async function loadTransactionsExplorer() {
     if (from || to) {
         if (from) params.set('from', from);
         if (to) params.set('to', to);
-    } else {
+    } else if (txDays !== null) {
         params.set('days', txDays);
     }
 

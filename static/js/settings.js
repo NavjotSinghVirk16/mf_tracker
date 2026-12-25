@@ -38,6 +38,7 @@ export async function refreshVaultSwitcher() {
     document.querySelectorAll('[data-tab="import"]').forEach(el => el.classList.toggle('hidden', ro));
     document.getElementById('casReadOnlyNotice')?.classList.toggle('hidden', !ro);
     document.getElementById('casUploadForm')?.classList.toggle('hidden', ro);
+    document.getElementById('camsAutoImportCard')?.classList.toggle('hidden', ro);
     document.getElementById('shareStatusMsg')?.classList.add('hidden');
     document.getElementById('reqStatusMsg')?.classList.add('hidden');
     document.querySelectorAll('[data-tab="chart"]').forEach(el => el.classList.toggle('hidden', !sc.can_chart));

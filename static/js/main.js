@@ -11,6 +11,7 @@ import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGrou
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import.js';
+import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow } from './cams-auto.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel } from './admin.js';
 
@@ -54,6 +55,7 @@ export async function switchTab(tab) {
     if (tab === 'import') {
         await refreshVaultSwitcher();
         await loadCasImportHistory();
+        await loadCamsAutoSettings();
     } else if (tab === 'chart') {
         await loadChartData();
         setTimeout(resizeChart, 80);
@@ -91,6 +93,7 @@ Object.assign(window, {
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport,
+    handleSaveCamsAuto, triggerCamsInboxSyncNow,
     handleSaveProfile, handleChangePassword, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel,
