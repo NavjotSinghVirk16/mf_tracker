@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use tracing::{info, warn};
 
-use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard};
-use crate::repository::{auth_repo, portfolio_repo::{self, CasImportRecordDto, IdentityMismatch, UnreconciledHolding}};
+use crate::auth::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard, users::repository::users as auth_repo};
+use crate::repository::portfolio_repo::{self, CasImportRecordDto, IdentityMismatch, UnreconciledHolding};
 use crate::services::cas_import::{self, CasImportOutcome};
 use crate::state::AppState;
 

@@ -94,11 +94,13 @@ export async function refreshVaultSwitcher() {
 }
 
 export async function loadAccountProfile() {
-    const res = await apiFetch('/api/auth/profile');
-    if (!res.ok) return;
-    const data = await res.json();
-    const p = data.profile;
-    const st = data.portfolio_stats;
+    const [profRes, statsRes] = await Promise.all([
+        apiFetch('/api/auth/profile'),
+        apiFetch('/api/portfolio/stats'),
+    ]);
+    if (!profRes.ok) return;
+    const p = await profRes.json();
+    const st = statsRes.ok ? await statsRes.json() : { total_folios: 0, total_transactions: 0, total_cas_imports: 0, folios: [] };
 
     state.user.role = p.role || state.user.role;
     applyRolePermissions();

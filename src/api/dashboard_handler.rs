@@ -2,7 +2,7 @@ use axum::{Json, extract::State, http::StatusCode};
 
 use tracing::{debug, info};
 
-use crate::api::auth_handler::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer};
+use crate::auth::{AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer};
 use crate::models::analytics::{CapitalGainsResponse, DashboardResponse};
 use crate::repository::portfolio_repo;
 use crate::services::report_service;
@@ -359,4 +359,18 @@ pub async fn get_portfolio_history(
     .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
 
     Ok(Json(history_resp))
+}
+
+pub async fn get_portfolio_stats(
+    auth: AuthenticatedUser,
+) -> Result<Json<portfolio_repo::PortfolioAccountStats>, (StatusCode, Json<ErrorResponse>)> {
+    let port_db = auth.portfolio_db.clone();
+    let stats = tokio::task::spawn_blocking(move || -> Result<portfolio_repo::PortfolioAccountStats, String> {
+        let pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        portfolio_repo::get_portfolio_account_stats(&pconn)
+    })
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(stats))
 }

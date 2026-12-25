@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use tracing::{debug, info, trace};
 
-use crate::repository::auth_repo::open_encrypted_db;
+use crate::auth::open_encrypted_db;
 
 /// Input struct representing a parsed CAMS/KFintech CAS transaction ready for ingestion.
 #[derive(Debug, Clone)]
@@ -51,6 +51,36 @@ pub fn user_portfolio_db_path<P: AsRef<Path>>(data_dir: P, user_id: &str) -> Pat
         .as_ref()
         .join("users")
         .join(format!("portfolio_{}.db", safe_name))
+}
+
+pub struct SqlCipherVaultProvider {
+    pub data_dir: PathBuf,
+}
+
+impl crate::state::VaultProvider for SqlCipherVaultProvider {
+    fn init_vault(&self, user_id: &str, hex_key: &str) -> Result<Connection, String> {
+        init_user_portfolio_db(user_portfolio_db_path(&self.data_dir, user_id), hex_key)
+    }
+    fn open_readonly_vault(&self, user_id: &str, hex_key: &str) -> Result<Connection, String> {
+        let db_path = user_portfolio_db_path(&self.data_dir, user_id);
+        if !db_path.exists() {
+            return Err("Owner has not initialized their portfolio yet".into());
+        }
+        let conn = open_encrypted_db(&db_path, hex_key)?;
+        conn.execute_batch("PRAGMA query_only = ON;")
+            .map_err(|e| format!("Read-only PRAGMA failed: {e}"))?;
+        Ok(conn)
+    }
+    fn vault_size_and_delete(&self, user_id: &str, delete: bool) -> u64 {
+        let db_path = user_portfolio_db_path(&self.data_dir, user_id);
+        let size = fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+        if delete {
+            let _ = fs::remove_file(&db_path);
+            let _ = fs::remove_file(format!("{}-wal", db_path.display()));
+            let _ = fs::remove_file(format!("{}-shm", db_path.display()));
+        }
+        size
+    }
 }
 
 /// Opens (or creates) a user's SQLCipher-encrypted portfolio database using their derived hex key
@@ -838,7 +868,7 @@ pub fn undo_cas_import_by_id(conn: &mut Connection, import_id: i64) -> Result<(u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repository::auth_repo::derive_sqlcipher_hex_key;
+    use crate::auth::derive_sqlcipher_hex_key;
 
     fn sample_sip(
         date: &str,

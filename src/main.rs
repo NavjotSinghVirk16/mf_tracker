@@ -15,10 +15,11 @@ use tracing::{debug, info, trace};
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, reload, util::SubscriberInitExt};
 
 use mf_tracker::{
+    auth,
     build_api_router,
     cams_automation,
     config::AppConfig,
-    repository::{auth_repo, nav_repo},
+    repository::nav_repo,
     services::nav_sync,
     state::{AppState, LogReloadFn},
 };
@@ -63,11 +64,15 @@ async fn main() {
 
     // 3. Unlock (or initialize) SQLCipher-encrypted `auth.db` using admin credentials
     let auth_conn =
-        auth_repo::init_auth_db(&cfg.auth_db_path, &cfg.admin_user, &cfg.admin_password)
+        auth::init_auth_db(&cfg.auth_db_path, &cfg.admin_user, &cfg.admin_password)
             .expect("Failed to unlock/initialize encrypted auth.db");
 
     // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
+    let vault = Arc::new(mf_tracker::repository::portfolio_repo::SqlCipherVaultProvider {
+        data_dir: cfg.data_dir.clone(),
+    });
     let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
+        .with_vault_provider(vault)
         .with_log_reloader(log_reloader);
 
     // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)

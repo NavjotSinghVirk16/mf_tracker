@@ -1,0 +1,75 @@
+use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, SESSION_COOKIE_NAME};
+use crate::auth::users::repository::{credentials::{register_user_with_details, verify_login_and_derive_key}, users::{get_user_profile, normalize_user_id}};
+use crate::state::AppState;
+use axum::{Json, extract::State, http::{StatusCode, header}, response::{IntoResponse, Response}};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+pub struct RegisterRequest { pub user_id: String, #[serde(default)] pub display_name: String, #[serde(default)] pub email: String, pub password: String }
+
+#[derive(Deserialize)]
+pub struct AuthCredentials { pub user_id: String, pub password: String }
+
+#[derive(Serialize)]
+pub struct AuthResponse { pub user_id: String, pub role: String, pub token: String, pub message: String }
+
+fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
+    format!("{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}")
+}
+
+pub async fn register(State(state): State<AppState>, Json(payload): Json<RegisterRequest>) -> Response {
+    let Some(vault) = state.vault_provider.clone() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
+    };
+    let auth_db = state.auth_db.clone();
+    let res = tokio::task::spawn_blocking(move || -> Result<(String, String, Connection), String> {
+        let clean_id = normalize_user_id(&payload.user_id)?;
+        let (role, hex_key) = { let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?; register_user_with_details(&c, &clean_id, &payload.display_name, &payload.email, &payload.password)? };
+        let pconn = vault.init_vault(&clean_id, &hex_key)?;
+        Ok((clean_id, role, pconn))
+    }).await;
+    match res {
+        Ok(Ok((clean_id, role, pconn))) => {
+            let token = state.create_session(clean_id.clone(), pconn);
+            let msg = if role == "admin" { "Administrator account created and encrypted portfolio initialized" } else { "Account created and encrypted portfolio initialized" };
+            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, 12 * 3600))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Registration worker failed".into() })).into_response(),
+    }
+}
+pub async fn login(State(state): State<AppState>, Json(payload): Json<AuthCredentials>) -> Response {
+    let Some(vault) = state.vault_provider.clone() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
+    };
+    let auth_db = state.auth_db.clone();
+    let res = tokio::task::spawn_blocking(move || -> Result<(String, String, Connection), String> {
+        let (clean_id, role, hex_key) = { let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?; verify_login_and_derive_key(&c, &payload.user_id, &payload.password)? };
+        let pconn = vault.init_vault(&clean_id, &hex_key)?;
+        Ok((clean_id, role, pconn))
+    }).await;
+    match res {
+        Ok(Ok((clean_id, role, pconn))) => {
+            let token = state.create_session(clean_id.clone(), pconn);
+            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, 12 * 3600))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Auth worker failed".into() })).into_response(),
+    }
+}
+
+pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> Response {
+    state.remove_session(&auth.token);
+    (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie("", 0))], Json(serde_json::json!({ "message": "Logged out and portfolio locked" }))).into_response()
+}
+
+pub async fn me(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
+    let p = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        get_user_profile(&c, &uid)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Session worker panicked".into() })))?
+      .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role })))
+}

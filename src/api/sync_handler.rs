@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use tracing::{debug, info};
 
-use crate::api::auth_handler::{AdminUser, AuthenticatedUser, ErrorResponse, PortfolioViewer};
+use crate::auth::{AdminUser, AuthenticatedUser, ErrorResponse, PortfolioViewer};
 use crate::repository::nav_repo::{self, SyncHealthReport};
 use crate::repository::portfolio_repo;
 use crate::services::nav_sync::{BackfillRequest, BackfillSummary, SyncCoordinator};

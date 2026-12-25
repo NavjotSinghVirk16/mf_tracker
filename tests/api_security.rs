@@ -1,6 +1,6 @@
 use axum::{body::Body, http::{Request, StatusCode, header}};
 use http_body_util::BodyExt;
-use mf_tracker::{build_api_router, repository::{auth_repo, nav_repo}, state::AppState};
+use mf_tracker::{auth as auth_repo, build_api_router, repository::nav_repo, state::AppState};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 use tower::ServiceExt;
@@ -15,7 +15,8 @@ impl TestEnv {
         let auth_p = dir.join("auth.db");
         let nav = nav_repo::init_db(&nav_p).unwrap();
         let auth = auth_repo::init_auth_db(&auth_p, "admin", "RootSecret123!").unwrap();
-        let st = AppState::new(dir.clone(), nav_p, nav, auth);
+        let vault = std::sync::Arc::new(mf_tracker::repository::portfolio_repo::SqlCipherVaultProvider { data_dir: dir.clone() });
+        let st = AppState::new(dir.clone(), nav_p, nav, auth).with_vault_provider(vault);
         Self { dir, app: build_api_router(st) }
     }
     async fn req(&self, method: &str, uri: &str, token: Option<&str>, owner: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {

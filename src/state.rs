@@ -11,7 +11,10 @@ use tracing::{info, trace, warn};
 
 use crate::services::nav_sync::SyncCoordinator;
 
-const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60); // 12 hours
+fn session_ttl() -> Duration {
+    let hrs = crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1);
+    Duration::from_secs(hrs * 3600)
+}
 
 #[derive(Clone)]
 pub struct SessionEntry {
@@ -22,6 +25,12 @@ pub struct SessionEntry {
 }
 
 pub type LogReloadFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
+pub trait VaultProvider: Send + Sync {
+    fn init_vault(&self, user_id: &str, hex_key: &str) -> Result<Connection, String>;
+    fn open_readonly_vault(&self, user_id: &str, hex_key: &str) -> Result<Connection, String>;
+    fn vault_size_and_delete(&self, user_id: &str, delete: bool) -> u64;
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,6 +43,7 @@ pub struct AppState {
     pub startup_ready: Arc<AtomicBool>,
     pub log_reload_fn: Option<LogReloadFn>,
     pub active_log_filter: Arc<RwLock<String>>,
+    pub vault_provider: Option<Arc<dyn VaultProvider>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -64,6 +74,7 @@ impl AppState {
             startup_ready,
             log_reload_fn: None,
             active_log_filter: Arc::new(RwLock::new(initial_filter)),
+            vault_provider: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -71,6 +82,17 @@ impl AppState {
     pub fn with_log_reloader(mut self, reload_fn: LogReloadFn) -> Self {
         self.log_reload_fn = Some(reload_fn);
         self
+    }
+
+    pub fn with_vault_provider(mut self, provider: Arc<dyn VaultProvider>) -> Self {
+        self.vault_provider = Some(provider);
+        self
+    }
+
+    pub fn vault(&self) -> Result<&dyn VaultProvider, String> {
+        self.vault_provider
+            .as_deref()
+            .ok_or_else(|| "VaultProvider not configured on AppState".to_string())
     }
 
     pub fn set_log_filter(&self, new_filter: &str) -> Result<String, String> {
@@ -110,7 +132,7 @@ impl AppState {
             user_id,
             portfolio_db: Arc::new(Mutex::new(portfolio_conn)),
             shared_dbs: HashMap::new(),
-            expires_at: Instant::now() + SESSION_TTL,
+            expires_at: Instant::now() + session_ttl(),
         };
 
         let uid_log = entry.user_id.clone();
@@ -134,7 +156,7 @@ impl AppState {
             warn!(user_id = %expired_uid, "Session expired; evicted unlocked portfolio DB");
             return None;
         }
-        entry.expires_at = Instant::now() + SESSION_TTL;
+        entry.expires_at = Instant::now() + session_ttl();
         trace!(user_id = %entry.user_id, "Validated session and extended TTL");
         Some((entry.user_id.clone(), entry.portfolio_db.clone()))
     }

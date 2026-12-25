@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "imap_host": "https://gmail.com",
+  "imap_port": 993,
+  "imap_mailbox": "INBOX",
+  "subject_filter": "",
+  "dry_run_no_mark_seen": false,
+  "poll_interval_secs": 900,
+  "file_field_name": "file",
+  "password_field_name": "password"
+}

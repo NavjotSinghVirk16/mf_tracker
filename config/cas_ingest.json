@@ -1,0 +1,5 @@
+{
+  "max_upload_mb": 25,
+  "casparser_bin": "/opt/casparser/bin/casparser",
+  "history_limit": 25
+}

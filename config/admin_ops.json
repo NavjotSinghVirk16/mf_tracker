@@ -1,0 +1,4 @@
+{
+  "max_sql_rows": 500,
+  "sse_keepalive_secs": 25
+}

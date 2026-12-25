@@ -1,6 +1,8 @@
+use serde::Deserialize;
 use std::env;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct CamsAutoConfig {
     pub enabled: bool,
     pub imap_host: String,
@@ -8,12 +10,9 @@ pub struct CamsAutoConfig {
     pub imap_username: String,
     pub imap_app_password: String,
     pub imap_mailbox: String,
-    /// Optional subject filter (e.g., "Consolidated Account Statement")
     pub subject_filter: Option<String>,
-    /// If true, fetches PDFs without marking emails `\Seen` (safe for initial testing)
     pub dry_run_no_mark_seen: bool,
     pub poll_interval_secs: u64,
-    /// Local CAS upload endpoint, e.g. "http://127.0.0"
     pub target_upload_url: String,
     pub file_field_name: String,
     pub password_field_name: Option<String>,
@@ -23,60 +22,31 @@ pub struct CamsAutoConfig {
     pub vault_password: Option<String>,
 }
 
-impl CamsAutoConfig {
-    pub fn from_env() -> Result<Self, String> {
-        let enabled = env::var("CAMS_AUTO_ENABLED")
-            .unwrap_or_else(|_| "false".to_string())
-            .eq_ignore_ascii_case("true");
-
-        let dry_run_no_mark_seen = env::var("CAMS_IMAP_DRY_RUN")
-            .unwrap_or_else(|_| "false".to_string())
-            .eq_ignore_ascii_case("true");
-
+impl Default for CamsAutoConfig {
+    fn default() -> Self {
         let port = env::var("PORT").unwrap_or_else(|_| "8077".to_string());
-        let default_upload_url = format!("http://127.0.0.1:{}/api/cas/upload", port.trim());
-
-        Ok(Self {
-            enabled,
-            imap_host: env::var("CAMS_IMAP_HOST")
-                .unwrap_or_else(|_| concat!("imap", ".", "gmail.com").to_string()),
-            imap_port: env::var("CAMS_IMAP_PORT")
-                .ok()
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(993),
-            imap_username: env::var("CAMS_IMAP_USER").unwrap_or_default(),
-            imap_app_password: env::var("CAMS_IMAP_APP_PASSWORD").unwrap_or_default(),
-            imap_mailbox: env::var("CAMS_IMAP_MAILBOX").unwrap_or_else(|_| "INBOX".to_string()),
-            subject_filter: env::var("CAMS_IMAP_SUBJECT")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            dry_run_no_mark_seen,
-            poll_interval_secs: env::var("CAMS_POLL_INTERVAL_SECS")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(900),
-            target_upload_url: env::var("CAMS_TARGET_UPLOAD_URL")
-                .unwrap_or(default_upload_url),
-            file_field_name: env::var("CAMS_UPLOAD_FILE_FIELD")
-                .unwrap_or_else(|_| "file".to_string()),
-            password_field_name: Some(
-                env::var("CAMS_UPLOAD_PASSWORD_FIELD").unwrap_or_else(|_| "password".to_string()),
-            ),
-            cas_pdf_password: env::var("CAMS_CAS_PASSWORD")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            auth_bearer_token: env::var("CAMS_INTERNAL_AUTH_TOKEN")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            vault_user: env::var("CAMS_VAULT_USER")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-            vault_password: env::var("CAMS_VAULT_PASSWORD")
-                .ok()
-                .filter(|s| !s.trim().is_empty()),
-        })
+        Self {
+            enabled: false,
+            imap_host: concat!("imap", ".", "gmail.com").to_string(),
+            imap_port: 993,
+            imap_username: String::new(),
+            imap_app_password: String::new(),
+            imap_mailbox: "INBOX".to_string(),
+            subject_filter: None,
+            dry_run_no_mark_seen: false,
+            poll_interval_secs: 900,
+            target_upload_url: format!("http://127.0.0.1:{}/api/cas/upload", port.trim()),
+            file_field_name: "file".to_string(),
+            password_field_name: Some("password".to_string()),
+            cas_pdf_password: None,
+            auth_bearer_token: None,
+            vault_user: None,
+            vault_password: None,
+        }
     }
+}
 
+impl CamsAutoConfig {
     pub fn for_user_record(&self, rec: &super::repository::store::UserCamsRecord) -> Self {
         let mut out = self.clone();
         out.enabled = rec.enabled;
@@ -91,5 +61,29 @@ impl CamsAutoConfig {
         out.vault_password = Some(rec.vault_password.clone()).filter(|s| !s.is_empty());
         out.auth_bearer_token = None;
         out
+    }
+
+    pub fn from_env() -> Result<Self, String> {
+        let mut cfg: Self = crate::config_loader::load_module_config("cams_automation");
+        if cfg.subject_filter.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            cfg.subject_filter = None;
+        }
+        if let Ok(v) = env::var("CAMS_AUTO_ENABLED") { cfg.enabled = v.eq_ignore_ascii_case("true"); }
+        if let Ok(v) = env::var("CAMS_IMAP_DRY_RUN") { cfg.dry_run_no_mark_seen = v.eq_ignore_ascii_case("true"); }
+        if let Some(v) = env::var("CAMS_IMAP_HOST").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_host = v; }
+        if let Some(p) = env::var("CAMS_IMAP_PORT").ok().and_then(|s| s.parse().ok()) { cfg.imap_port = p; }
+        if let Some(v) = env::var("CAMS_IMAP_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_username = v; }
+        if let Some(v) = env::var("CAMS_IMAP_APP_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_app_password = v; }
+        if let Some(v) = env::var("CAMS_IMAP_MAILBOX").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_mailbox = v; }
+        if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
+        if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }
+        if let Some(v) = env::var("CAMS_TARGET_UPLOAD_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.target_upload_url = v; }
+        if let Some(v) = env::var("CAMS_UPLOAD_FILE_FIELD").ok().filter(|s| !s.trim().is_empty()) { cfg.file_field_name = v; }
+        if let Some(v) = env::var("CAMS_UPLOAD_PASSWORD_FIELD").ok().filter(|s| !s.trim().is_empty()) { cfg.password_field_name = Some(v); }
+        if let Some(v) = env::var("CAMS_CAS_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.cas_pdf_password = Some(v); }
+        if let Some(v) = env::var("CAMS_INTERNAL_AUTH_TOKEN").ok().filter(|s| !s.trim().is_empty()) { cfg.auth_bearer_token = Some(v); }
+        if let Some(v) = env::var("CAMS_VAULT_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_user = Some(v); }
+        if let Some(v) = env::var("CAMS_VAULT_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_password = Some(v); }
+        Ok(cfg)
     }
 }

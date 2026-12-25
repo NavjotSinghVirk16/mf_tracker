@@ -1,0 +1,13 @@
+{
+  "rolling_window_days": 85,
+  "default_seed_date": "2006-04-01",
+  "min_rows_for_lifecycle_update": 10000,
+  "morning_ist_hour": 10,
+  "morning_ist_minute": 30,
+  "night_ist_hour": 23,
+  "night_ist_minute": 45,
+  "stale_days_threshold": 5,
+  "lifecycle_closed_days": 100,
+  "http_timeout_secs": 90,
+  "max_retries": 4
+}
