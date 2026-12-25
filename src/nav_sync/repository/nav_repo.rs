@@ -123,14 +123,10 @@ pub fn open_readonly_nav_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
             | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    conn.execute_batch(
-        "
-        PRAGMA query_only = ON;
-        PRAGMA busy_timeout = 10000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -16000;
-        ",
-    )?;
+    let cache_kb = crate::nav_sync::config::NavSyncConfig::load().readonly_cache_kb.max(1000);
+    conn.execute_batch(&format!(
+        "PRAGMA query_only = ON; PRAGMA busy_timeout = 10000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -{cache_kb};"
+    ))?;
     Ok(conn)
 }
 
@@ -603,17 +599,12 @@ pub fn get_sync_health_report(
         )
         .optional()?;
 
+    let runs_limit = crate::nav_sync::config::NavSyncConfig::load().recent_runs_limit.max(1);
     let mut runs_stmt = conn.prepare(
-        "
-        SELECT id, trigger_type, from_date, to_date, rows_parsed, rows_inserted,
-               rows_updated, status, error_message, started_at, finished_at
-        FROM sync_runs
-        ORDER BY id DESC
-        LIMIT 10
-        ",
+        "SELECT id, trigger_type, from_date, to_date, rows_parsed, rows_inserted, rows_updated, status, error_message, started_at, finished_at FROM sync_runs ORDER BY id DESC LIMIT ?1",
     )?;
     let recent_runs: Vec<SyncRunRecord> = runs_stmt
-        .query_map([], map_sync_run_row)?
+        .query_map(params![runs_limit], map_sync_run_row)?
         .collect::<Result<Vec<_>>>()?;
 
     let stale_days = crate::nav_sync::config::NavSyncConfig::load().stale_days_threshold.max(1);
@@ -749,23 +740,12 @@ pub fn search_schemes(conn: &Connection, query: &str) -> Result<Vec<Scheme>> {
     let code_opt: Option<i64> = trimmed.parse().ok();
     let like_pattern = format!("%{}%", trimmed);
 
+    let search_limit = crate::nav_sync::config::NavSyncConfig::load().search_limit.max(1);
     let mut stmt = conn.prepare_cached(
-        "
-        SELECT
-            scheme_code, isin_growth, isin_reinv, scheme_name, plan, option,
-            amc_name, category, raw_category, raw_json, status
-        FROM schemes
-        WHERE (?1 IS NOT NULL AND scheme_code = ?1)
-           OR isin_growth = ?2
-           OR isin_reinv  = ?2
-           OR scheme_name LIKE ?3 COLLATE NOCASE
-           OR amc_name    LIKE ?3 COLLATE NOCASE
-        ORDER BY scheme_name ASC
-        LIMIT 50
-        ",
+        "SELECT scheme_code, isin_growth, isin_reinv, scheme_name, plan, option, amc_name, category, raw_category, raw_json, status FROM schemes WHERE (?1 IS NOT NULL AND scheme_code = ?1) OR isin_growth = ?2 OR isin_reinv = ?2 OR scheme_name LIKE ?3 COLLATE NOCASE OR amc_name LIKE ?3 COLLATE NOCASE ORDER BY scheme_name ASC LIMIT ?4",
     )?;
 
-    let rows = stmt.query_map(params![code_opt, trimmed, like_pattern], |row| {
+    let rows = stmt.query_map(params![code_opt, trimmed, like_pattern, search_limit], |row| {
         Ok(Scheme {
             scheme_code: row.get(0)?,
             isin_growth: row.get(1)?,

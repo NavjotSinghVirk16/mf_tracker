@@ -478,30 +478,14 @@ fn map_casparser_tx_type(kind: &str, description: &str, units: f64) -> &'static 
 }
 
 fn normalize_scheme_category(raw_type: &str, fund_name: &str) -> String {
+    let cfg = crate::cas_ingest::config::CasIngestConfig::load();
     let combined = format!("{} {}", raw_type, fund_name).to_lowercase();
-    if combined.contains("equity")
-        || combined.contains("elss")
-        || combined.contains("index")
-        || combined.contains("etf")
-        || combined.contains("mid cap")
-        || combined.contains("small cap")
-        || combined.contains("large cap")
-        || combined.contains("flexi cap")
-    {
+    let matches_any = |kws: &[String]| kws.iter().any(|k| !k.trim().is_empty() && combined.contains(&k.trim().to_lowercase()));
+    if matches_any(&cfg.equity_keywords) {
         "Equity".to_string()
-    } else if combined.contains("debt")
-        || combined.contains("liquid")
-        || combined.contains("gilt")
-        || combined.contains("money market")
-        || combined.contains("overnight")
-        || combined.contains("corporate bond")
-    {
+    } else if matches_any(&cfg.debt_keywords) {
         "Debt".to_string()
-    } else if combined.contains("hybrid")
-        || combined.contains("balanced")
-        || combined.contains("arbitrage")
-        || combined.contains("multi asset")
-    {
+    } else if matches_any(&cfg.hybrid_keywords) {
         "Hybrid".to_string()
     } else {
         "Other".to_string()
@@ -513,7 +497,8 @@ fn normalize_date_str(raw: &str) -> Option<String> {
     if s.is_empty() {
         return None;
     }
-    for fmt in ["%Y-%m-%d", "%d-%b-%Y", "%d/%m/%Y", "%d-%m-%Y"] {
+    let fmts = crate::cas_ingest::config::CasIngestConfig::load().date_formats;
+    for fmt in &fmts {
         if let Ok(d) = NaiveDate::parse_from_str(s, fmt) {
             return Some(d.format("%Y-%m-%d").to_string());
         }

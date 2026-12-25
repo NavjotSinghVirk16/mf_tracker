@@ -5,13 +5,14 @@ use rand::RngCore;
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name: &str, email: &str, password: &str) -> Result<(String, String), String> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
     let (name_clean, email_clean) = (display_name.trim(), email.trim());
-    if name_clean.len() > 100 { return Err("Display name must be 100 characters or fewer".into()); }
-    if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > 120) {
+    if name_clean.len() > cfg.max_display_name_length { return Err(format!("Display name must be {} characters or fewer", cfg.max_display_name_length)); }
+    if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > cfg.max_email_length) {
         return Err("Please enter a valid email address".into());
     }
-    let min_len = crate::auth::config::AuthModuleConfig::load().min_password_length;
+    let min_len = cfg.min_password_length;
     if password.len() < min_len { return Err(format!("Password must be at least {min_len} characters long")); }
     let existing: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     let role = if existing == 0 { "admin" } else { "user" };

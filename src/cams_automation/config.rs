@@ -10,6 +10,9 @@ pub struct CamsAutoConfig {
     pub imap_username: String,
     pub imap_app_password: String,
     pub imap_mailbox: String,
+    pub sender_filter: String,
+    pub unseen_only: bool,
+    pub default_attachment_name: String,
     pub subject_filter: Option<String>,
     pub dry_run_no_mark_seen: bool,
     pub poll_interval_secs: u64,
@@ -31,6 +34,9 @@ impl Default for CamsAutoConfig {
             imap_username: String::new(),
             imap_app_password: String::new(),
             imap_mailbox: "INBOX".to_string(),
+            sender_filter: concat!("donotreply@", "camsonline.com").to_string(),
+            unseen_only: true,
+            default_attachment_name: "cams_cas.pdf".to_string(),
             subject_filter: None,
             dry_run_no_mark_seen: false,
             poll_interval_secs: 900,
@@ -74,6 +80,9 @@ impl CamsAutoConfig {
         if let Some(v) = env::var("CAMS_IMAP_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_username = v; }
         if let Some(v) = env::var("CAMS_IMAP_APP_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_app_password = v; }
         if let Some(v) = env::var("CAMS_IMAP_MAILBOX").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_mailbox = v; }
+        if let Some(v) = env::var("CAMS_IMAP_SENDER").ok().filter(|s| !s.trim().is_empty()) { cfg.sender_filter = v; }
+        if let Ok(v) = env::var("CAMS_IMAP_UNSEEN_ONLY") { cfg.unseen_only = v.eq_ignore_ascii_case("true"); }
+        if let Some(v) = env::var("CAMS_DEFAULT_ATTACHMENT").ok().filter(|s| !s.trim().is_empty()) { cfg.default_attachment_name = v; }
         if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
         if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }
         if let Some(v) = env::var("CAMS_TARGET_UPLOAD_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.target_upload_url = v; }

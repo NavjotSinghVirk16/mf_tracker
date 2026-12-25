@@ -18,39 +18,29 @@ services:
         VERSION: ${APP_VERSION:-latest}
     restart: unless-stopped
     logging: *syslog
+    env_file:
+      - .env
     ports:
-      - "0.0.0.0:8077:8077"
+      - "${HOST_BIND_IP:-0.0.0.0}:${HOST_PORT:-8077}:${PORT:-8077}"
     environment:
-      - TZ=Asia/Kolkata
       - DATA_DIR=/data
-      - PORT=8077
-      - ADMIN_USER=${ADMIN_USER:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
-      
-      - CASPARSER_BIN=/config/.venvs/casparser/bin/casparser
       - STATIC_DIR=/app/static
       - CONFIG_DIR=/app/config
-      - OVERWRITE_STATIC=true            #Set it to false if you want your own UI modificatiosn to persist despite UI changes in the source
-      # Log levels: trace | debug | info | warn | error | off (supports target=level, e.g. mf_tracker=trace,tower_http=debug)
-      - RUST_LOG=${RUST_LOG:-mf_tracker=trace,tower_http=debug}
-
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
     volumes:
-      # Specify a custom mout directory to store UI elements
-      - ./static:/app/static
-      - ./config:/app/config:ro
-      # Mount your local host directory directly to `/data` (holds `amfi_nav.db`, `auth.db`, and `users/`)
-      - ./data:/data
+      - ${HOST_DATA_DIR:-./data}:/data
+      - ${HOST_CONFIG_DIR:-./config}:/app/config:ro
+      - ${HOST_STATIC_DIR:-./static}:/app/static
     networks:
       - virk
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/api/health')"]
+      test: ["CMD-SHELL", "python3 -c \"import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8077') + '/api/health')\""]
       interval: 10s
       timeout: 5s
       retries: 30
       start_period: 15s
 
-
 networks:
   virk:
     external: true
-    name: virk
+    name: ${DOCKER_NETWORK:-virk}

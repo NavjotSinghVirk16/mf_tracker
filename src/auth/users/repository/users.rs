@@ -7,9 +7,12 @@ pub struct UserProfile {
 }
 
 pub fn normalize_user_id(raw: &str) -> Result<String, String> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
     let trimmed = raw.trim().to_lowercase();
-    if trimmed.is_empty() || trimmed.len() > 64 { return Err("User ID must be between 1 and 64 characters".into()); }
-    if !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-')) {
+    if trimmed.is_empty() || trimmed.len() > cfg.max_user_id_length {
+        return Err(format!("User ID must be between 1 and {} characters", cfg.max_user_id_length));
+    }
+    if !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || cfg.allowed_user_id_symbols.contains(c)) {
         return Err("User ID contains invalid characters".into());
     }
     Ok(trimmed)
@@ -40,10 +43,11 @@ pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile,
 }
 
 pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str) -> Result<UserProfile, String> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
     let (name_clean, email_clean) = (display_name.trim(), email.trim());
-    if name_clean.len() > 100 { return Err("Display name must be 100 characters or fewer".into()); }
-    if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > 120) { return Err("Please enter a valid email address".into()); }
+    if name_clean.len() > cfg.max_display_name_length { return Err(format!("Display name must be {} characters or fewer", cfg.max_display_name_length)); }
+    if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > cfg.max_email_length) { return Err("Please enter a valid email address".into()); }
     conn.execute("UPDATE users SET display_name = ?1, email = ?2, updated_at = datetime('now') WHERE user_id = ?3", params![name_clean, email_clean, clean_id]).map_err(|e| e.to_string())?;
     get_user_profile(conn, &clean_id)
 }

@@ -1,4 +1,4 @@
-use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, SESSION_COOKIE_NAME};
+use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, session_cookie_name};
 use crate::auth::users::repository::{credentials::{register_user_with_details, verify_login_and_derive_key}, users::{get_user_profile, normalize_user_id}};
 use crate::state::AppState;
 use axum::{Json, extract::State, http::{StatusCode, header}, response::{IntoResponse, Response}};
@@ -15,7 +15,8 @@ pub struct AuthCredentials { pub user_id: String, pub password: String }
 pub struct AuthResponse { pub user_id: String, pub role: String, pub token: String, pub message: String }
 
 fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
-    format!("{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}")
+    let name = session_cookie_name();
+    format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}")
 }
 
 pub async fn register(State(state): State<AppState>, Json(payload): Json<RegisterRequest>) -> Response {

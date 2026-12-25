@@ -162,9 +162,13 @@ fn downsample_series(daily: &[PortfolioHistoryPoint], weekly: bool) -> Vec<Portf
 }
 
 pub fn solve_warm_xirr(cashflows: &[(f64, f64)], terminal_day: f64, terminal_value: f64, initial_guess: f64) -> Option<f64> {
-    for g in [initial_guess, 0.12, 0.0, -0.15, 0.30] {
+    let cfg = PortfolioConfig::load();
+    let max_iters = cfg.xirr_max_iters.max(10);
+    let mut guesses = vec![initial_guess];
+    guesses.extend_from_slice(&cfg.xirr_initial_guesses);
+    for g in guesses {
         let mut rate = g.clamp(-0.95, 10.0);
-        for _ in 0..35 {
+        for _ in 0..max_iters {
             let base = 1.0 + rate;
             if base <= 1e-6 { break; }
             let mut npv = terminal_value * base.powf(-terminal_day / 365.0);

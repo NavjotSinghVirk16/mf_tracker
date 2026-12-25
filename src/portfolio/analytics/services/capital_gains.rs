@@ -19,18 +19,18 @@ fn add_calendar_months(date: NaiveDate, months: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(ty, tm, date.day().min(max_d)).unwrap_or(date)
 }
 
-fn classify_indian_capital_gain(category: &Category, purchase_date: NaiveDate, sale_date: NaiveDate) -> (GainTerm, &'static str) {
-    let apr_2023 = NaiveDate::from_ymd_opt(2023, 4, 1).unwrap();
-    let jul_2024 = NaiveDate::from_ymd_opt(2024, 7, 23).unwrap();
+fn classify_indian_capital_gain(cfg: &PortfolioConfig, category: &Category, purchase_date: NaiveDate, sale_date: NaiveDate) -> (GainTerm, &'static str) {
+    let apr_2023 = NaiveDate::parse_from_str(&cfg.debt_cutoff_date, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2023, 4, 1).unwrap());
+    let jul_2024 = NaiveDate::parse_from_str(&cfg.ltcg_reform_date, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2024, 7, 23).unwrap());
     match category {
-        Category::Equity => if sale_date > add_calendar_months(purchase_date, 12) { (GainTerm::LTCG, "Equity > 12 months (Sec 112A)") } else { (GainTerm::STCG, "Equity <= 12 months (Sec 111A)") },
-        Category::Debt => if purchase_date >= apr_2023 { (GainTerm::STCG, "Debt acquired >= 01-Apr-2023 (Sec 50AA)") } else {
-            let req = if sale_date >= jul_2024 { 24 } else { 36 };
-            if sale_date > add_calendar_months(purchase_date, req) { (GainTerm::LTCG, "Debt acquired < 01-Apr-2023 (> cutoff)") } else { (GainTerm::STCG, "Debt acquired < 01-Apr-2023 (<= cutoff)") }
+        Category::Equity => if sale_date > add_calendar_months(purchase_date, cfg.equity_ltcg_months) { (GainTerm::LTCG, "Equity > LTCG months (Sec 112A)") } else { (GainTerm::STCG, "Equity <= LTCG months (Sec 111A)") },
+        Category::Debt => if purchase_date >= apr_2023 { (GainTerm::STCG, "Debt acquired >= cutoff (Sec 50AA)") } else {
+            let req = if sale_date >= jul_2024 { cfg.post_reform_ltcg_months } else { cfg.legacy_ltcg_months };
+            if sale_date > add_calendar_months(purchase_date, req) { (GainTerm::LTCG, "Debt acquired < cutoff (> LTCG months)") } else { (GainTerm::STCG, "Debt acquired < cutoff (<= LTCG months)") }
         },
         Category::Hybrid | Category::Other => {
-            let req = if sale_date >= jul_2024 { 24 } else { 36 };
-            if sale_date > add_calendar_months(purchase_date, req) { (GainTerm::LTCG, "Hybrid/Other > 24m (post-Jul 2024)") } else { (GainTerm::STCG, "Hybrid/Other <= 24m") }
+            let req = if sale_date >= jul_2024 { cfg.post_reform_ltcg_months } else { cfg.legacy_ltcg_months };
+            if sale_date > add_calendar_months(purchase_date, req) { (GainTerm::LTCG, "Hybrid/Other > LTCG months") } else { (GainTerm::STCG, "Hybrid/Other <= LTCG months") }
         }
     }
 }
@@ -87,7 +87,7 @@ pub fn calculate_capital_gains(
                 };
                 let share = if tot_sold > 0.0 { mu / tot_sold } else { 0.0 };
                 let (proc, stt) = (tot_net * share, tot_stt * share);
-                let (term, note) = classify_indian_capital_gain(&category, pd, tx_date);
+                let (term, note) = classify_indian_capital_gain(&cfg, &category, pd, tx_date);
                 all_lots.push(CapitalGainLot {
                     financial_year: sale_fy.clone(), folio: tx.folio_no.clone(), isin: isin_clean.clone(),
                     fund_name: tx.fund_name.clone(), category: category.clone(), purchase_date: pd.format("%Y-%m-%d").to_string(),

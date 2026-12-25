@@ -9,7 +9,9 @@ use rusqlite::Connection;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
-pub const SESSION_COOKIE_NAME: &str = "mf_session";
+pub fn session_cookie_name() -> String {
+    crate::auth::config::AuthModuleConfig::load().session_cookie_name
+}
 
 #[derive(Serialize)]
 pub struct ErrorResponse {
@@ -125,11 +127,9 @@ fn extract_session_token(headers: &HeaderMap) -> Option<String> {
         }
     }
     if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        let prefix = format!("{}=", session_cookie_name());
         for part in cookie_hdr.split(';') {
-            if let Some(val) = part
-                .trim()
-                .strip_prefix(&format!("{}=", SESSION_COOKIE_NAME))
-            {
+            if let Some(val) = part.trim().strip_prefix(&prefix) {
                 if !val.is_empty() {
                     return Some(val.to_string());
                 }

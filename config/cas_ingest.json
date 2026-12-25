@@ -1,5 +1,36 @@
 {
   "max_upload_mb": 25,
   "casparser_bin": "/opt/casparser/bin/casparser",
-  "history_limit": 25
+  "history_limit": 25,
+  "reconciliation_tolerance": 0.001,
+  "equity_keywords": [
+    "equity",
+    "elss",
+    "index",
+    "etf",
+    "mid cap",
+    "small cap",
+    "large cap",
+    "flexi cap"
+  ],
+  "debt_keywords": [
+    "debt",
+    "liquid",
+    "gilt",
+    "money market",
+    "overnight",
+    "corporate bond"
+  ],
+  "hybrid_keywords": [
+    "hybrid",
+    "balanced",
+    "arbitrage",
+    "multi asset"
+  ],
+  "date_formats": [
+    "%Y-%m-%d",
+    "%d-%b-%Y",
+    "%d/%m/%Y",
+    "%d-%m-%Y"
+  ]
 }

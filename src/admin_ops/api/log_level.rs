@@ -8,7 +8,8 @@ use tracing::info;
 pub struct LogLevelPayload { pub filter: String }
 
 pub async fn get_log_level(State(state): State<AppState>, _admin: AdminUser) -> Json<LogLevelPayload> {
-    let filter = state.active_log_filter.read().map(|g| g.clone()).unwrap_or_else(|_| "mf_tracker=trace,tower_http=debug".into());
+    let fallback = crate::admin_ops::config::AdminOpsConfig::load().default_log_filter;
+    let filter = state.active_log_filter.read().map(|g| g.clone()).unwrap_or(fallback);
     Json(LogLevelPayload { filter })
 }
 

@@ -1,10 +1,14 @@
 use sha2::{Digest, Sha256};
 
-const REVERSAL_KEYWORDS: &[&str] = &[
+pub const DEFAULT_REVERSAL_KEYWORDS: &[&str] = &[
     "reversal", "reversed", "bounced", "dishonour", "rejected",
     "credit not received", "payment not received", "not realised",
     "not realized", "insufficient fund", "ecs return", "nach return",
 ];
+
+pub fn default_reversal_keywords() -> Vec<String> {
+    DEFAULT_REVERSAL_KEYWORDS.iter().map(|s| (*s).to_string()).collect()
+}
 
 pub fn is_reversal_description(tx_type: &str, description: &str) -> bool {
     let t = tx_type.trim().to_ascii_lowercase();
@@ -12,7 +16,8 @@ pub fn is_reversal_description(tx_type: &str, description: &str) -> bool {
         return true;
     }
     let d = description.trim().to_ascii_lowercase();
-    REVERSAL_KEYWORDS.iter().any(|kw| d.contains(kw))
+    let kws = crate::portfolio::config::PortfolioConfig::load().reversal_keywords;
+    kws.iter().any(|kw| !kw.trim().is_empty() && d.contains(&kw.trim().to_ascii_lowercase()))
 }
 
 pub fn compute_canonical_tx_fingerprint(

@@ -1,8 +1,11 @@
 {
   "enabled": false,
-  "imap_host": "https://gmail.com",
+  "imap_host": "imap.gmail.com",
   "imap_port": 993,
   "imap_mailbox": "INBOX",
+  "sender_filter": "donotreply@camsonline.com",
+  "unseen_only": true,
+  "default_attachment_name": "cams_cas.pdf",
   "subject_filter": "",
   "dry_run_no_mark_seen": false,
   "poll_interval_secs": 900,

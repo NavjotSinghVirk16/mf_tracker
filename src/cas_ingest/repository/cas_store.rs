@@ -88,12 +88,13 @@ pub fn import_cas_transactions_named(
     Ok(CasImportSummary { total_parsed: transactions.len(), inserted_count, skipped_duplicates })
 }
 pub fn find_unreconciled_holdings(conn: &Connection) -> Result<Vec<UnreconciledHolding>, String> {
+    let tol = CasIngestConfig::load().reconciliation_tolerance.max(0.0);
     let mut stmt = conn.prepare(
         "SELECT f.folio_no, t.isin, t.fund_name, ROUND(SUM(t.units), 4) AS calc_u,
                 ROUND((SELECT t2.balance_units FROM transactions t2 WHERE t2.folio_id = t.folio_id AND t2.isin = t.isin ORDER BY t2.tx_date DESC, t2.id DESC LIMIT 1), 4) AS cas_bal
-         FROM transactions t JOIN folios f ON f.id = t.folio_id GROUP BY t.folio_id, t.isin HAVING cas_bal IS NOT NULL AND ABS(calc_u - cas_bal) > 0.001"
+         FROM transactions t JOIN folios f ON f.id = t.folio_id GROUP BY t.folio_id, t.isin HAVING cas_bal IS NOT NULL AND ABS(calc_u - cas_bal) > ?1"
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |r| Ok(UnreconciledHolding { folio_no: r.get(0)?, isin: r.get(1)?, fund_name: r.get(2)?, calculated_units: r.get(3)?, cas_printed_balance: r.get(4)? })).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![tol], |r| Ok(UnreconciledHolding { folio_no: r.get(0)?, isin: r.get(1)?, fund_name: r.get(2)?, calculated_units: r.get(3)?, cas_printed_balance: r.get(4)? })).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 

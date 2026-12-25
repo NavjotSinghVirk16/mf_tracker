@@ -115,7 +115,7 @@ impl SyncCoordinator {
     }
     async fn fetch_chunks_and_commit(&self, start_date: NaiveDate, end_date: NaiveDate, update_lifecycle: bool) -> Result<(usize, UpsertCounts, LifecycleTransitionStats), String> {
         let cfg = NavSyncConfig::load();
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(cfg.http_timeout_secs)).user_agent("Mozilla/5.0 (compatible; mf_tracker/1.0)").build().map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(cfg.http_timeout_secs)).user_agent(&cfg.user_agent).build().map_err(|e| e.to_string())?;
         let (mut chunk_start, mut total_parsed, mut total_counts) = (start_date, 0usize, UpsertCounts::default());
 
         while chunk_start <= end_date {
@@ -123,7 +123,7 @@ impl SyncCoordinator {
             let (frm, to) = (chunk_start.format("%d-%b-%Y").to_string(), chunk_end.format("%d-%b-%Y").to_string());
             let (mut chunk_schemes, mut chunk_navs): (Vec<SchemeRecord>, Vec<NavRecord>) = (Vec::new(), Vec::new());
 
-            for scheme_type in [1u8, 2, 3] {
+            for &scheme_type in &cfg.scheme_types {
                 let url = build_amfi_history_url(scheme_type, &frm, &to);
                 debug!(scheme_type, %frm, %to, "Fetching AMFI NAV chunk");
                 let body = fetch_amfi_with_retry(&client, &url, cfg.max_retries).await?;
@@ -132,7 +132,7 @@ impl SyncCoordinator {
                     trace!(scheme_type, schemes = s_rows.len(), navs = n_rows.len(), "Parsed AMFI chunk");
                     chunk_schemes.append(&mut s_rows); chunk_navs.append(&mut n_rows);
                 }
-                sleep(Duration::from_millis(500)).await;
+                sleep(Duration::from_millis(cfg.chunk_delay_ms)).await;
             }
             total_parsed += chunk_navs.len();
             if !chunk_navs.is_empty() {

@@ -71,13 +71,18 @@ where
         .await
         .map_err(|e| format!("Failed selecting mailbox '{}': {e}", cfg.imap_mailbox))?;
 
-    let search_query = match &cfg.subject_filter {
-        Some(subj) => format!(
-            "FROM \"donotreply@camsonline.com\" UNSEEN SUBJECT \"{}\"",
-            subj.replace('"', "")
-        ),
-        None => "FROM \"donotreply@camsonline.com\" UNSEEN".to_string(),
-    };
+    let mut query_parts = Vec::new();
+    let sender_clean = cfg.sender_filter.trim().replace('"', "");
+    if !sender_clean.is_empty() {
+        query_parts.push(format!("FROM \"{sender_clean}\""));
+    }
+    if cfg.unseen_only {
+        query_parts.push("UNSEEN".to_string());
+    }
+    if let Some(subj) = &cfg.subject_filter {
+        query_parts.push(format!("SUBJECT \"{}\"", subj.replace('"', "")));
+    }
+    let search_query = if query_parts.is_empty() { "ALL".to_string() } else { query_parts.join(" ") };
 
     let uids = session
         .uid_search(&search_query)
@@ -114,7 +119,7 @@ where
             }
         };
 
-        let Some((filename, pdf_bytes)) = extract_pdf_attachment(&parsed) else {
+        let Some((filename, pdf_bytes)) = extract_pdf_attachment(&parsed, &cfg.default_attachment_name) else {
             continue;
         };
 
@@ -149,14 +154,14 @@ where
     Ok(report)
 }
 
-fn extract_pdf_attachment(mail: &ParsedMail) -> Option<(String, Vec<u8>)> {
+fn extract_pdf_attachment(mail: &ParsedMail, default_name: &str) -> Option<(String, Vec<u8>)> {
     let disp = mail.get_content_disposition();
     if disp.disposition == DispositionType::Attachment {
         let filename = disp
             .params
             .get("filename")
             .cloned()
-            .unwrap_or_else(|| "cams_cas.pdf".to_string());
+            .unwrap_or_else(|| default_name.to_string());
 
         if filename.to_lowercase().ends_with(".pdf") || mail.ctype.mimetype == "application/pdf" {
             if let Ok(bytes) = mail.get_body_raw() {
@@ -166,7 +171,7 @@ fn extract_pdf_attachment(mail: &ParsedMail) -> Option<(String, Vec<u8>)> {
     }
 
     for sub in &mail.subparts {
-        if let Some(found) = extract_pdf_attachment(sub) {
+        if let Some(found) = extract_pdf_attachment(sub, default_name) {
             return Some(found);
         }
     }
@@ -197,7 +202,7 @@ mod tests {
 
         let parsed = parse_mail(raw_eml.as_bytes()).expect("Failed parsing sample EML");
         let (fname, bytes) =
-            extract_pdf_attachment(&parsed).expect("Failed extracting PDF attachment");
+            extract_pdf_attachment(&parsed, "cams_cas.pdf").expect("Failed extracting PDF attachment");
 
         assert_eq!(fname, "CAMS_CAS_Dec2026.pdf");
         assert!(bytes.starts_with(b"%PDF-1.4"));

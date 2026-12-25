@@ -9,5 +9,14 @@
   "stale_days_threshold": 5,
   "lifecycle_closed_days": 100,
   "http_timeout_secs": 90,
-  "max_retries": 4
+  "max_retries": 4,
+  "retry_backoff_base_secs": 5,
+  "chunk_delay_ms": 500,
+  "scheme_types":[1, 2, 3],
+  "user_agent": "Mozilla/5.0 (compatible; mf_tracker/1.0)",
+  "recent_runs_limit": 10,
+  "search_limit": 50,
+  "readonly_cache_kb": 16000,
+  "rw_cache_kb": 32000,
+  "sse_keepalive_secs": 25
 }

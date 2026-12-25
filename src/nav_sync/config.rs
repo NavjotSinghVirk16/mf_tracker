@@ -15,6 +15,14 @@ pub struct NavSyncConfig {
     pub lifecycle_closed_days: i64,
     pub http_timeout_secs: u64,
     pub max_retries: u32,
+    pub retry_backoff_base_secs: u64,
+    pub chunk_delay_ms: u64,
+    pub scheme_types: Vec<u8>,
+    pub user_agent: String,
+    pub recent_runs_limit: i64,
+    pub search_limit: i64,
+    pub readonly_cache_kb: i64,
+    pub rw_cache_kb: i64,
     pub sse_keepalive_secs: u64,
 }
 
@@ -32,6 +40,14 @@ impl Default for NavSyncConfig {
             lifecycle_closed_days: 100,
             http_timeout_secs: 90,
             max_retries: 4,
+            retry_backoff_base_secs: 5,
+            chunk_delay_ms: 500,
+            scheme_types: vec![1, 2, 3],
+            user_agent: "Mozilla/5.0 (compatible; mf_tracker/1.0)".to_string(),
+            recent_runs_limit: 10,
+            search_limit: 50,
+            readonly_cache_kb: 16_000,
+            rw_cache_kb: 32_000,
             sse_keepalive_secs: 25,
         }
     }
@@ -46,6 +62,9 @@ impl NavSyncConfig {
         if let Some(v) = env::var("NAV_CLOSED_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.lifecycle_closed_days = v; }
         if let Some(v) = env::var("NAV_HTTP_TIMEOUT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.http_timeout_secs = v; }
         if let Some(v) = env::var("NAV_MAX_RETRIES").ok().and_then(|s| s.parse().ok()) { cfg.max_retries = v; }
+        if let Some(v) = env::var("NAV_RETRY_BACKOFF_SECS").ok().and_then(|s| s.parse().ok()) { cfg.retry_backoff_base_secs = v; }
+        if let Some(v) = env::var("NAV_CHUNK_DELAY_MS").ok().and_then(|s| s.parse().ok()) { cfg.chunk_delay_ms = v; }
+        if let Some(v) = env::var("NAV_SSE_KEEPALIVE_SECS").ok().and_then(|s| s.parse().ok()) { cfg.sse_keepalive_secs = v; }
         cfg
     }
 }

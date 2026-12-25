@@ -176,10 +176,11 @@ pub fn generate_portfolio_xlsx(
     );
 
     // 2. Initialize Excel Workbook & Formats
+    let sheet_name = crate::portfolio::config::PortfolioConfig::load().xlsx_sheet_name;
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
     worksheet
-        .set_name("Portfolio Ledger")
+        .set_name(&sheet_name)
         .map_err(|e| format!("Failed setting worksheet name: {}", e))?;
 
     worksheet

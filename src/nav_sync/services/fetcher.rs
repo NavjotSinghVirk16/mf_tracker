@@ -32,6 +32,7 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<bool, String> {
     Ok(true)
 }
 pub async fn fetch_amfi_with_retry(client: &reqwest::Client, url: &str, max_attempts: u32) -> Result<String, String> {
+    let backoff_base = crate::nav_sync::config::NavSyncConfig::load().retry_backoff_base_secs.max(1);
     let mut attempt = 1;
     loop {
         match client.get(url).send().await {
@@ -50,7 +51,7 @@ pub async fn fetch_amfi_with_retry(client: &reqwest::Client, url: &str, max_atte
             Err(e) if attempt >= max_attempts => return Err(format!("Network error from AMFI after {attempt} attempts: {e}")),
             Err(e) => warn!(error = %e, attempt, max_attempts, "Network error from AMFI; retrying"),
         }
-        sleep(Duration::from_secs(5_u64 * (1_u64 << (attempt - 1)))).await;
+        sleep(Duration::from_secs(backoff_base * (1_u64 << (attempt - 1)))).await;
         attempt += 1;
     }
 }
