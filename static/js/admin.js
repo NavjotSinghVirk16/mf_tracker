@@ -321,9 +321,10 @@ export function setFrontendLogLevel(lvl) {
 }
 
 export async function loadAdminFeatureFlags() {
-    const [camsRes, regRes] = await Promise.all([
+    const [camsRes, regRes, browserRes] = await Promise.all([
         apiFetch('/api/cams-auto/admin/feature').catch(() => null),
         apiFetch('/api/admin/auth/registration').catch(() => null),
+        apiFetch('/api/browser/admin/feature').catch(() => null),
     ]);
     if (camsRes?.ok) {
         const d = await camsRes.json();
@@ -340,6 +341,19 @@ export async function loadAdminFeatureFlags() {
         const rLbl = document.getElementById('featRegLabel');
         if (rLbl) rLbl.textContent = r.enabled ? 'Enabled' : 'Disabled';
         document.getElementById('featRegEnvBadge')?.classList.toggle('hidden', !r.env_locked);
+    }
+    if (browserRes?.ok) {
+        const b = await browserRes.json();
+        const bChk = document.getElementById('featBrowserAutoToggle');
+        if (bChk) { bChk.checked = Boolean(b.enabled); bChk.disabled = Boolean(b.env_locked); }
+        const bLbl = document.getElementById('featBrowserAutoLabel');
+        if (bLbl) bLbl.textContent = b.enabled ? 'Enabled' : 'Disabled';
+        document.getElementById('featBrowserEnvBadge')?.classList.toggle('hidden', !b.env_locked);
+        const mBadge = document.getElementById('featBrowserModeBadge');
+        if (mBadge) {
+            mBadge.textContent = `BROWSER_MODE=${b.mode || 'none'}`;
+            mBadge.classList.toggle('hidden', Boolean(b.backend_configured));
+        }
     }
 }
 
@@ -387,6 +401,33 @@ export async function toggleCamsFeatureFlag(enabled) {
     if (msg) {
         msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
         msg.textContent = `Automatic Background CAMS Email Sync ${enabled ? 'enabled' : 'disabled'} server-wide.`;
+        msg.classList.remove('hidden');
+    }
+}
+
+export async function toggleBrowserFeatureFlag(enabled) {
+    const msg = document.getElementById('featureFlagsStatusMsg');
+    const lbl = document.getElementById('featBrowserAutoLabel');
+    const res = await apiFetch('/api/browser/admin/feature', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        if (msg) {
+            msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+            msg.textContent = err || 'Failed updating browser feature flag';
+            msg.classList.remove('hidden');
+        }
+        await loadAdminFeatureFlags();
+        return;
+    }
+    const d = await res.json();
+    if (lbl) lbl.textContent = d.enabled ? 'Enabled' : 'Disabled';
+    if (msg) {
+        msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+        msg.textContent = d.backend_configured
+            ? `Automated CAMS CAS Portal Requests ${d.enabled ? 'enabled' : 'disabled'} server-wide.`
+            : `Preference saved (${d.enabled ? 'enabled' : 'disabled'}), but BROWSER_MODE=none at deployment so the button stays hidden until a browser mode is configured.`;
         msg.classList.remove('hidden');
     }
 }

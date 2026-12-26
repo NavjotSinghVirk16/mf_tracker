@@ -234,6 +234,23 @@
                     </label>
                 </div>
             </div>
+            <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-0.5">
+                    <div class="font-semibold text-slate-100">Automated CAMS CAS Portal Requests (Browser)</div>
+                    <div class="text-[11px] text-slate-400">Allows users to trigger a new CAMS CAS request via headless Chromium/CDP. Requires <code>BROWSER_MODE</code> (<code>container</code>, <code>host</code>, or <code>bundled</code>) at deployment.</div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="featBrowserModeBadge" class="hidden px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-border text-[10px]">BROWSER_MODE=none</span>
+                    <span id="featBrowserEnvBadge" class="hidden px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px]">Locked by .env</span>
+                    <label class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-card border border-border cursor-pointer select-none">
+                        <span class="relative inline-flex items-center">
+                            <input id="featBrowserAutoToggle" type="checkbox" onchange="toggleBrowserFeatureFlag(this.checked)" class="sr-only peer" />
+                            <span class="w-9 h-5 bg-slate-700 peer-checked:bg-emerald-500 peer-disabled:opacity-50 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:shadow after:transition-transform peer-checked:after:translate-x-4"></span>
+                        </span>
+                        <span id="featBrowserAutoLabel" class="font-semibold text-slate-200 min-w-[52px]">Enabled</span>
+                    </label>
+                </div>
+            </div>
         </div>
         <div id="featureFlagsStatusMsg" class="hidden rounded-xl p-2.5 text-xs border"></div>
     </div>

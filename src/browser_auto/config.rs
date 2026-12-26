@@ -4,6 +4,7 @@ use std::env;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct BrowserAutoConfig {
+    pub enabled: bool,
     pub mode: String,
     pub cdp_url: String,
     pub chromium_bin: String,
@@ -31,6 +32,7 @@ impl Default for BrowserAutoConfig {
         let host = concat!("www", ".", "camsonline", ".", "com");
         let to_vec = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect();
         Self {
+            enabled: true,
             mode: "none".to_string(),
             cdp_url: format!("http:{}{}{}:9222", "/", "/", "host.docker.internal"),
             chromium_bin: "/usr/bin/chromium".to_string(),
@@ -59,6 +61,10 @@ impl Default for BrowserAutoConfig {
 impl BrowserAutoConfig {
     pub fn load() -> Self {
         let mut cfg: Self = crate::config_loader::load_module_config("browser_auto");
+        if let Ok(v) = env::var("BROWSER_AUTO_ENABLED") {
+            let t = v.trim();
+            if !t.is_empty() { cfg.enabled = t.eq_ignore_ascii_case("true"); }
+        }
         if let Some(v) = env::var("BROWSER_MODE").ok().filter(|s| !s.trim().is_empty()) { cfg.mode = v.trim().to_lowercase(); }
         if let Some(v) = env::var("BROWSER_CDP_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.cdp_url = v.trim().to_string(); }
         if let Some(v) = env::var("BROWSER_CHROMIUM_BIN").ok().filter(|s| !s.trim().is_empty()) { cfg.chromium_bin = v.trim().to_string(); }
@@ -71,7 +77,11 @@ impl BrowserAutoConfig {
         cfg
     }
 
-    pub fn is_enabled(&self) -> bool {
+    pub fn has_browser_backend(&self) -> bool {
         matches!(self.mode.trim().to_lowercase().as_str(), "container" | "host" | "bundled")
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled && self.has_browser_backend()
     }
 }

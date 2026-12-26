@@ -21,7 +21,11 @@ fn test_browser_mode_parsing_and_three_tier_config() {
     fs::create_dir_all(&dir).unwrap();
     unsafe { std::env::set_var("CONFIG_DIR", &dir); }
 
-    fs::write(dir.join("browser_auto.json"), r#"{"mode":"container","lookback_days":180,"window_width":1440}"#).unwrap();
+    fs::write(dir.join("browser_auto.json"), r#"{"enabled":false,"mode":"container","lookback_days":180,"window_width":1440}"#).unwrap();
+    let cfg_disabled = BrowserAutoConfig::load();
+    assert!(!cfg_disabled.is_enabled());
+
+    fs::write(dir.join("browser_auto.json"), r#"{"enabled":true,"mode":"container","lookback_days":180,"window_width":1440}"#).unwrap();
     let cfg_json = BrowserAutoConfig::load();
     assert_eq!(cfg_json.mode, "container");
     assert!(cfg_json.is_enabled());
