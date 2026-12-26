@@ -1,7 +1,7 @@
-use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse};
-use crate::auth::users::repository::{credentials::change_user_password_and_rekey, users::{UserProfile, get_user_profile, update_user_profile}};
+use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, session_cookie_name};
+use crate::auth::users::repository::{admin_users::delete_user_record, credentials::{change_user_password_and_rekey, verify_login_and_derive_key}, users::{UserProfile, get_user_profile, update_user_profile}};
 use crate::state::AppState;
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Json, extract::State, http::{StatusCode, header}, response::{IntoResponse, Response}};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -14,6 +14,9 @@ pub struct UpdateProfileRequest {
 
 #[derive(Deserialize)]
 pub struct ChangePasswordRequest { pub current_password: String, pub new_password: String }
+
+#[derive(Deserialize)]
+pub struct DeleteOwnAccountRequest { pub password: String }
 
 pub async fn get_profile(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<UserProfile>, (StatusCode, Json<ErrorResponse>)> {
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
@@ -45,4 +48,27 @@ pub async fn change_password(State(state): State<AppState>, auth: AuthenticatedU
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     state.revoke_other_sessions(&auth.user_id, &auth.token);
     Ok(Json(serde_json::json!({ "message": "Vault password updated and SQLCipher portfolio database re-encrypted" })))
+}
+
+pub async fn delete_own_account(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<DeleteOwnAccountRequest>) -> Response {
+    let Some(vault) = state.vault_provider.clone() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
+    };
+    let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        verify_login_and_derive_key(&aconn, &uid, &p.password)?;
+        delete_user_record(&aconn, &uid)?;
+        vault.vault_size_and_delete(&uid, true);
+        Ok(())
+    }).await;
+    match res {
+        Ok(Ok(())) => {
+            state.revoke_other_sessions(&auth.user_id, "");
+            let cookie = format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0", session_cookie_name());
+            (StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(serde_json::json!({ "message": "Account and encrypted portfolio permanently deleted" }))).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Account deletion worker panicked".into() })).into_response(),
+    }
 }

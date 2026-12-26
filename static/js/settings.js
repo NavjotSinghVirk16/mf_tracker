@@ -310,6 +310,49 @@ export async function submitApproveShareRequest(e) {
     if (!res.ok) { approveModalErr.textContent = data.error || 'Verification failed'; approveModalErr.classList.remove('hidden'); return; }
     closeApproveShareModal(); await refreshVaultSwitcher();
 }
+export function openDeleteSelfModal() {
+    const pEl = document.getElementById('delSelfPassword');
+    const cEl = document.getElementById('delSelfConfirmText');
+    const eEl = document.getElementById('delSelfModalErr');
+    if (pEl) pEl.value = '';
+    if (cEl) cEl.value = '';
+    eEl?.classList.add('hidden');
+    document.getElementById('deleteSelfModal')?.classList.remove('hidden');
+}
+
+export function closeDeleteSelfModal() {
+    document.getElementById('deleteSelfModal')?.classList.add('hidden');
+}
+
+export async function submitDeleteSelfAccount(e) {
+    e.preventDefault();
+    const errEl = document.getElementById('delSelfModalErr');
+    const btn = document.getElementById('btnConfirmDeleteSelf');
+    const password = document.getElementById('delSelfPassword')?.value || '';
+    const confirmTxt = (document.getElementById('delSelfConfirmText')?.value || '').trim();
+    errEl?.classList.add('hidden');
+    if (confirmTxt !== 'DELETE') {
+        if (errEl) { errEl.textContent = 'Please type DELETE in all caps to confirm.'; errEl.classList.remove('hidden'); }
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Deleting Account...'; }
+    try {
+        const res = await apiFetch('/api/auth/account', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Account deletion failed');
+        closeDeleteSelfModal();
+        if (window.logout) await window.logout();
+    } catch (err) {
+        if (errEl) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Permanently Delete Account'; }
+    }
+}
+
 export async function declineOrCancelRequest(userId) {
     if ((await apiFetch(`/api/auth/share-requests/${encodeURIComponent(userId)}`, { method: 'DELETE' })).ok) await refreshVaultSwitcher();
 }

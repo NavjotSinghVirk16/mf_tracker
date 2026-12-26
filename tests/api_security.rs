@@ -116,3 +116,34 @@ async fn test_write_isolation_and_immediate_revocation_eviction() {
     assert_eq!(env.req("DELETE", "/api/auth/shares/bob", Some(alice_tok), None, None).await.0, StatusCode::OK);
     assert_eq!(env.req("GET", "/api/dashboard", Some(bob_tok), Some("alice"), None).await.0, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn test_self_account_deletion_password_check_last_admin_guard_and_vault_cleanup() {
+    let env = TestEnv::new("self_delete_account");
+
+    // 1. Register first user (auto-promoted to sole admin) & second standard user
+    let (_, alice) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+    let alice_tok = alice["token"].as_str().unwrap();
+
+    let (_, bob) = env.req("POST", "/api/auth/register", None, None,
+        Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+    let bob_tok = bob["token"].as_str().unwrap();
+    let bob_vault = env.dir.join("users").join("portfolio_bob.db");
+    assert!(bob_vault.exists(), "Bob's encrypted vault file must exist");
+
+    // 2. Last remaining admin cannot self-delete
+    assert_eq!(env.req("DELETE", "/api/auth/account", Some(alice_tok), None,
+        Some(json!({"password":"AlicePass123!"}))).await.0, StatusCode::BAD_REQUEST);
+
+    // 3. Wrong password on self-deletion must fail and leave vault intact
+    assert_eq!(env.req("DELETE", "/api/auth/account", Some(bob_tok), None,
+        Some(json!({"password":"WrongPassword!"}))).await.0, StatusCode::BAD_REQUEST);
+    assert!(bob_vault.exists());
+
+    // 4. Correct password deletes account, removes SQLCipher vault file, and revokes token
+    assert_eq!(env.req("DELETE", "/api/auth/account", Some(bob_tok), None,
+        Some(json!({"password":"BobPass123!"}))).await.0, StatusCode::OK);
+    assert!(!bob_vault.exists(), "Bob's encrypted vault file must be permanently deleted");
+    assert_eq!(env.req("GET", "/api/auth/me", Some(bob_tok), None, None).await.0, StatusCode::UNAUTHORIZED);
+}

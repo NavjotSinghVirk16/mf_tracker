@@ -9,8 +9,9 @@ pub fn calculate_portfolio_history(
     params: &PortfolioHistoryParams,
 ) -> Result<PortfolioHistoryResponse, String> {
     if transactions.is_empty() { return Err("No portfolio transactions available".into()); }
-    let eps = PortfolioConfig::load().active_units_epsilon;
-    let rev_win = PortfolioConfig::load().reversal_match_window_days.max(1);
+    let cfg = PortfolioConfig::load();
+    let eps = cfg.active_units_epsilon;
+    let rev_win = cfg.reversal_match_window_days.max(1);
 
     let parse_set = |opt: &Option<String>, upper: bool| -> Option<BTreeSet<String>> {
         opt.as_ref().and_then(|r| {
@@ -116,7 +117,7 @@ pub fn calculate_portfolio_history(
         prev_pnl = Some(pnl); prev_val = Some(day_val);
         let elapsed = (day - start_date).num_days() as f64;
         let xirr_pct = if day_val > 1.0 && elapsed >= 1.0 && !xirr_cfs.is_empty() {
-            solve_warm_xirr(&xirr_cfs, elapsed, day_val, warm_rate).map(|r| { warm_rate = r; r * 100.0 }).unwrap_or(0.0)
+            solve_warm_xirr_with_cfg(&cfg, &xirr_cfs, elapsed, day_val, warm_rate).map(|r| { warm_rate = r; r * 100.0 }).unwrap_or(0.0)
         } else { 0.0 };
         let status = if act_tot == 0 { "Exited All" } else if act_nav >= act_tot { "All Fund Values Updated" } else { "Partial Fund NAV" };
         if eff_from.is_some_and(|ff| day < ff) { continue; }
@@ -164,7 +165,10 @@ fn downsample_series(daily: &[PortfolioHistoryPoint], weekly: bool) -> Vec<Portf
 }
 
 pub fn solve_warm_xirr(cashflows: &[(f64, f64)], terminal_day: f64, terminal_value: f64, initial_guess: f64) -> Option<f64> {
-    let cfg = PortfolioConfig::load();
+    solve_warm_xirr_with_cfg(&PortfolioConfig::load(), cashflows, terminal_day, terminal_value, initial_guess)
+}
+
+pub fn solve_warm_xirr_with_cfg(cfg: &PortfolioConfig, cashflows: &[(f64, f64)], terminal_day: f64, terminal_value: f64, initial_guess: f64) -> Option<f64> {
     let max_iters = cfg.xirr_max_iters.max(10);
     let mut guesses = vec![initial_guess];
     guesses.extend_from_slice(&cfg.xirr_initial_guesses);
