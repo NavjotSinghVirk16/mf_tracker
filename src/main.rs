@@ -70,8 +70,12 @@ async fn main() {
     let vault = Arc::new(mf_tracker::portfolio::SqlCipherVaultProvider {
         data_dir: cfg.data_dir.clone(),
     });
+    let nav_prov = Arc::new(nav_sync::SqliteNavProvider {
+        nav_db_path: cfg.nav_db_path.clone(),
+    });
     let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
         .with_vault_provider(vault)
+        .with_nav_provider(nav_prov)
         .with_log_reloader(log_reloader);
 
     // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)

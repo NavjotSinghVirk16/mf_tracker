@@ -23,8 +23,9 @@ impl E2eEnv {
             ],
         ).unwrap();
         let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "RootSecret123!").unwrap();
-        let st = AppState::new(dir.clone(), nav_p, nav, auth_db)
-            .with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }));
+        let st = AppState::new(dir.clone(), nav_p.clone(), nav, auth_db)
+            .with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+            .with_nav_provider(Arc::new(nav_sync::SqliteNavProvider { nav_db_path: nav_p }));
         Self { dir, app: build_api_router(st) }
     }
     async fn call(&self, method: &str, uri: &str, tok: Option<&str>, body: Option<Value>) -> (StatusCode, Vec<u8>) {

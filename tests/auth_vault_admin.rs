@@ -1,3 +1,5 @@
+use axum::{body::Body, http::{Request, StatusCode, header}};
+use http_body_util::BodyExt;
 use mf_tracker::{
     admin_ops::services::sql_runner::execute_sql_on_conn,
     auth::{
@@ -7,9 +9,13 @@ use mf_tracker::{
             credentials::{change_user_password_and_rekey, register_user_with_details, verify_login_and_derive_key},
         },
     },
-    portfolio::vault::provider::{init_user_portfolio_db, user_portfolio_db_path},
+    build_api_router, nav_sync,
+    portfolio::{SqlCipherVaultProvider, vault::provider::{init_user_portfolio_db, user_portfolio_db_path}},
+    state::AppState,
 };
-use std::fs;
+use serde_json::{Value, json};
+use std::{fs, sync::Arc};
+use tower::ServiceExt;
 
 #[test]
 fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
@@ -46,5 +52,52 @@ fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
     let sql_res = execute_sql_on_conn(&port_final, "portfolio", "SELECT folio_no FROM folios").unwrap();
     assert_eq!(sql_res.rows_affected, 1);
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_admin_http_users_sql_log_level_and_feature_routes() {
+    let dir = std::env::temp_dir().join("mf_test_admin_http");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    unsafe { std::env::set_var("CONFIG_DIR", &dir); }
+
+    let nav_p = dir.join("amfi_nav.db");
+    let nav = nav_sync::init_db(&nav_p).unwrap();
+    let auth_db = init_auth_db(dir.join("auth.db"), "root", "AdminRootPass1!").unwrap();
+    let st = AppState::new(dir.clone(), nav_p, nav, auth_db)
+        .with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+        .with_log_reloader(Arc::new(|_| Ok(())));
+    let app = build_api_router(st);
+
+    async fn call(app: &axum::Router, m: &str, u: &str, tok: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let mut b = Request::builder().method(m).uri(u);
+        if let Some(t) = tok { b = b.header(header::AUTHORIZATION, format!("Bearer {t}")); }
+        let req = match body {
+            Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let res = app.clone().oneshot(req).await.unwrap();
+        let s = res.status();
+        let v = serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default();
+        (s, v)
+    }
+
+    let (_, admin) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+    let a_tok = admin["token"].as_str().unwrap();
+    let (_, bob) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+    let b_tok = bob["token"].as_str().unwrap();
+
+    assert_eq!(call(&app, "GET", "/api/admin/users", Some(b_tok), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, "GET", "/api/admin/users", Some(a_tok), None).await.1.as_array().unwrap().len(), 2);
+    assert_eq!(call(&app, "POST", "/api/admin/users/bob/role", Some(a_tok), Some(json!({"role":"admin"}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "POST", "/api/admin/users/bob/reset-password", Some(a_tok), Some(json!({"new_password":"NewBobPass123!"}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "POST", "/api/admin/maintenance/sql", Some(a_tok), Some(json!({"target_db":"auth","sql":"SELECT COUNT(*) FROM users"}))).await.1["rows"][0][0], 2);
+    assert_eq!(call(&app, "POST", "/api/admin/maintenance/action", Some(a_tok), Some(json!({"action":"wal_checkpoint"}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "POST", "/api/admin/log-level", Some(a_tok), Some(json!({"filter":"mf_tracker=info"}))).await.1["filter"], "mf_tracker=info");
+    assert_eq!(call(&app, "POST", "/api/admin/auth/registration", Some(a_tok), Some(json!({"enabled":false}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "DELETE", "/api/admin/users/bob", Some(a_tok), None).await.0, StatusCode::OK);
+
+    unsafe { std::env::remove_var("CONFIG_DIR"); }
     let _ = fs::remove_dir_all(&dir);
 }

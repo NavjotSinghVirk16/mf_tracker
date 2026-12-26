@@ -1,11 +1,21 @@
-use mf_tracker::browser_auto::{
-    config::BrowserAutoConfig,
-    services::{
-        cams_portal::{CamsPortalRequest, submit_cams_portal_form},
-        driver::{BrowserMode, ManagedBrowserSession, resolve_cdp_ws_endpoint},
+use axum::{body::Body, http::{Request, StatusCode, header}};
+use http_body_util::BodyExt;
+use mf_tracker::{
+    auth, build_api_router,
+    browser_auto::{
+        config::BrowserAutoConfig,
+        services::{
+            cams_portal::{CamsPortalRequest, submit_cams_portal_form},
+            driver::{BrowserMode, ManagedBrowserSession, resolve_cdp_ws_endpoint},
+        },
     },
+    nav_sync,
+    portfolio::SqlCipherVaultProvider,
+    state::AppState,
 };
-use std::fs;
+use serde_json::{Value, json};
+use std::{fs, sync::Arc};
+use tower::ServiceExt;
 
 #[test]
 fn test_browser_mode_parsing_and_three_tier_config() {
@@ -25,6 +35,7 @@ fn test_browser_mode_parsing_and_three_tier_config() {
     let cfg_disabled = BrowserAutoConfig::load();
     assert!(!cfg_disabled.is_enabled());
 
+    std::thread::sleep(std::time::Duration::from_millis(15));
     fs::write(dir.join("browser_auto.json"), r#"{"enabled":true,"mode":"container","lookback_days":180,"window_width":1440}"#).unwrap();
     let cfg_json = BrowserAutoConfig::load();
     assert_eq!(cfg_json.mode, "container");
@@ -84,4 +95,51 @@ async fn test_browser_driver_validation_and_cdp_endpoint_discovery() {
     srec.last_requested_at = Some("2026-12-26 10:40:00".into()); // 16:10 IST
     assert!(!is_schedule_due_at(&srec, Kolkata.with_ymd_and_hms(2026, 12, 27, 7, 59, 0).unwrap().with_timezone(&Utc), 8, 0));
     assert!(is_schedule_due_at(&srec, Kolkata.with_ymd_and_hms(2026, 12, 27, 8, 0, 0).unwrap().with_timezone(&Utc), 8, 0));
+}
+
+#[tokio::test]
+async fn test_http_browser_status_schedule_and_admin_feature_routes() {
+    let dir = std::env::temp_dir().join("mf_test_browser_http");
+    let cfg_dir = std::env::temp_dir().join("mf_test_browser_cfg");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&cfg_dir).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    unsafe {
+        std::env::set_var("PORT", port.to_string());
+        std::env::set_var("DATA_DIR", &dir);
+        std::env::set_var("CONFIG_DIR", &cfg_dir);
+        std::env::set_var("ADMIN_USER", "admin");
+        std::env::set_var("ADMIN_PASSWORD", "SecretPass123!");
+    }
+
+    let nav_p = dir.join("amfi_nav.db");
+    let nav = nav_sync::init_db(&nav_p).unwrap();
+    let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "SecretPass123!").unwrap();
+    let app = build_api_router(AppState::new(dir.clone(), nav_p, nav, auth_db).with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() })));
+    let srv = tokio::spawn(axum::serve(listener, app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>()).into_future());
+
+    async fn call(app: &axum::Router, m: &str, u: &str, tok: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let mut b = Request::builder().method(m).uri(u);
+        if let Some(t) = tok { b = b.header(header::AUTHORIZATION, format!("Bearer {t}")); }
+        let req = match body { Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(), None => b.body(Body::empty()).unwrap() };
+        let res = app.clone().oneshot(req).await.unwrap();
+        let st = res.status();
+        let v = serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default();
+        (st, v)
+    }
+
+    let (_, reg) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"navjot","password":"StrongPass123!"}))).await;
+    let tok = reg["token"].as_str().unwrap();
+
+    assert_eq!(call(&app, "GET", "/api/browser/status", Some(tok), None).await.1["mode"], "none");
+    assert_eq!(call(&app, "POST", "/api/browser/schedule", Some(tok), Some(json!({"interval_days":7}))).await.1["interval_days"], 7);
+    assert_eq!(call(&app, "GET", "/api/browser/schedule", Some(tok), None).await.1["interval_days"], 7);
+    assert_eq!(call(&app, "POST", "/api/browser/admin/feature", Some(tok), Some(json!({"enabled":false}))).await.1["enabled"], false);
+    assert_eq!(call(&app, "POST", "/api/browser/cams-cas-request", Some(tok), Some(json!({"email":"u@t.com","pan":"ABCDE1234F","pdf_password":"pw"}))).await.0, StatusCode::BAD_REQUEST);
+
+    srv.abort();
+    unsafe { std::env::remove_var("PORT"); std::env::remove_var("DATA_DIR"); }
+    let _ = fs::remove_dir_all(&dir);
 }

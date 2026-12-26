@@ -47,7 +47,8 @@ fn test_manual_ledger_crud_filters_and_scheme_linker() {
     let dir = std::env::temp_dir().join("mf_test_ledger_linker");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let mut nav = init_db(dir.join("nav.db")).unwrap();
+    let nav_p = dir.join("nav.db");
+    let mut nav = init_db(&nav_p).unwrap();
     upsert_nav_batch(
         &mut nav,
         &[
@@ -74,7 +75,8 @@ fn test_manual_ledger_crud_filters_and_scheme_linker() {
         gross_amount: 1100.0, stamp_duty: 0.0, stt: 1.0,
     }).unwrap();
 
-    assert_eq!(backfill_missing_scheme_codes(&mut port, &nav).unwrap(), 2);
+    let nav_prov = mf_tracker::nav_sync::SqliteNavProvider { nav_db_path: nav_p };
+    assert_eq!(backfill_missing_scheme_codes(&mut port, &nav_prov).unwrap(), 2);
     let rows = query_transactions(&port, None, None, None, Some("INF879O01027"), Some("F10")).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].scheme_code, Some(122639));

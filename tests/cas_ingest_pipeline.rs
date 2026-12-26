@@ -1,10 +1,18 @@
+use axum::{body::Body, http::{Request, StatusCode, header}};
+use http_body_util::BodyExt;
 use mf_tracker::{
+    auth, build_api_router,
     cas_ingest::repository::cas_store::{
         CasTransactionInput, detect_cas_identity_mismatches, find_unreconciled_holdings,
         import_cas_transactions_named, list_cas_imports, undo_cas_import_by_id,
     },
-    portfolio::vault::provider::init_user_portfolio_db,
+    nav_sync,
+    portfolio::{SqlCipherVaultProvider, vault::provider::init_user_portfolio_db},
+    state::AppState,
 };
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use tower::ServiceExt;
 
 fn sample_cas_tx(date: &str, units: f64, gross: f64, bal: Option<f64>) -> CasTransactionInput {
     CasTransactionInput {
@@ -66,5 +74,59 @@ fn test_cas_identity_mismatch_guard() {
 
     let bad = detect_cas_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "RAHUL SHARMA", "other@example.com", &["ZZZZZ9999Z".into()]);
     assert_eq!(bad.len(), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn build_multipart_pdf(boundary: &str, file_name: &str, pdf_bytes: &[u8], confirm: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/pdf\r\n\r\n").as_bytes());
+    out.extend_from_slice(pdf_bytes);
+    out.extend_from_slice(b"\r\n");
+    if confirm {
+        out.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"confirm_mismatch\"\r\n\r\ntrue\r\n").as_bytes());
+    }
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    out
+}
+
+#[tokio::test]
+async fn test_http_cas_upload_mismatch_and_undo_routes() {
+    let dir = std::env::temp_dir().join("mf_test_cas_http");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mock_bin = dir.join("mock_casparser.sh");
+    let mock_json = r#"{"statement_period":{"from":"2026-01-01","to":"2026-01-31"},"investor_info":{"name":"OTHER PERSON","email":"o@t.com"},"folios":[{"folio":"991122","amc":"PPFAS","PAN":"ABCDE1234F","KYC":"OK","PANKYC":"OK","schemes":[{"scheme":"Parag Parikh Flexi Cap","isin":"INF879O01027","amfi":"122639","type":"EQUITY","transactions":[{"date":"2026-01-15","description":"SIP","amount":5000.0,"units":50.0,"nav":100.0,"balance":50.0,"type":"PURCHASE_SIP"}]}]}]}"#;
+    std::fs::write(&mock_bin, format!("#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"-o\" ] && out=\"$2\"; shift; done\ncat <<'EOF'>\"$out\"\n{mock_json}\nEOF\n")).unwrap();
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    unsafe { std::env::set_var("CASPARSER_BIN", &mock_bin); }
+
+    let nav_p = dir.join("amfi_nav.db");
+    let nav = nav_sync::init_db(&nav_p).unwrap();
+    let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "RootPass123!").unwrap();
+    let mut st = AppState::new(dir.clone(), nav_p.clone(), nav, auth_db)
+        .with_vault_provider(std::sync::Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+        .with_nav_provider(std::sync::Arc::new(nav_sync::SqliteNavProvider { nav_db_path: nav_p }));
+    let id_prov = std::sync::Arc::new(auth::SqliteIdentityProvider { auth_db: st.auth_db.clone() });
+    st = st.with_identity_provider(id_prov);
+    let app = build_api_router(st);
+
+    let reg_res = app.clone().oneshot(Request::builder().method("POST").uri("/api/auth/register").header(header::CONTENT_TYPE, "application/json").body(Body::from(json!({"user_id":"navjot","display_name":"Navjot Singh","email":"n@t.com","password":"StrongPass123!"}).to_string())).unwrap()).await.unwrap();
+    let tok = serde_json::from_slice::<Value>(&reg_res.into_body().collect().await.unwrap().to_bytes()).unwrap()["token"].as_str().unwrap().to_string();
+
+    let up1 = app.clone().oneshot(Request::builder().method("POST").uri("/api/cas/upload").header(header::AUTHORIZATION, format!("Bearer {tok}")).header(header::CONTENT_TYPE, "multipart/form-data; boundary=BND").body(Body::from(build_multipart_pdf("BND", "cas.pdf", b"%PDF-1.4", false))).unwrap()).await.unwrap();
+    let v1: Value = serde_json::from_slice(&up1.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v1["requires_confirmation"], true);
+
+    let up2 = app.clone().oneshot(Request::builder().method("POST").uri("/api/cas/upload").header(header::AUTHORIZATION, format!("Bearer {tok}")).header(header::CONTENT_TYPE, "multipart/form-data; boundary=BND").body(Body::from(build_multipart_pdf("BND", "cas.pdf", b"%PDF-1.4", true))).unwrap()).await.unwrap();
+    let v2: Value = serde_json::from_slice(&up2.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v2["inserted_count"], 1);
+
+    let list_res = app.clone().oneshot(Request::builder().method("GET").uri("/api/cas/imports").header(header::AUTHORIZATION, format!("Bearer {tok}")).body(Body::empty()).unwrap()).await.unwrap();
+    let imports: Value = serde_json::from_slice(&list_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let imp_id = imports[0]["id"].as_i64().unwrap();
+
+    let del_res = app.clone().oneshot(Request::builder().method("DELETE").uri(format!("/api/cas/imports/{imp_id}")).header(header::AUTHORIZATION, format!("Bearer {tok}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    unsafe { std::env::remove_var("CASPARSER_BIN"); }
     let _ = std::fs::remove_dir_all(&dir);
 }

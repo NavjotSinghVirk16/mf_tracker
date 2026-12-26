@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -10,9 +9,51 @@ use tokio::sync::broadcast;
 use tracing::{info, trace, warn};
 
 use crate::nav_sync::SyncCoordinator;
+use chrono::NaiveDate;
+use std::collections::{BTreeMap, HashMap};
+
+#[derive(Debug, Clone)]
+pub struct ResolvedSchemeInfo {
+    pub scheme_code: i64,
+    pub amc_name: String,
+    pub category: String,
+    pub canonical_name: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NavSnapshotInfo {
+    pub latest_nav: f64,
+    pub prev_nav: f64,
+}
+
+pub trait NavProvider: Send + Sync {
+    fn resolve_scheme_by_isin(&self, isin: &str) -> Result<Option<ResolvedSchemeInfo>, String>;
+    fn get_nav_snapshots(
+        &self,
+        codes: &[i64],
+        isins: &[String],
+    ) -> Result<
+        (
+            HashMap<i64, NavSnapshotInfo>,
+            HashMap<String, NavSnapshotInfo>,
+        ),
+        String,
+    >;
+    fn get_full_nav_histories(
+        &self,
+        items: &[(String, Option<i64>)],
+    ) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String>;
+}
+
+pub trait IdentityProvider: Send + Sync {
+    fn get_user_contact(&self, user_id: &str) -> (String, String);
+    fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
+}
 
 fn session_ttl() -> Duration {
-    let hrs = crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1);
+    let hrs = crate::auth::config::AuthModuleConfig::load()
+        .session_ttl_hours
+        .max(1);
     Duration::from_secs(hrs * 3600)
 }
 
@@ -44,6 +85,8 @@ pub struct AppState {
     pub log_reload_fn: Option<LogReloadFn>,
     pub active_log_filter: Arc<RwLock<String>>,
     pub vault_provider: Option<Arc<dyn VaultProvider>>,
+    pub nav_provider: Option<Arc<dyn NavProvider>>,
+    pub identity_provider: Option<Arc<dyn IdentityProvider>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -75,6 +118,8 @@ impl AppState {
             log_reload_fn: None,
             active_log_filter: Arc::new(RwLock::new(initial_filter)),
             vault_provider: None,
+            nav_provider: None,
+            identity_provider: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -86,6 +131,22 @@ impl AppState {
 
     pub fn with_vault_provider(mut self, provider: Arc<dyn VaultProvider>) -> Self {
         self.vault_provider = Some(provider);
+        self
+    }
+
+    pub fn with_nav_provider(mut self, provider: Arc<dyn NavProvider>) -> Self {
+        self.nav_provider = Some(provider);
+        self
+    }
+
+    pub fn nav(&self) -> Result<&dyn NavProvider, String> {
+        self.nav_provider
+            .as_deref()
+            .ok_or_else(|| "NavProvider not configured on AppState".to_string())
+    }
+
+    pub fn with_identity_provider(mut self, provider: Arc<dyn IdentityProvider>) -> Self {
+        self.identity_provider = Some(provider);
         self
     }
 
@@ -178,12 +239,21 @@ impl AppState {
         }
     }
 
-    pub fn get_cached_shared_db(&self, token: &str, owner_id: &str) -> Option<Arc<Mutex<Connection>>> {
+    pub fn get_cached_shared_db(
+        &self,
+        token: &str,
+        owner_id: &str,
+    ) -> Option<Arc<Mutex<Connection>>> {
         let map = self.sessions.read().ok()?;
         map.get(token)?.shared_dbs.get(owner_id).cloned()
     }
 
-    pub fn cache_shared_db(&self, token: &str, owner_id: String, conn: Connection) -> Arc<Mutex<Connection>> {
+    pub fn cache_shared_db(
+        &self,
+        token: &str,
+        owner_id: String,
+        conn: Connection,
+    ) -> Arc<Mutex<Connection>> {
         let arc = Arc::new(Mutex::new(conn));
         if let Ok(mut map) = self.sessions.write() {
             if let Some(entry) = map.get_mut(token) {

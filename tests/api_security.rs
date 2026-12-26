@@ -16,7 +16,8 @@ impl TestEnv {
         let nav = nav_repo::init_db(&nav_p).unwrap();
         let auth = auth_repo::init_auth_db(&auth_p, "admin", "RootSecret123!").unwrap();
         let vault = std::sync::Arc::new(mf_tracker::portfolio::SqlCipherVaultProvider { data_dir: dir.clone() });
-        let st = AppState::new(dir.clone(), nav_p, nav, auth).with_vault_provider(vault);
+        let nav_prov = std::sync::Arc::new(nav_repo::SqliteNavProvider { nav_db_path: nav_p.clone() });
+        let st = AppState::new(dir.clone(), nav_p, nav, auth).with_vault_provider(vault).with_nav_provider(nav_prov);
         Self { dir, app: build_api_router(st) }
     }
     async fn req(&self, method: &str, uri: &str, token: Option<&str>, owner: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {

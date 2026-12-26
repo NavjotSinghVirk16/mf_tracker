@@ -6,22 +6,15 @@ use std::{convert::Infallible, time::Duration};
 struct NavBroadcastStream {
     rx: tokio::sync::broadcast::Receiver<String>,
     user_id: String,
-    auth_db: std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>,
+    identity: Option<std::sync::Arc<dyn crate::state::IdentityProvider>>,
 }
 
 impl NavBroadcastStream {
-    fn is_live_enabled(&self) -> bool {
-        self.auth_db.lock().ok().and_then(|c| {
-            c.query_row("SELECT live_updates_enabled FROM users WHERE user_id = ?1", [self.user_id.as_str()], |r| r.get::<_, i64>(0)).ok()
-        }).unwrap_or(1) != 0
-    }
-
     fn can_receive_for(&self, target: &str) -> bool {
-        if !self.is_live_enabled() { return false; }
-        if target.is_empty() || target == self.user_id { return true; }
-        self.auth_db.lock().ok().and_then(|c| {
-            c.query_row("SELECT COUNT(*) FROM portfolio_shares WHERE owner_user_id = ?1 AND viewer_user_id = ?2", [target, self.user_id.as_str()], |r| r.get::<_, i64>(0)).ok()
-        }).unwrap_or(0) > 0
+        match &self.identity {
+            Some(id) => id.can_receive_live_event(&self.user_id, target),
+            None => target.is_empty() || target == self.user_id,
+        }
     }
 }
 
@@ -50,6 +43,6 @@ impl futures_util::Stream for NavBroadcastStream {
 
 pub async fn stream_nav_events(State(state): State<AppState>, auth: AuthenticatedUser) -> Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>> {
     let keepalive_secs = crate::nav_sync::config::NavSyncConfig::load().sse_keepalive_secs.max(5);
-    let stream = NavBroadcastStream { rx: state.nav_events_tx.subscribe(), user_id: auth.user_id, auth_db: state.auth_db.clone() };
+    let stream = NavBroadcastStream { rx: state.nav_events_tx.subscribe(), user_id: auth.user_id, identity: state.identity_provider.clone() };
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(keepalive_secs)))
 }

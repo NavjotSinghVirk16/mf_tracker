@@ -23,12 +23,12 @@ pub async fn get_transactions(viewer: PortfolioViewer, Query(q): Query<Transacti
     Ok(Json(rows))
 }
 pub async fn create_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
+    let port_db = auth.portfolio_db.clone();
     let id = tokio::task::spawn_blocking(move || -> Result<i64, String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        let nc = st.open_readonly_nav()?;
         let new_id = transactions::create_manual_transaction(&mut pc, &p)?;
-        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc);
+        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref());
         Ok(new_id)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
@@ -37,12 +37,12 @@ pub async fn create_transaction_handler(State(state): State<AppState>, _g: Owner
 }
 
 pub async fn update_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
+    let port_db = auth.portfolio_db.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        let nc = st.open_readonly_nav()?;
         transactions::update_transaction(&mut pc, tx_id, &p)?;
-        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc);
+        let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref());
         Ok(())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
@@ -65,11 +65,11 @@ pub async fn relink_schemes_handler(
     _g: OwnerWriteGuard,
     auth: AuthenticatedUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    let (st, port_db) = (state.clone(), auth.portfolio_db.clone());
+    let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
+    let port_db = auth.portfolio_db.clone();
     let updated = tokio::task::spawn_blocking(move || -> Result<usize, String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        let nc = st.open_readonly_nav()?;
-        scheme_linker::backfill_missing_scheme_codes(&mut pc, &nc)
+        scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref())
     })
     .await
     .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?

@@ -27,12 +27,13 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
         }
     }
     let bytes = pdf_bytes.ok_or_else(|| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: "Missing 'file' PDF field".into() })))?;
-    let (st, port_db, auth_db, uid) = (state.clone(), auth.portfolio_db.clone(), state.auth_db.clone(), auth.user_id.clone());
+    let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
+    let id_prov = state.identity_provider.clone();
+    let (port_db, uid) = (auth.portfolio_db.clone(), auth.user_id.clone());
     let (summary_opt, warnings, mismatches) = tokio::task::spawn_blocking(move || -> Result<_, String> {
-        let (p_name, p_email) = aconn_profile(&auth_db, &uid);
-        let nav_conn = st.open_readonly_nav()?;
+        let (p_name, p_email) = id_prov.as_ref().map(|p| p.get_user_contact(&uid)).unwrap_or_default();
         let mut port_conn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        match import_service::process_and_import_cams_pdf(&nav_conn, &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch)? {
+        match import_service::process_and_import_cams_pdf(nav_prov.as_ref(), &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch)? {
             CasImportOutcome::MismatchWarning(m) => Ok((None, Vec::new(), m)),
             CasImportOutcome::Imported(s) => Ok((Some(s), cas_store::find_unreconciled_holdings(&port_conn)?, Vec::new())),
         }
@@ -53,8 +54,4 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
         let _ = state.nav_events_tx.send(ev.to_string());
     }
     Ok(Json(CasUploadResponse { requires_confirmation: false, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, reconciliation_warnings: warnings }))
-}
-
-fn aconn_profile(auth_db: &std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>, uid: &str) -> (String, String) {
-    auth_db.lock().ok().and_then(|c| c.query_row("SELECT display_name, email FROM users WHERE user_id = ?1", [uid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).ok()).unwrap_or_default()
 }

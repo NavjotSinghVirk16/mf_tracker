@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use std::collections::HashMap;
 use tracing::{debug, debug_span, trace, warn};
 
@@ -7,6 +7,7 @@ use crate::cas_ingest::repository::cas_store::{
     CasImportSummary, CasTransactionInput, IdentityMismatch, detect_cas_identity_mismatches,
     import_cas_transactions_named,
 };
+use crate::state::{NavProvider, ResolvedSchemeInfo};
 
 
 pub enum CasImportOutcome {
@@ -14,16 +15,8 @@ pub enum CasImportOutcome {
     MismatchWarning(Vec<IdentityMismatch>),
 }
 
-#[derive(Debug, Clone)]
-struct ResolvedScheme {
-    scheme_code: i64,
-    amc_name: String,
-    category: String,
-    canonical_name: String,
-}
-
 pub fn process_and_import_cams_pdf(
-    nav_conn: &Connection,
+    nav_provider: &dyn NavProvider,
     portfolio_conn: &mut Connection,
     file_name: &str,
     pdf_bytes: &[u8],
@@ -53,7 +46,7 @@ pub fn process_and_import_cams_pdf(
         }
     }
 
-    let mut isin_cache: HashMap<String, Option<ResolvedScheme>> = HashMap::new();
+    let mut isin_cache: HashMap<String, Option<ResolvedSchemeInfo>> = HashMap::new();
     let mut enriched_inputs: Vec<CasTransactionInput> =
         Vec::with_capacity(parsed_stmt.transactions.len());
 
@@ -70,7 +63,7 @@ pub fn process_and_import_cams_pdf(
 
         let isin_clean = tx.isin.trim().to_uppercase();
         let resolved = isin_cache.entry(isin_clean.clone()).or_insert_with(|| {
-            let found = lookup_scheme_by_isin(nav_conn, &isin_clean);
+            let found = nav_provider.resolve_scheme_by_isin(&isin_clean).ok().flatten();
             if let Some(ref m) = found {
                 trace!(
                     isin = %isin_clean,
@@ -120,41 +113,6 @@ pub fn process_and_import_cams_pdf(
         &enriched_inputs,
     )?;
     Ok(CasImportOutcome::Imported(summary))
-}
-
-fn lookup_scheme_by_isin(nav_conn: &Connection, isin: &str) -> Option<ResolvedScheme> {
-    if isin.is_empty() {
-        return None;
-    }
-
-    nav_conn
-        .query_row(
-            "
-            SELECT scheme_code, amc_name, category, scheme_name
-            FROM schemes
-            WHERE isin_growth = ?1 OR isin_reinv = ?1
-            ORDER BY
-                CASE status
-                    WHEN 'active' THEN 0
-                    WHEN 'reactivated' THEN 1
-                    ELSE 2
-                END ASC,
-                updated_at DESC
-            LIMIT 1
-            ",
-            [isin],
-            |r| {
-                Ok(ResolvedScheme {
-                    scheme_code: r.get(0)?,
-                    amc_name: r.get(1)?,
-                    category: r.get(2)?,
-                    canonical_name: r.get(3)?,
-                })
-            },
-        )
-        .optional()
-        .ok()
-        .flatten()
 }
 
 fn infer_amc_from_fund_name(fund_name: &str) -> String {
