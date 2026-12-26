@@ -14,14 +14,18 @@ function updateMaximizeUi(active, onResize) {
     if (!container) return;
 
     isChartMaximized = active;
+    const mobileFs = active && isMobileViewport();
     container.classList.toggle('chart-maximized', active);
-    container.classList.toggle('force-landscape', active && isMobileViewport());
+    container.classList.toggle('force-landscape', mobileFs);
     document.body.style.overflow = active ? 'hidden' : '';
+    if (mobileFs) window.scrollTo(0, 1);
+    container.style.width = '';
+    container.style.height = '';
 
     if (iconMax) iconMax.classList.toggle('hidden', active);
     if (iconMin) iconMin.classList.toggle('hidden', !active);
     if (label) label.textContent = active ? 'Exit Fullscreen' : 'Maximize';
-    if (subtitle) subtitle.classList.toggle('hidden', active && isMobileViewport());
+    if (subtitle) subtitle.classList.toggle('hidden', mobileFs);
 
     if (onResize) {
         setTimeout(onResize, 60);

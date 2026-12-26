@@ -126,6 +126,7 @@ async function waitForBackendReady() {
 }
 
 (async function init() {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     initPingPongScroller();
     await waitForBackendReady();
     await ensurePartialLoaded('overview');

@@ -528,8 +528,8 @@ function setSliderBalloon(expand) {
     if (expand) { applySliderHeight(46); return; }
     let curH = 46;
     const settle = () => {
-        curH += (20 - curH) * 0.22;
-        if (Math.abs(curH - 20) < 0.6) { applySliderHeight(20); return; }
+        curH += (20 - curH) * 0.34;
+        if (Math.abs(curH - 20) < 0.8) { applySliderHeight(20); return; }
         applySliderHeight(curH);
         sliderViscousRaf = requestAnimationFrame(settle);
     };
@@ -545,17 +545,18 @@ function bindSliderBalloonEvents(dom) {
         return pt.clientX >= r.left - 16 && pt.clientX <= r.right + 16 && pt.clientY >= r.top - 12 && pt.clientY <= r.bottom + 16;
     };
     const expandNow = () => { clearTimeout(sliderShrinkTimer); cancelAnimationFrame(sliderViscousRaf); setSliderBalloon(true); };
-    const scheduleShrink = (ms = 220) => {
+    const scheduleShrink = (ms = 40) => {
         clearTimeout(sliderShrinkTimer);
-        sliderShrinkTimer = setTimeout(() => { if (!pointerActive) setSliderBalloon(false); }, ms);
+        sliderShrinkTimer = setTimeout(() => { pointerActive = false; setSliderBalloon(false); }, ms);
     };
     const onDown = (e) => { if (inZone(e)) { pointerActive = true; expandNow(); } };
-    const onUp = () => { if (pointerActive) { pointerActive = false; scheduleShrink(220); } };
+    const onUp = () => { if (pointerActive || sliderExpanded) { pointerActive = false; scheduleShrink(40); } };
     dom.addEventListener('pointerdown', onDown, { capture: true, passive: true });
     dom.addEventListener('touchstart', onDown, { capture: true, passive: true });
-    window.addEventListener('pointerup', onUp, { passive: true });
-    window.addEventListener('pointercancel', onUp, { passive: true });
-    window.addEventListener('touchend', onUp, { passive: true });
+    window.addEventListener('pointerup', onUp, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onUp, { capture: true, passive: true });
+    window.addEventListener('touchend', onUp, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onUp, { capture: true, passive: true });
     dom.addEventListener('pointermove', (e) => {
         if (pointerActive) { clearTimeout(sliderShrinkTimer); return; }
         if (e.pointerType === 'mouse') inZone(e) ? expandNow() : (sliderExpanded && scheduleShrink(350));
