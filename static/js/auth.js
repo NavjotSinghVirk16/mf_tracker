@@ -87,10 +87,9 @@ export async function handleAuth(e) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Authentication failed');
-        state.token = data.token;
-        localStorage.setItem('mf_token', state.token);
-        state.user = { user_id: data.user_id, role: data.role || 'user', display_name: '', email: '' };
-        await enterApp();
+        sessionStorage.clear();
+        localStorage.setItem('mf_token', data.token);
+        window.location.replace('/');
     } catch (err) {
         errBox.textContent = err.message;
         errBox.classList.remove('hidden');
@@ -99,17 +98,12 @@ export async function handleAuth(e) {
 
 export async function logout() {
     if (state.token) {
-        fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${state.token}` } }).catch(() => { });
+        await fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${state.token}` } }).catch(() => { });
     }
     stopLiveSync();
-    state.token = '';
-    state.viewingOwner = '';
-    state.sharedWithMe = [];
-    state.user = { user_id: '', role: 'user', display_name: '', email: '' };
     localStorage.removeItem('mf_token');
-    sessionStorage.removeItem('mf_viewing_owner');
-    ['appView', 'desktopNav', 'mobileNav', 'headerActions', 'headerStatus'].forEach(id => document.getElementById(id).classList.add('hidden'));
-    document.getElementById('authView').classList.remove('hidden');
+    sessionStorage.clear();
+    window.location.replace('/');
 }
 
 export async function enterApp() {
@@ -123,8 +117,12 @@ export async function enterApp() {
         }
     } catch { }
     applyRolePermissions();
+    document.getElementById('soleAdminDeleteNote')?.classList.add('hidden');
+    const delBtn = document.getElementById('btnOpenDeleteSelf');
+    if (delBtn) delBtn.disabled = false;
     await refreshVaultSwitcher();
     if (state.user.live_updates_enabled !== false) startLiveSync();
+    if (window.switchTab) await window.switchTab('overview');
     await loadDashboard();
 }
 

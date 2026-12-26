@@ -19,6 +19,16 @@ import { initPingPongScroller } from './pingpong-scroll.js';
 
 const loadedPartials = new Set();
 
+export function resetAppUiOnLogout() {
+    loadedPartials.clear();
+    ['chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
+        const el = document.getElementById(`section-${t}`);
+        if (el) el.innerHTML = '';
+    });
+    const holdEl = document.getElementById('holdingsContainer');
+    if (holdEl) holdEl.innerHTML = '';
+}
+
 async function ensurePartialLoaded(tab) {
     if (loadedPartials.has(tab)) return;
     const container = document.getElementById(`section-${tab}`);
@@ -89,7 +99,7 @@ export async function switchSettingsSubtab(sub) {
 }
 
 Object.assign(window, {
-    mfLog, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
+    mfLog, resetAppUiOnLogout, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,

@@ -23,9 +23,10 @@ impl TestEnv {
         let mut b = Request::builder().method(method).uri(uri);
         if let Some(t) = token { b = b.header(header::AUTHORIZATION, format!("Bearer {t}")); }
         if let Some(o) = owner { b = b.header("x-portfolio-owner", o); }
-        let req = if let Some(v) = body {
+        let mut req = if let Some(v) = body {
             b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap()
         } else { b.body(Body::empty()).unwrap() };
+        req.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 12345))));
         let res = self.app.clone().oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();

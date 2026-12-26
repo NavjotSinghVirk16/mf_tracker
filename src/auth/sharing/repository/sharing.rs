@@ -86,6 +86,7 @@ pub fn list_incoming_shares(conn: &Connection, viewer_id: &str) -> Result<Vec<Sh
 
 pub fn search_users_for_sharing(conn: &Connection, caller_id: &str, query: &str, mode: &str) -> Result<Vec<ShareCandidateDto>, String> {
     let (caller, q) = (normalize_user_id(caller_id)?, query.trim().to_lowercase());
+    if q.chars().count() < 2 { return Ok(Vec::new()); }
     let sql = if mode == "request" {
         "SELECT u.user_id, u.display_name FROM users u WHERE u.user_id != ?1 AND NOT EXISTS (SELECT 1 FROM portfolio_shares s WHERE s.owner_user_id = u.user_id AND s.viewer_user_id = ?1) AND NOT EXISTS (SELECT 1 FROM share_requests r WHERE r.owner_user_id = u.user_id AND r.requester_user_id = ?1) AND (?2 = '' OR LOWER(u.user_id) LIKE ?3 OR LOWER(u.display_name) LIKE ?3) ORDER BY u.user_id ASC LIMIT 10"
     } else {

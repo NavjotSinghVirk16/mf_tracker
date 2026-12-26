@@ -183,40 +183,14 @@
                     Permanently deletes your user profile, active sessions, portfolio share grants, and your SQLCipher-encrypted portfolio database (all folios, transactions, and CAS import history). <b>This action is irreversible and cannot be undone.</b>
                 </p>
             </div>
-            <button type="button" onclick="openDeleteSelfModal()"
-                class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 font-semibold text-xs text-white shrink-0">
+            <button type="button" id="btnOpenDeleteSelf" onclick="openDeleteSelfModal()"
+                class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed font-semibold text-xs text-white shrink-0">
                 Delete My Account
             </button>
         </div>
-    </div>
-</div>
-
-<!-- DELETE MY ACCOUNT CONFIRMATION MODAL -->
-<div id="deleteSelfModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-card border border-red-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
-        <div>
-            <h3 class="text-base font-bold text-red-300">⚠️ Permanently Delete Your Account?</h3>
-            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
-                All your mutual fund transactions, capital gains history, and encrypted vault files will be <b>erased permanently</b>. Export an <code>.XLSX</code> backup first if you want a copy.
-            </p>
+        <div id="soleAdminDeleteNote" class="hidden rounded-xl bg-amber-950/40 border border-amber-500/40 p-2.5 text-xs text-amber-200">
+            ⚠️ You are currently the <b>only administrator</b> on this server. To delete your account, first promote another user to <b>Admin</b> under the <b>Users</b> tab.
         </div>
-        <form onsubmit="submitDeleteSelfAccount(event)" class="space-y-3 text-xs">
-            <div>
-                <label class="block text-slate-400 mb-1">Confirm Your Vault Password</label>
-                <input id="delSelfPassword" type="password" required autocomplete="current-password" placeholder="Enter your password"
-                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-red-500" />
-            </div>
-            <div>
-                <label class="block text-slate-400 mb-1">Type <b>DELETE</b> to confirm</label>
-                <input id="delSelfConfirmText" type="text" required pattern="DELETE" placeholder="DELETE"
-                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm font-mono uppercase focus:outline-none focus:border-red-500" />
-            </div>
-            <div id="delSelfModalErr" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
-            <div class="flex justify-end gap-2 pt-1">
-                <button type="button" onclick="closeDeleteSelfModal()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300">Cancel</button>
-                <button type="submit" id="btnConfirmDeleteSelf" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 font-semibold text-xs text-white">Permanently Delete Account</button>
-            </div>
-        </form>
     </div>
 </div>
 

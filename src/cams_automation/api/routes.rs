@@ -2,7 +2,8 @@ use crate::cams_automation::config::CamsAutoConfig;
 use crate::cams_automation::repository::store::{self, UpsertUserCamsSettings, UserCamsSettingsView};
 use crate::cams_automation::services::imap_fetcher::ImapSyncReport;
 use crate::cams_automation::services::sync::run_imap_sync;
-use axum::{http::{header, HeaderMap, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{extract::ConnectInfo, http::{header, HeaderMap, StatusCode}, routing::{get, post}, Json, Router};
+use std::net::SocketAddr;
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct CamsFeatureState {
@@ -47,8 +48,8 @@ async fn save_settings_handler(headers: HeaderMap, Json(payload): Json<UpsertUse
     store::upsert_user_settings(&uid, &payload).map(Json).map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
-async fn get_internal_cas_creds_handler(headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
+async fn get_internal_cas_creds_handler(ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !addr.ip().is_loopback() || headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
         return Err((StatusCode::FORBIDDEN, "Loopback access only".into()));
     }
     let uid = resolve_caller_user_id(&headers).await?;

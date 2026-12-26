@@ -1,7 +1,8 @@
 use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, session_cookie_name};
 use crate::auth::users::repository::{credentials::{register_user_with_details, verify_login_and_derive_key}, users::{get_user_profile, normalize_user_id}};
 use crate::state::AppState;
-use axum::{Json, extract::State, http::{StatusCode, header}, response::{IntoResponse, Response}};
+use axum::{Json, extract::{ConnectInfo, State}, http::{StatusCode, header}, response::{IntoResponse, Response}};
+use std::net::SocketAddr;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +63,14 @@ pub async fn login(State(state): State<AppState>, Json(payload): Json<AuthCreden
 
 pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> Response {
     state.remove_session(&auth.token);
-    (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie("", 0))], Json(serde_json::json!({ "message": "Logged out and portfolio locked" }))).into_response()
+    (
+        StatusCode::OK,
+        [
+            (header::SET_COOKIE, build_session_cookie("", 0)),
+            (header::HeaderName::from_static("clear-site-data"), "\"cache\", \"storage\"".to_string()),
+        ],
+        Json(serde_json::json!({ "message": "Logged out and portfolio locked" })),
+    ).into_response()
 }
 
 pub async fn registration_status(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -88,10 +96,11 @@ pub struct InternalVaultSessionReq { pub user_id: String }
 
 pub async fn internal_vault_session(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
     Json(p): Json<InternalVaultSessionReq>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
-    if headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
+    if !addr.ip().is_loopback() || headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
         return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Loopback access only".into() })));
     }
     let Some(vault) = state.vault_provider.clone() else {

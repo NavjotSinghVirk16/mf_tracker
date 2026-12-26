@@ -130,6 +130,21 @@ export async function loadAccountProfile() {
           ${f.kyc_status ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px]">${escHtml(f.kyc_status)}</span>` : ''}
         </div>
     `).join('');
+
+    const delBtn = document.getElementById('btnOpenDeleteSelf');
+    const soleNote = document.getElementById('soleAdminDeleteNote');
+    let isSoleAdmin = false;
+    if (state.user.role === 'admin') {
+        try {
+            const uRes = await apiFetch('/api/admin/users');
+            if (uRes.ok) {
+                const allUsers = await uRes.json();
+                isSoleAdmin = allUsers.filter(u => u.role === 'admin').length <= 1;
+            }
+        } catch { }
+    }
+    if (delBtn) delBtn.disabled = isSoleAdmin;
+    soleNote?.classList.toggle('hidden', !isSoleAdmin);
 }
 
 export async function toggleUserLiveUpdates(enabled) {
@@ -311,6 +326,9 @@ export async function submitApproveShareRequest(e) {
     closeApproveShareModal(); await refreshVaultSwitcher();
 }
 export function openDeleteSelfModal() {
+    if (!document.getElementById('deleteSelfModal')) {
+        document.body.insertAdjacentHTML('beforeend', `<div id="deleteSelfModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"><div class="bg-card border border-red-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl"><div><h3 class="text-base font-bold text-red-300">⚠️ Permanently Delete Your Account?</h3><p class="text-xs text-slate-300 mt-1 leading-relaxed">All your mutual fund transactions, capital gains history, and encrypted vault files will be <b>erased permanently</b>.</p></div><form onsubmit="submitDeleteSelfAccount(event)" class="space-y-3 text-xs"><div><label class="block text-slate-400 mb-1">Confirm Your Vault Password</label><input id="delSelfPassword" type="password" required autocomplete="current-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm" /></div><div><label class="block text-slate-400 mb-1">Type <b>DELETE</b> to confirm</label><input id="delSelfConfirmText" type="text" required pattern="DELETE" placeholder="DELETE" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm font-mono uppercase" /></div><div id="delSelfModalErr" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div><div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeDeleteSelfModal()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300">Cancel</button><button type="submit" id="btnConfirmDeleteSelf" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 font-semibold text-xs text-white">Permanently Delete Account</button></div></form></div></div>`);
+    }
     const pEl = document.getElementById('delSelfPassword');
     const cEl = document.getElementById('delSelfConfirmText');
     const eEl = document.getElementById('delSelfModalErr');
