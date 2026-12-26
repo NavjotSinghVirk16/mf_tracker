@@ -77,10 +77,12 @@ pub fn calculate_portfolio_history(
     let mut end_date = max_date.unwrap_or(today).max(today);
     if let Some(ft) = params.to.as_deref().and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()) { end_date = end_date.min(ft); }
     let eff_from = params.from.as_deref().and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()).or_else(|| match params.period.as_deref()?.trim().to_uppercase().as_str() {
+        "1W" => Some(end_date - chrono::Duration::days(7)),
         "1M" => Some(end_date - chrono::Duration::days(30)), "3M" => Some(end_date - chrono::Duration::days(90)),
         "6M" => Some(end_date - chrono::Duration::days(180)), "YTD" => NaiveDate::from_ymd_opt(end_date.year(), 1, 1),
         "1Y" => Some(end_date - chrono::Duration::days(365)), "3Y" => Some(end_date - chrono::Duration::days(365 * 3)),
-        "5Y" => Some(end_date - chrono::Duration::days(365 * 5)), _ => None,
+        "5Y" => Some(end_date - chrono::Duration::days(365 * 5)), "10Y" => Some(end_date - chrono::Duration::days(365 * 10)),
+        _ => None,
     });
 
     let mut nav_dates = BTreeSet::new();

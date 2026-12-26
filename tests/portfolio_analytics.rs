@@ -104,4 +104,20 @@ fn test_portfolio_history_daily_weekly_monthly_and_filters() {
     }).unwrap();
     assert_eq!(monthly.applied_interval, "monthly");
     assert_eq!(monthly.series.len(), 2);
+
+    let weekly_slice = calculate_portfolio_history(&txs, &hists, &PortfolioHistoryParams {
+        category: Some("Equity".into()),
+        to: Some("2026-02-10".into()),
+        period: Some("1W".into()),
+        ..Default::default()
+    }).unwrap();
+    assert_eq!(weekly_slice.summary.start_date, "2026-02-03");
+
+    let ten_yr = calculate_portfolio_history(&txs, &hists, &PortfolioHistoryParams {
+        category: Some("Equity".into()),
+        to: Some("2026-02-10".into()),
+        period: Some("10Y".into()),
+        ..Default::default()
+    }).unwrap();
+    assert_eq!(ten_yr.summary.start_date, "2026-01-05");
 }
