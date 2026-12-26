@@ -1,4 +1,4 @@
-import { apiFetch, state, escHtml, formatBytes, mfLog } from './api.js';
+import { apiFetch, state, escHtml, formatBytes, formatUtcToLocal, mfLog } from './api.js';
 import { loadDashboard } from './overview.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
@@ -149,7 +149,7 @@ export async function loadSyncHealth() {
           <td class="px-3 py-2">${escHtml(r.from_date || '-')} → ${escHtml(r.to_date || '-')}</td>
           <td class="px-3 py-2">${r.rows_parsed.toLocaleString()} / <span class="text-emerald-400">+${r.rows_inserted.toLocaleString()}</span> / <span class="text-amber-300">~${r.rows_updated.toLocaleString()}</span></td>
           <td class="px-3 py-2"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badgeClass}">${escHtml(r.status)}</span></td>
-          <td class="px-3 py-2 text-slate-400">${escHtml(r.started_at)}</td>
+          <td class="px-3 py-2 text-slate-400">${escHtml(formatUtcToLocal(r.started_at))}</td>
         </tr>`;
     }).join('');
     } finally {

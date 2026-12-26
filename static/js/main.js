@@ -14,6 +14,7 @@ import { exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, lo
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './cams-auto.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag } from './admin.js';
+import { initPingPongScroller } from './pingpong-scroll.js';
 
 const loadedPartials = new Set();
 
@@ -25,7 +26,7 @@ async function ensurePartialLoaded(tab) {
         return;
     }
     mfLog.debug('UI', `Fetching lazy HTML partial: /partials/${tab}.html`);
-    const res = await fetch(`/partials/${tab}.html?v=2`);
+    const res = await fetch(`/partials/${tab}.html?v=4`);
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);
@@ -123,6 +124,7 @@ async function waitForBackendReady() {
 }
 
 (async function init() {
+    initPingPongScroller();
     await waitForBackendReady();
     await ensurePartialLoaded('overview');
     fetch('/api/auth/registration-status').then(r => r.ok ? r.json() : null).then(d => {

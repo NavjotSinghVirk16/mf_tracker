@@ -194,7 +194,7 @@
 </div>
 
 <!-- SUBSECTION C: ADMIN DB MAINTENANCE & AMFI NAV SYNC -->
-<div id="subtab-maintenance" class="hidden space-y-4">
+<div id="subtab-maintenance" class="hidden space-y-4 min-w-0">
     <!-- Extensible Server Feature Flags Card -->
     <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
         <div>
@@ -347,17 +347,17 @@
 
         <div id="backfillStatusBox" class="hidden rounded-xl p-3 text-xs border"></div>
 
-        <div class="space-y-2 pt-1">
+        <div class="space-y-2 pt-1 min-w-0">
             <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Recent Sync Runs</h4>
-            <div class="overflow-x-auto border border-border rounded-xl">
-                <table class="w-full text-left text-xs">
+            <div data-pingpong="reset" class="w-full max-w-full overflow-x-auto no-scrollbar border border-border rounded-xl">
+                <table class="w-full text-left text-xs whitespace-nowrap">
                     <thead class="bg-bg text-slate-400 border-b border-border">
                         <tr>
                             <th class="px-3 py-2">Trigger</th>
                             <th class="px-3 py-2">Window</th>
                             <th class="px-3 py-2">Parsed / Ins / Upd</th>
                             <th class="px-3 py-2">Status</th>
-                            <th class="px-3 py-2">Started (UTC)</th>
+                            <th class="px-3 py-2">Started</th>
                         </tr>
                     </thead>
                     <tbody id="syncRunsTableBody" class="divide-y divide-border/60"></tbody>

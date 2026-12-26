@@ -101,8 +101,8 @@ function renderLotTable(items, showFundCol) {
         if (metric === 'days') return dir * (a.holding_days - b.holding_days);
         return dir * a.sale_date.localeCompare(b.sale_date);
     });
-    return `<div onclick="event.stopPropagation()" class="overflow-x-auto cursor-default">
-        <table class="w-full text-left text-[11px]">
+    return `<div data-pingpong="reset" onclick="event.stopPropagation()" class="w-full max-w-full overflow-x-auto no-scrollbar cursor-default">
+        <table class="w-full text-left text-[11px] whitespace-nowrap">
             <thead class="text-slate-400 border-b border-border/60">
                 <tr>${showFundCol ? '<th class="py-1 pr-2">Fund / Folio</th>' : ''}<th class="py-1 pr-2">Buy → Sell</th><th class="py-1 px-1.5">Term</th><th class="py-1 px-1.5">Units</th><th class="py-1 px-1.5 text-right">Total Cost</th><th class="py-1 px-1.5 text-right">Sale Value</th><th class="py-1 pl-1.5 text-right">Booked P&amp;L</th></tr>
             </thead>
@@ -163,20 +163,22 @@ export function renderTaxLots() {
         const isOpen = expandedKeys.has(g.key);
         const totStt = g.items.reduce((acc, x) => acc + (x.stt_paid || 0), 0);
         return `<div onclick="toggleTaxLotGroup('${escHtml(g.key)}')" role="button" tabindex="0"
-            class="bg-bg hover:bg-cardHover border ${isOpen ? 'border-blue-500/60' : 'border-border'} rounded-xl p-2.5 text-xs cursor-pointer transition space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="min-w-0">
+            class="bg-bg hover:bg-cardHover border ${isOpen ? 'border-blue-500/60' : 'border-border'} rounded-xl p-2.5 text-xs cursor-pointer transition space-y-1.5 min-w-0">
+            <div class="flex items-start justify-between gap-2 min-w-0">
+                <div class="min-w-0 flex-1">
                     <div class="font-semibold text-slate-100 truncate">${escHtml(g.fund_name)}</div>
-                    <div class="text-[11px] text-slate-400">Folio ${escHtml(g.folio)} • <b>${g.items.length}</b> tranche${g.items.length > 1 ? 's' : ''} • Latest sale ${escHtml(g.latestSale)}</div>
+                    <div class="text-[11px] text-slate-400 truncate">Folio ${escHtml(g.folio)} • <b>${g.items.length}</b> tranche${g.items.length > 1 ? 's' : ''} • Latest ${escHtml(g.latestSale)}</div>
                 </div>
-                <div class="flex flex-wrap items-center gap-2.5 shrink-0 text-[11px]">
-                    <span class="text-slate-400">Cost: <b class="text-slate-200">${fmtINR(g.cost)}</b></span>
-                    <span class="text-slate-400">Sale: <b class="text-blue-300">${fmtINR(g.proceeds)}</b>${totStt > 0 ? ` <span class="text-rose-400 text-[10px]">(STT ₹${totStt.toFixed(2)})</span>` : ''}</span>
-                    ${g.stcg !== 0 ? `<span class="text-amber-300">STCG: <b>${fmtINR(g.stcg)}</b></span>` : ''}
-                    ${g.ltcg !== 0 ? `<span class="text-emerald-400">LTCG: <b>${fmtINR(g.ltcg)}</b></span>` : ''}
-                    <span><span class="text-slate-400">Net:</span> <b class="${signClass(g.gain)}">${fmtINR(g.gain)}</b></span>
+                <div class="flex items-center gap-1.5 shrink-0 text-[11px]">
+                    <span class="text-slate-400">Net: <b class="${signClass(g.gain)}">${fmtINR(g.gain)}</b></span>
                     <span class="text-slate-400 text-[10px]">${isOpen ? '▲' : '▼'}</span>
                 </div>
+            </div>
+            <div data-pingpong class="flex items-center gap-3 overflow-x-auto no-scrollbar whitespace-nowrap text-[11px] pt-1 border-t border-border/50">
+                <span class="text-slate-400 shrink-0">Cost: <b class="text-slate-200">${fmtINR(g.cost)}</b></span>
+                <span class="text-slate-400 shrink-0">Sale: <b class="text-blue-300">${fmtINR(g.proceeds)}</b>${totStt > 0 ? ` <span class="text-rose-400 text-[10px]">(STT ₹${totStt.toFixed(2)})</span>` : ''}</span>
+                ${g.stcg !== 0 ? `<span class="text-amber-300 shrink-0">STCG: <b>${fmtINR(g.stcg)}</b></span>` : ''}
+                ${g.ltcg !== 0 ? `<span class="text-emerald-400 shrink-0">LTCG: <b>${fmtINR(g.ltcg)}</b></span>` : ''}
             </div>
             ${isOpen ? `<div class="pt-2 border-t border-border/70">${renderLotTable(g.items, false)}</div>` : ''}
         </div>`;
@@ -207,18 +209,20 @@ export function renderTaxLots() {
         return dir * (a.gain - b.gain);
     }).map(a => {
         const body = byFund ? a.funds.map(renderFundCard).join('') : `<div class="bg-bg border border-border rounded-xl p-2.5">${renderLotTable(a.funds.flatMap(f => f.items), true)}</div>`;
-        return `<div class="bg-card/50 border border-border rounded-2xl p-2.5 sm:p-3 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/80">
-                <div class="flex items-center gap-2"><span class="text-sm font-bold text-blue-300">${escHtml(a.amc)}</span><span class="px-2 py-0.5 rounded-full bg-bg border border-border text-[10px] text-slate-300">${a.funds.length} fund${a.funds.length > 1 ? 's' : ''}</span></div>
-                <div class="flex flex-wrap items-center gap-2.5 text-[11px]">
-                    <span><span class="text-slate-400">Cost:</span> <b class="text-slate-200">${fmtINR(a.cost)}</b></span>
-                    <span><span class="text-slate-400">Sale:</span> <b class="text-blue-300">${fmtINR(a.proceeds)}</b></span>
-                    ${a.stcg !== 0 ? `<span><span class="text-slate-400">STCG:</span> <b class="text-amber-300">${fmtINR(a.stcg)}</b></span>` : ''}
-                    ${a.ltcg !== 0 ? `<span><span class="text-slate-400">LTCG:</span> <b class="text-emerald-400">${fmtINR(a.ltcg)}</b></span>` : ''}
-                    <span><span class="text-slate-400">Net:</span> <b class="${signClass(a.gain)}">${fmtINR(a.gain)}</b></span>
+        return `<div class="bg-card/50 border border-border rounded-2xl p-2.5 sm:p-3 space-y-2 min-w-0">
+            <div class="px-1 pb-1.5 border-b border-border/80 space-y-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0"><span class="text-sm font-bold text-blue-300 truncate">${escHtml(a.amc)}</span><span class="px-2 py-0.5 rounded-full bg-bg border border-border text-[10px] text-slate-300 shrink-0">${a.funds.length} fund${a.funds.length > 1 ? 's' : ''}</span></div>
+                    <span class="text-[11px] shrink-0"><span class="text-slate-400">Net:</span> <b class="${signClass(a.gain)}">${fmtINR(a.gain)}</b></span>
+                </div>
+                <div data-pingpong class="flex items-center gap-3 overflow-x-auto no-scrollbar whitespace-nowrap text-[11px]">
+                    <span class="shrink-0"><span class="text-slate-400">Cost:</span> <b class="text-slate-200">${fmtINR(a.cost)}</b></span>
+                    <span class="shrink-0"><span class="text-slate-400">Sale:</span> <b class="text-blue-300">${fmtINR(a.proceeds)}</b></span>
+                    ${a.stcg !== 0 ? `<span class="shrink-0"><span class="text-slate-400">STCG:</span> <b class="text-amber-300">${fmtINR(a.stcg)}</b></span>` : ''}
+                    ${a.ltcg !== 0 ? `<span class="shrink-0"><span class="text-slate-400">LTCG:</span> <b class="text-emerald-400">${fmtINR(a.ltcg)}</b></span>` : ''}
                 </div>
             </div>
-            <div class="space-y-2">${body}</div>
+            <div class="space-y-2 min-w-0">${body}</div>
         </div>`;
     }).join('');
 }

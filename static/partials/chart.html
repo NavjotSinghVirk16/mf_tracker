@@ -4,9 +4,9 @@
             <h2 class="text-sm font-bold leading-tight">Performance & Daily P&L Ledger</h2>
             <p id="chartSubtitle" class="text-[11px] text-slate-400">Invested vs. Market Value</p>
         </div>
-        <div id="chartSummaryBar"
-            class="flex-1 flex items-center justify-around gap-3 overflow-x-auto no-scrollbar bg-bg/70 border border-border rounded-lg px-3 py-1 text-[11px] whitespace-nowrap min-w-0">
-            <div class="flex items-center gap-1"><span class="text-slate-400">Inv:</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
+        <div id="chartSummaryBar" data-pingpong
+            class="flex-1 flex items-center justify-start sm:justify-around gap-3 overflow-x-auto no-scrollbar bg-bg/70 border border-border rounded-lg px-3 py-1 text-[11px] whitespace-nowrap min-w-0">
+            <div class="flex items-center gap-1 shrink-0"><span class="text-slate-400">Inv:</span><span id="chInvested" class="font-bold text-blue-400">₹0</span></div>
             <div class="flex items-center gap-1"><span class="text-slate-400">Val:</span><span id="chValue" class="font-bold text-yellow-400">₹0</span></div>
             <div class="flex items-center gap-1"><span class="text-slate-400">P&L:</span><span id="chPnl" class="font-bold">₹0</span></div>
             <div class="flex items-center gap-1"><span class="text-slate-400">XIRR:</span><span id="chXirr" class="font-bold text-slate-200">0.00%</span></div>
@@ -82,8 +82,8 @@
     </div>
 
     <div id="chartCanvasWrapper" class="relative w-full h-[calc(100dvh-15.5rem)] sm:h-[calc(100dvh-12.5rem)] min-h-[320px]">
-        <div class="absolute top-0 left-1/2 -translate-x-1/2 z-10 max-w-full flex items-center gap-2 sm:gap-3 px-2.5 py-1 rounded-full bg-bg/90 backdrop-blur-sm border border-border/90 text-[10px] shadow-md overflow-x-auto no-scrollbar whitespace-nowrap">
-            <div class="flex items-center gap-2 sm:gap-2.5">
+        <div data-pingpong class="absolute top-0 inset-x-2 mx-auto w-fit max-w-[calc(100%-1rem)] z-10 flex items-center gap-2 sm:gap-3 px-2.5 py-1 rounded-full bg-bg/90 backdrop-blur-sm border border-border/90 text-[10px] shadow-md overflow-x-auto no-scrollbar whitespace-nowrap">
+            <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
                 <button type="button" onclick="toggleChartSeries('Period Change', this)" class="flex items-center gap-1 text-slate-200 hover:text-white transition">
                     <span class="w-2.5 h-2 rounded-xs bg-gain inline-block"></span><span id="chDeltaLegendLabel">Daily Δ</span>
                 </button>
