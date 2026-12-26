@@ -3,10 +3,21 @@ use super::imap_fetcher::{self, ImapSyncReport};
 use crate::cams_automation::config::CamsAutoConfig;
 use crate::cams_automation::repository::store;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Semaphore, broadcast};
 
 static IMAP_SYNC_LOCK: Semaphore = Semaphore::const_new(1);
+static NEXT_POLL_EPOCH_SECS: AtomicU64 = AtomicU64::new(0);
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+pub fn next_poll_in_secs() -> Option<u64> {
+    let target = NEXT_POLL_EPOCH_SECS.load(Ordering::Relaxed);
+    if target == 0 { None } else { Some(target.saturating_sub(now_epoch_secs())) }
+}
 
 /// Spawn once in `main.rs` via: `tokio::spawn(cams_automation::start_background_poller(tx));`
 pub async fn start_background_poller(events_tx: broadcast::Sender<String>) {
@@ -19,7 +30,9 @@ pub async fn start_background_poller(events_tx: broadcast::Sender<String>) {
     loop {
         let cfg = CamsAutoConfig::from_env().unwrap_or_default();
         let interval = Duration::from_secs(cfg.poll_interval_secs.max(30));
+        NEXT_POLL_EPOCH_SECS.store(now_epoch_secs() + interval.as_secs(), Ordering::Relaxed);
         tokio::time::sleep(interval).await;
+        NEXT_POLL_EPOCH_SECS.store(0, Ordering::Relaxed);
         if !cfg.enabled {
             continue;
         }

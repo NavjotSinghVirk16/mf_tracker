@@ -41,6 +41,8 @@ pub struct UserCamsSettingsView {
     pub cams_pan: String,
     pub has_cas_pdf_password: bool,
     pub has_vault_password: bool,
+    pub poll_interval_secs: u64,
+    pub next_poll_in_secs: Option<u64>,
     pub last_sync_at: Option<String>,
     pub last_sync_status: Option<String>,
 }
@@ -173,6 +175,8 @@ pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
     let uid = user_id.trim().to_lowercase();
     let cfg = crate::cams_automation::config::CamsAutoConfig::from_env().unwrap_or_default();
     let server_auto_enabled = cfg.enabled;
+    let (poll_interval_secs, next_poll_in_secs) =
+        (cfg.poll_interval_secs.max(30), crate::cams_automation::services::sync::next_poll_in_secs());
     Ok(match get_user_record(&uid)? {
         Some(r) => UserCamsSettingsView {
             user_id: r.user_id, server_auto_enabled, enabled: server_auto_enabled && r.enabled,
@@ -181,6 +185,7 @@ pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
             unseen_only: r.unseen_only, max_emails_to_fetch: r.max_emails_to_fetch,
             subject_filter: r.subject_filter.unwrap_or_default(), cams_pan: r.cams_pan,
             has_cas_pdf_password: !r.cas_pdf_password.is_empty(), has_vault_password: !r.vault_password.is_empty(),
+            poll_interval_secs, next_poll_in_secs,
             last_sync_at: r.last_sync_at, last_sync_status: r.last_sync_status,
         },
         None => UserCamsSettingsView {
@@ -189,6 +194,7 @@ pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
             imap_mailbox: default_mailbox(), unseen_only: cfg.unseen_only,
             max_emails_to_fetch: default_max_emails(), subject_filter: String::new(),
             cams_pan: String::new(), has_cas_pdf_password: false, has_vault_password: false,
+            poll_interval_secs, next_poll_in_secs,
             last_sync_at: None, last_sync_status: None,
         },
     })

@@ -3,6 +3,46 @@ import { loadDashboard } from './overview.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
+let pollCountdownTimer = null;
+let pollTargetMs = null;
+
+function formatDurationCompact(totalSecs) {
+    const s = Math.max(0, Math.floor(totalSecs));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m ${String(secs).padStart(2, '0')}s`;
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+function startPollCountdown(autoEnabled, serverAllowed, nextInSecs, intervalSecs) {
+    if (pollCountdownTimer) { clearInterval(pollCountdownTimer); pollCountdownTimer = null; }
+    const hintEl = document.getElementById('camsBtnSyncHint');
+    if (!hintEl) return;
+    if (!serverAllowed) { hintEl.textContent = 'Background auto-polling disabled by server admin'; return; }
+    if (!autoEnabled) { hintEl.textContent = 'Auto-sync is OFF • Click above to scan manually'; return; }
+    if (nextInSecs == null) { hintEl.textContent = 'Background inbox scan currently in progress...'; return; }
+
+    const everyTxt = `every ${Math.max(1, Math.round((intervalSecs || 900) / 60))}m`;
+    pollTargetMs = Date.now() + nextInSecs * 1000;
+    const tick = () => {
+        const el = document.getElementById('camsBtnSyncHint');
+        if (!el || document.getElementById('section-import')?.classList.contains('hidden')) {
+            clearInterval(pollCountdownTimer); pollCountdownTimer = null; return;
+        }
+        const rem = Math.ceil((pollTargetMs - Date.now()) / 1000);
+        if (rem <= 0) {
+            el.textContent = 'Scanning inbox now...';
+            clearInterval(pollCountdownTimer); pollCountdownTimer = null;
+            setTimeout(() => loadCamsAutoSettings(), 3000);
+            return;
+        }
+        el.textContent = `Next auto-sync in ${formatDurationCompact(rem)} (${everyTxt})`;
+    };
+    tick();
+    pollCountdownTimer = setInterval(tick, 1000);
+}
+
 export function syncCamsAutoBadge() {
     const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
     const badge = document.getElementById('camsAutoBadgeText');
@@ -60,18 +100,13 @@ export async function loadCamsAutoSettings() {
     document.getElementById('camsVaultPwd').placeholder = d.has_vault_password ? '•••••••• (Saved — leave blank to keep)' : 'Required for background auto-polling';
 
     const statusEl = document.getElementById('camsLastSyncMeta');
-    const btnHintEl = document.getElementById('camsBtnSyncHint');
     const localTime = formatUtcToLocal(d.last_sync_at);
     if (statusEl) {
         statusEl.textContent = d.last_sync_at
             ? `Last sync (${localTime}): ${d.last_sync_status || 'Done'}`
             : 'No IMAP sync run recorded yet.';
     }
-    if (btnHintEl) {
-        btnHintEl.textContent = d.last_sync_at
-            ? `Last synced: ${localTime} • ${d.last_sync_status || 'Done'}`
-            : 'Not synced yet — click above to scan your inbox';
-    }
+    startPollCountdown(Boolean(d.enabled), autoAllowed, d.next_poll_in_secs, d.poll_interval_secs);
 }
 async function persistCamsSettingsFromForm() {
     const payload = {
