@@ -20,25 +20,42 @@ function startPollCountdown(autoEnabled, serverAllowed, nextInSecs, intervalSecs
     if (pollCountdownTimer) { clearInterval(pollCountdownTimer); pollCountdownTimer = null; }
     const hintEl = document.getElementById('camsBtnSyncHint');
     if (!hintEl) return;
-    if (!serverAllowed) { hintEl.textContent = 'Background auto-polling disabled by server admin'; return; }
-    if (!autoEnabled) { hintEl.textContent = 'Auto-sync is OFF • Click above to scan manually'; return; }
-    if (nextInSecs == null) { hintEl.textContent = 'Background inbox scan currently in progress...'; return; }
+    const pipePollMeta = document.getElementById('pipePollMeta');
+    if (!serverAllowed) {
+        hintEl.textContent = 'Background auto-polling disabled by server admin';
+        if (pipePollMeta) pipePollMeta.textContent = 'Disabled by admin';
+        return;
+    }
+    if (!autoEnabled) {
+        hintEl.textContent = 'Auto-sync is OFF • Click above to scan manually';
+        if (pipePollMeta) pipePollMeta.textContent = 'Manual scan mode';
+        return;
+    }
+    if (nextInSecs == null) {
+        hintEl.textContent = 'Background inbox scan currently in progress...';
+        if (pipePollMeta) pipePollMeta.textContent = 'Scanning inbox now...';
+        return;
+    }
 
     const everyTxt = `every ${Math.max(1, Math.round((intervalSecs || 900) / 60))}m`;
     pollTargetMs = Date.now() + nextInSecs * 1000;
     const tick = () => {
         const el = document.getElementById('camsBtnSyncHint');
+        const pEl = document.getElementById('pipePollMeta');
         if (!el || document.getElementById('section-import')?.classList.contains('hidden')) {
             clearInterval(pollCountdownTimer); pollCountdownTimer = null; return;
         }
         const rem = Math.ceil((pollTargetMs - Date.now()) / 1000);
         if (rem <= 0) {
             el.textContent = 'Scanning inbox now...';
+            if (pEl) pEl.textContent = 'Scanning inbox now...';
             clearInterval(pollCountdownTimer); pollCountdownTimer = null;
             setTimeout(() => loadCamsAutoSettings(), 3000);
             return;
         }
-        el.textContent = `Next auto-sync in ${formatDurationCompact(rem)} (${everyTxt})`;
+        const msg = `Next scan in ${formatDurationCompact(rem)}`;
+        el.textContent = `${msg} (${everyTxt})`;
+        if (pEl) pEl.textContent = msg;
     };
     tick();
     pollCountdownTimer = setInterval(tick, 1000);
@@ -47,9 +64,16 @@ function startPollCountdown(autoEnabled, serverAllowed, nextInSecs, intervalSecs
 export function syncCamsAutoBadge() {
     const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
     const badge = document.getElementById('camsAutoBadgeText');
+    const pipeBadge = document.getElementById('pipePollBadge');
     if (badge) {
         badge.textContent = on ? 'Auto: ON' : 'Auto: OFF';
         badge.className = on ? 'text-[11px] font-bold text-emerald-400' : 'text-[11px] text-slate-300';
+    }
+    if (pipeBadge) {
+        pipeBadge.textContent = on ? 'Auto: ON' : 'Auto: OFF';
+        pipeBadge.className = on
+            ? 'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold shrink-0'
+            : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold shrink-0';
     }
 }
 
@@ -79,11 +103,29 @@ export async function loadCamsAutoSettings() {
     const dbEmail = (me.email || '').trim();
 
     const autoAllowed = Boolean(d.server_auto_enabled);
+    const reqEnabled = Boolean(browserSt.enabled);
     document.getElementById('btnToggleCamsDrawer')?.classList.toggle('hidden', !autoAllowed);
-    document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !browserSt.enabled);
-    document.getElementById('camsAutoReqIntervalWrap')?.classList.toggle('hidden', !browserSt.enabled);
+    document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !reqEnabled);
+    document.getElementById('camsAutoReqIntervalWrap')?.classList.toggle('hidden', !reqEnabled);
+    document.getElementById('pipeStepRequestCard')?.classList.toggle('hidden', !reqEnabled);
+    const stripEl = document.getElementById('camsPipelineStrip');
+    if (stripEl) {
+        stripEl.classList.toggle('md:grid-cols-3', reqEnabled);
+        stripEl.classList.toggle('md:grid-cols-2', !reqEnabled);
+    }
+    const ivDays = bSched.interval_days ?? 0;
     const reqDaysEl = document.getElementById('camsReqIntervalDays');
-    if (reqDaysEl) reqDaysEl.value = bSched.interval_days ?? 0;
+    if (reqDaysEl) reqDaysEl.value = ivDays;
+    const pipeReqMeta = document.getElementById('pipeReqMeta');
+    const pipeReqBadge = document.getElementById('pipeReqBadge');
+    if (pipeReqMeta) {
+        const hh = String(browserSt.request_ist_hour ?? 8).padStart(2, '0');
+        const mm = String(browserSt.request_ist_minute ?? 0).padStart(2, '0');
+        pipeReqMeta.textContent = ivDays > 0 ? `Every ${ivDays}d @ ${hh}:${mm} IST` : 'Manual trigger ready';
+    }
+    if (pipeReqBadge) {
+        pipeReqBadge.textContent = ivDays > 0 ? 'Scheduled' : 'Manual';
+    }
     if (!autoAllowed) {
         document.getElementById('camsAutomationDrawer')?.classList.add('hidden');
         document.getElementById('camsAutoEnabled').checked = false;

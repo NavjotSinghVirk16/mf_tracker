@@ -1,134 +1,143 @@
-<div class="bg-card border border-border rounded-2xl p-5 space-y-4">
-    <div>
-        <h2 class="text-base font-bold">Import CAMS / KFintech CAS PDF</h2>
-        <p class="text-xs text-slate-400 mt-1">Idempotent SHA-256 deduplication—safe to upload overlapping or historical statements in any order.</p>
-    </div>
-
-    <div id="casReadOnlyNotice" class="hidden rounded-xl p-3 text-xs border bg-amber-950/40 border-amber-500/40 text-amber-200">
-        CAS imports are disabled while viewing a shared portfolio. Switch back to your own vault to import statements.
-    </div>
-
-    <form id="casUploadForm" onsubmit="handleCasUpload(event)" class="space-y-4">
-        <div>
-            <label class="block text-xs text-slate-400 mb-1">CAS PDF File</label>
-            <input id="casFileInput" type="file" accept="application/pdf" required
-                class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 bg-bg border border-border rounded-xl p-1.5" />
-        </div>
-        <div>
-            <div class="flex items-center justify-between mb-1">
-                <label class="block text-xs text-slate-400">PDF Password (if encrypted)</label>
-                <button type="button" onclick="togglePassVisibility('casPdfPass', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
-            </div>
-            <input id="casPdfPass" type="password" placeholder="Custom password set during CAS request"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
-        </div>
-        <button type="submit" id="casUploadBtn"
-            class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white">
-            Upload & Reconcile CAS
-        </button>
-    </form>
-
-    <div id="casUploadResult" class="hidden rounded-xl p-3.5 text-xs border"></div>
-
-    <div id="casHistoryWrap" class="pt-3 border-t border-border/80 space-y-2">
-        <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Imported CAS Statements</h3>
-            <button type="button" onclick="loadCasImportHistory()" class="text-[11px] text-blue-400 hover:underline">Refresh</button>
-        </div>
-        <div id="casHistoryList" class="space-y-1.5 text-xs"></div>
-    </div>
+<div id="casReadOnlyNotice" class="hidden w-full rounded-2xl p-3.5 text-xs border bg-amber-950/40 border-amber-500/40 text-amber-200">
+    CAS imports and automation settings are disabled while viewing a shared portfolio. Switch back to your own vault to manage statements.
 </div>
 
-<div id="camsAutoImportCard" class="mt-4 bg-card border border-border rounded-2xl p-5 space-y-4 shadow-lg">
-    <div class="flex items-start justify-between gap-3">
-        <div class="space-y-0.5">
-            <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full bg-blue-500"></span>
-                <h3 class="text-base font-bold tracking-tight">CAMS Email Inbox Sync</h3>
-                <span id="camsAutofillBadge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 text-[10px] font-medium">Autofilled from Vault</span>
+<div id="camsPipelineStrip" class="w-full grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div id="pipeStepRequestCard" class="hidden bg-card border border-border rounded-2xl p-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center font-bold text-xs shrink-0">1</div>
+            <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Portal Request</div>
+                <div id="pipeReqMeta" class="text-xs font-semibold text-slate-100 truncate">Manual trigger ready</div>
             </div>
-            <p id="camsLastSyncMeta" class="text-[11px] text-slate-400">Loading sync status...</p>
         </div>
-        <button type="button" id="btnToggleCamsDrawer" onclick="toggleCamsAutomationDrawer()"
-            class="px-2.5 py-1.5 rounded-xl bg-bg hover:bg-cardHover border border-border hover:border-blue-500/60 text-xs font-semibold flex items-center gap-1.5 transition shrink-0"
-            title="Configure Automatic Background Email Scanning">
-            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/>
-            </svg>
-            <span id="camsAutoBadgeText" class="text-[11px] text-slate-300">Auto: OFF</span>
-            <span id="camsDrawerChevron" class="text-[10px] text-slate-400">▼</span>
-        </button>
+        <span id="pipeReqBadge" class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold shrink-0">Ready</span>
     </div>
 
-    <form onsubmit="handleSaveCamsAuto(event)" class="space-y-3.5 text-xs">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><label class="block text-slate-400 mb-1">IMAP Email / Username</label><input id="camsImapUser" type="email" required placeholder="you@gmail.com" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" /></div>
-            <div>
-                <div class="flex items-center justify-between mb-1"><label class="text-slate-400">IMAP App Password</label><button type="button" onclick="togglePassVisibility('camsAppPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
-                <input id="camsAppPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" />
-            </div>
-            <div><label class="block text-slate-400 mb-1">CAMS PAN</label><input id="camsPanInput" type="text" maxlength="10" placeholder="ABCDE1234F" class="w-full px-3 py-2 rounded-xl bg-bg border border-border uppercase focus:outline-none focus:border-blue-500" /></div>
-            <div>
-                <div class="flex items-center justify-between mb-1"><label class="text-slate-400">CAS PDF Password</label><button type="button" onclick="togglePassVisibility('camsPdfPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
-                <input id="camsPdfPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" />
+    <div class="bg-card border border-border rounded-2xl p-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 flex items-center justify-center font-bold text-xs shrink-0">2</div>
+            <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Inbox Poller</div>
+                <div id="pipePollMeta" class="text-xs font-semibold text-slate-100 truncate">Checking status...</div>
             </div>
         </div>
+        <span id="pipePollBadge" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold shrink-0">Auto: OFF</span>
+    </div>
 
-        <div id="camsAutomationDrawer" class="hidden rounded-2xl bg-bg/90 border border-blue-500/35 p-3.5 space-y-3">
-            <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-border/80">
-                <div>
-                    <div class="font-bold text-slate-100 text-xs">Automatic Background Email Scanning</div>
-                    <div class="text-[11px] text-slate-400">Polls your inbox every 15 minutes and auto-imports new CAMS statements</div>
-                </div>
-                <label class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-card border border-border cursor-pointer select-none">
-                    <span class="relative inline-flex items-center">
-                        <input id="camsAutoEnabled" type="checkbox" onchange="syncCamsAutoBadge()" class="sr-only peer" />
-                        <span class="w-8 h-4 bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span>
-                    </span>
-                    <span class="font-semibold text-slate-200">Enabled</span>
-                </label>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">IMAP Server Host</label><input id="camsImapHost" type="text" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
-                <div><label class="block text-slate-400 mb-1">IMAP Port</label><input id="camsImapPort" type="number" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
-                <div><label class="block text-slate-400 mb-1">Mailbox Folder</label><input id="camsImapMailbox" type="text" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
-                <div>
-                    <label class="block text-slate-400 mb-1">Emails per Scan</label>
-                    <div class="flex items-center gap-1.5"><input id="camsMaxEmails" type="number" min="1" max="50" oninput="syncMaxEmailsHint()" class="w-16 px-2 py-1.5 rounded-xl bg-card border border-border text-center" /><span id="camsMaxEmailsHint" class="text-[11px] text-slate-400">Latest only</span></div>
-                </div>
-                <div class="flex items-end pb-1"><label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none"><span class="relative inline-flex items-center"><input id="camsUnseenOnly" type="checkbox" checked class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span>Unread only</span></label></div>
-                <div class="sm:col-span-3"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="All emails from CAMS" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
-                <div id="camsAutoReqIntervalWrap" class="hidden sm:col-span-3 pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <div class="font-semibold text-slate-200">Auto-Request New CAS Frequency</div>
-                        <div class="text-[11px] text-slate-400">Automatically requests a Detailed CAS on this schedule and fetches your inbox 5 minutes later</div>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <input id="camsReqIntervalDays" type="number" min="0" max="365" value="0" class="w-20 px-2.5 py-1.5 rounded-xl bg-card border border-border text-center" />
-                        <span class="text-slate-400">days <span class="text-[10px]">(0 = manual, 1 = daily, 7 = weekly)</span></span>
-                    </div>
-                </div>
-            </div>
-            <div class="flex justify-end pt-1">
-                <button type="submit" id="btnSaveCamsAuto" class="px-3.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-blue-500/40 font-semibold text-blue-300">Save Automation Settings</button>
+    <div class="bg-card border border-border rounded-2xl p-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center font-bold text-xs shrink-0">3</div>
+            <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Vault Ledger</div>
+                <div id="pipeVaultMeta" class="text-xs font-semibold text-slate-100 truncate">No statements imported yet</div>
             </div>
         </div>
-
-        <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
-        <div class="space-y-1.5">
+        <span id="pipeVaultBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold shrink-0">SHA-256</span>
+    </div>
+</div>
+<div class="w-full grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+    <div id="camsAutoImportCard" class="bg-card border border-border rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg">
+        <div class="space-y-4">
+            <div class="flex items-start justify-between gap-3 pb-3 border-b border-border/70">
+                <div class="space-y-0.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                        <h3 class="text-base font-bold tracking-tight">CAMS Email &amp; Portal Sync</h3>
+                        <span id="camsAutofillBadge" class="hidden px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 text-[10px] font-medium">Autofilled</span>
+                    </div>
+                    <p id="camsLastSyncMeta" class="text-[11px] text-slate-400 truncate">Loading sync status...</p>
+                </div>
+                <button type="button" id="btnToggleCamsDrawer" onclick="toggleCamsAutomationDrawer()"
+                    class="px-2.5 py-1.5 rounded-xl bg-bg hover:bg-cardHover border border-border hover:border-blue-500/60 text-xs font-semibold flex items-center gap-1.5 transition shrink-0">
+                    <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span id="camsAutoBadgeText" class="text-[11px] text-slate-300">Auto: OFF</span>
+                    <span id="camsDrawerChevron" class="text-[10px] text-slate-400">▼</span>
+                </button>
+            </div>
+            <form id="camsAutoForm" onsubmit="handleSaveCamsAuto(event)" class="space-y-3.5 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div><label class="block text-slate-400 mb-1">IMAP Email / Username</label><input id="camsImapUser" type="email" required placeholder="you@gmail.com" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" /></div>
+                    <div><div class="flex items-center justify-between mb-1"><label class="text-slate-400">IMAP App Password</label><button type="button" onclick="togglePassVisibility('camsAppPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div><input id="camsAppPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" /></div>
+                    <div><label class="block text-slate-400 mb-1">CAMS PAN</label><input id="camsPanInput" type="text" maxlength="10" placeholder="ABCDE1234F" class="w-full px-3 py-2 rounded-xl bg-bg border border-border uppercase font-mono focus:outline-none focus:border-blue-500" /></div>
+                    <div><div class="flex items-center justify-between mb-1"><label class="text-slate-400">CAS PDF Password</label><button type="button" onclick="togglePassVisibility('camsPdfPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div><input id="camsPdfPwd" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded-xl bg-bg border border-border focus:outline-none focus:border-blue-500" /></div>
+                </div>
+                <div id="camsAutomationDrawer" class="hidden rounded-2xl bg-bg/90 border border-blue-500/35 p-3.5 space-y-3">
+                    <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-border/80">
+                        <div><div class="font-bold text-slate-100 text-xs">Automatic Background Email Scanning</div><div class="text-[11px] text-slate-400">Polls inbox every 15m and auto-imports new CAMS PDFs</div></div>
+                        <label class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-card border border-border cursor-pointer select-none"><span class="relative inline-flex items-center"><input id="camsAutoEnabled" type="checkbox" onchange="syncCamsAutoBadge()" class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span class="font-semibold text-slate-200">Enabled</span></label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div class="sm:col-span-2"><label class="block text-slate-400 mb-1">IMAP Server Host</label><input id="camsImapHost" type="text" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                        <div><label class="block text-slate-400 mb-1">IMAP Port</label><input id="camsImapPort" type="number" required class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                        <div><label class="block text-slate-400 mb-1">Mailbox Folder</label><input id="camsImapMailbox" type="text" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                        <div><label class="block text-slate-400 mb-1">Emails per Scan</label><div class="flex items-center gap-1.5"><input id="camsMaxEmails" type="number" min="1" max="50" oninput="syncMaxEmailsHint()" class="w-16 px-2 py-1.5 rounded-xl bg-card border border-border text-center" /><span id="camsMaxEmailsHint" class="text-[11px] text-slate-400">Latest only</span></div></div>
+                        <div class="flex items-end pb-1"><label class="inline-flex items-center gap-2 text-slate-300 cursor-pointer select-none"><span class="relative inline-flex items-center"><input id="camsUnseenOnly" type="checkbox" checked class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span>Unread only</span></label></div>
+                        <div class="sm:col-span-3"><label class="block text-slate-400 mb-1">Subject Filter (Optional)</label><input id="camsSubjectFilter" type="text" placeholder="All emails from CAMS" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" /></div>
+                        <div id="camsAutoReqIntervalWrap" class="hidden sm:col-span-3 pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
+                            <div><div class="font-semibold text-slate-200">Auto-Request New CAS Frequency</div><div class="text-[11px] text-slate-400">Requests Detailed CAS on schedule (1st run immediate, then 08:00 IST) &amp; fetches 5m later</div></div>
+                            <div class="flex items-center gap-1.5"><input id="camsReqIntervalDays" type="number" min="0" max="365" value="0" class="w-16 px-2 py-1.5 rounded-xl bg-card border border-border text-center font-semibold" /><span class="text-slate-400">days <span class="text-[10px]">(0=off, 1=daily, 7=wk)</span></span></div>
+                        </div>
+                    </div>
+                    <div class="flex justify-end pt-1"><button type="submit" id="btnSaveCamsAuto" class="px-3.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-blue-500/40 font-semibold text-blue-300">Save Automation Settings</button></div>
+                </div>
+            </form>
+        </div>
+        <div class="space-y-2 pt-2">
+            <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
             <div class="flex flex-col sm:flex-row gap-2">
-                <button type="button" id="btnRequestCamsCas" onclick="triggerCamsCasRequest()"
-                    class="hidden flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white shadow-md shadow-indigo-950/40 transition">
-                    Request New CAS
-                </button>
-                <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
-                    class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">
-                    Save &amp; Sync Inbox Now
-                </button>
+                <button type="button" id="btnRequestCamsCas" onclick="triggerCamsCasRequest()" class="hidden flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white shadow-md shadow-indigo-950/40 transition">Request New CAS</button>
+                <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()" class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">Save &amp; Sync Inbox Now</button>
             </div>
             <div id="camsBtnSyncHint" class="text-center text-[11px] text-slate-400">Never synced yet</div>
         </div>
-    </form>
+    </div>
+    <div id="casDropCard"
+        ondragenter="handleCasDragOver(event)"
+        ondragover="handleCasDragOver(event)"
+        ondragleave="handleCasDragLeave(event)"
+        ondrop="handleCasFileDrop(event)"
+        class="bg-card border border-border rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-lg transition-colors">
+        <div class="space-y-4">
+            <div class="pb-3 border-b border-border/70">
+                <h2 class="text-base font-bold">Manual CAS PDF Upload</h2>
+                <p class="text-[11px] text-slate-400 mt-0.5">Idempotent SHA-256 deduplication—safe to upload overlapping or historical statements in any order.</p>
+            </div>
+            <form id="casUploadForm" onsubmit="handleCasUpload(event)" class="space-y-3.5 text-xs">
+                <div class="rounded-2xl border border-dashed border-border hover:border-blue-500/60 bg-bg/60 p-3.5 transition">
+                    <label class="block text-slate-300 font-medium mb-1.5">Drag &amp; drop CAS PDF anywhere on this card, or choose file</label>
+                    <input id="casFileInput" type="file" accept="application/pdf" required
+                        class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 bg-card border border-border rounded-xl p-1.5" />
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-slate-400">PDF Password (if encrypted)</label>
+                        <button type="button" onclick="togglePassVisibility('casPdfPass', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
+                    </div>
+                    <input id="casPdfPass" type="password" placeholder="Custom password set during CAS request"
+                        class="w-full px-3.5 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+            </form>
+        </div>
+        <div class="space-y-2 pt-2">
+            <div id="casUploadResult" class="hidden rounded-xl p-3 text-xs border"></div>
+            <button type="submit" form="casUploadForm" id="casUploadBtn"
+                class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">
+                Upload &amp; Reconcile CAS
+            </button>
+            <div class="text-center text-[11px] text-slate-400">Supports Detailed CAMS &amp; KFintech e-CAS statements</div>
+        </div>
+    </div>
+</div>
+<div id="casHistoryWrap" class="w-full bg-card border border-border rounded-2xl p-5 space-y-3 shadow-lg">
+    <div class="flex items-center justify-between gap-2">
+        <div>
+            <h3 class="text-sm font-bold">Imported CAS Statements</h3>
+            <p class="text-[11px] text-slate-400">Audit log of all imported statements with one-click batch rollback</p>
+        </div>
+        <button type="button" onclick="loadCasImportHistory()" class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium text-blue-400">Refresh</button>
+    </div>
+    <div id="casHistoryList" class="text-xs"></div>
 </div>
 
 <div id="casMismatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">

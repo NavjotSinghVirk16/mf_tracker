@@ -2,6 +2,50 @@ import { apiFetch, escHtml, formatUtcToLocal, isReadOnlyView } from './api.js';
 import { loadDashboard } from './overview.js';
 import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
+function setCasDropHighlight(active) {
+    const card = document.getElementById('casDropCard');
+    if (!card) return;
+    card.classList.toggle('border-blue-500', active);
+    card.classList.toggle('bg-blue-950/20', active);
+    card.classList.toggle('ring-2', active);
+    card.classList.toggle('ring-blue-500/40', active);
+}
+
+export function handleCasDragOver(e) {
+    e.preventDefault();
+    if (isReadOnlyView()) return;
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    setCasDropHighlight(true);
+}
+
+export function handleCasDragLeave(e) {
+    const card = document.getElementById('casDropCard');
+    if (card && e.relatedTarget && card.contains(e.relatedTarget)) return;
+    setCasDropHighlight(false);
+}
+
+export function handleCasFileDrop(e) {
+    e.preventDefault();
+    setCasDropHighlight(false);
+    if (isReadOnlyView()) return;
+    const files = e.dataTransfer?.files;
+    const input = document.getElementById('casFileInput');
+    if (!files?.length || !input) return;
+    const pdf = Array.from(files).find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+    if (!pdf) {
+        const resBox = document.getElementById('casUploadResult');
+        if (resBox) {
+            resBox.className = 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+            resBox.textContent = 'Please drop a valid .pdf CAS statement.';
+            resBox.classList.remove('hidden');
+        }
+        return;
+    }
+    const dt = new DataTransfer();
+    dt.items.add(pdf);
+    input.files = dt.files;
+}
+
 export async function exportExcel() {
     const btn = document.getElementById('btnExportXlsx');
     setButtonBusy(btn, true, 'Generating...', '<span>Export .XLSX</span>');
@@ -96,18 +140,45 @@ export async function loadCasImportHistory() {
     const res = await apiFetch('/api/cas/imports');
     if (!res.ok) return;
     const items = await res.json();
-    listEl.innerHTML = items.length === 0
-        ? `<div class="text-slate-500">No CAS statements imported yet.</div>`
-        : items.map(c => `<div class="bg-bg border border-border rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div class="min-w-0">
-                <div class="font-semibold text-slate-200 truncate">${escHtml(c.file_name || `CAS Import #${c.id}`)}</div>
-                <div class="text-[11px] text-slate-400">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)} • <b>${c.active_tx_count}</b> linked tx(s) • ${escHtml(formatUtcToLocal(c.imported_at))}</div>
-            </div>
-            <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(c.file_name || `Import #${c.id}`)}')"
-                class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium shrink-0">
-                Undo Import
-            </button>
-        </div>`).join('');
+    const pipeVaultMeta = document.getElementById('pipeVaultMeta');
+    const pipeVaultBadge = document.getElementById('pipeVaultBadge');
+    if (pipeVaultMeta) {
+        pipeVaultMeta.textContent = items.length > 0
+            ? `Last: ${formatUtcToLocal(items[0].imported_at)}`
+            : 'No statements imported yet';
+    }
+    if (pipeVaultBadge) {
+        pipeVaultBadge.textContent = `${items.length} batch${items.length === 1 ? '' : 'es'}`;
+    }
+    if (items.length === 0) {
+        listEl.innerHTML = `<div class="rounded-xl bg-bg border border-border p-4 text-center text-slate-500">No CAS statements imported yet.</div>`;
+        return;
+    }
+    listEl.innerHTML = `<div data-pingpong="reset" class="w-full max-w-full overflow-x-auto no-scrollbar border border-border rounded-xl">
+        <table class="w-full text-left text-xs whitespace-nowrap">
+            <thead class="bg-bg text-slate-400 border-b border-border">
+                <tr>
+                    <th class="px-3.5 py-2.5">Statement File</th>
+                    <th class="px-3.5 py-2.5">Period Covered</th>
+                    <th class="px-3.5 py-2.5">Linked Txns</th>
+                    <th class="px-3.5 py-2.5">Imported</th>
+                    <th class="px-3.5 py-2.5 text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-border/60">${items.map(c => `<tr>
+                <td class="px-3.5 py-2.5 font-semibold text-slate-200">${escHtml(c.file_name || `CAS Import #${c.id}`)}</td>
+                <td class="px-3.5 py-2.5 font-mono text-[11px] text-slate-300">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)}</td>
+                <td class="px-3.5 py-2.5"><b>${c.active_tx_count}</b> linked <span class="text-slate-500">(${c.skipped_count} dup)</span></td>
+                <td class="px-3.5 py-2.5 text-slate-400">${escHtml(formatUtcToLocal(c.imported_at))}</td>
+                <td class="px-3.5 py-2.5 text-right">
+                    <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(c.file_name || `Import #${c.id}`)}')"
+                        class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium">
+                        Undo Import
+                    </button>
+                </td>
+            </tr>`).join('')}</tbody>
+        </table>
+    </div>`;
 }
 
 export async function undoSpecificCasImport(id, label) {
