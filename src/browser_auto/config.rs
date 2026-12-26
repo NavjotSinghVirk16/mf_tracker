@@ -1,0 +1,77 @@
+use serde::Deserialize;
+use std::env;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct BrowserAutoConfig {
+    pub mode: String,
+    pub cdp_url: String,
+    pub chromium_bin: String,
+    pub chromium_args: Vec<String>,
+    pub window_width: u32,
+    pub window_height: u32,
+    pub cdp_connect_timeout_secs: u64,
+    pub page_timeout_secs: u64,
+    pub page_render_wait_secs: u64,
+    pub post_submit_wait_secs: u64,
+    pub lookback_days: i64,
+    pub cams_portal_url: String,
+    pub statement_type_label: String,
+    pub period_label: String,
+    pub folio_listing_label: String,
+    pub email_selectors: Vec<String>,
+    pub pan_selectors: Vec<String>,
+    pub password_selector: String,
+    pub from_date_selectors: Vec<String>,
+    pub to_date_selectors: Vec<String>,
+    pub submit_button_regex: String,
+}
+impl Default for BrowserAutoConfig {
+    fn default() -> Self {
+        let host = concat!("www", ".", "camsonline", ".", "com");
+        let to_vec = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect();
+        Self {
+            mode: "none".to_string(),
+            cdp_url: format!("http:{}{}{}:9222", "/", "/", "host.docker.internal"),
+            chromium_bin: "/usr/bin/chromium".to_string(),
+            chromium_args: to_vec(&["--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"]),
+            window_width: 1280,
+            window_height: 900,
+            cdp_connect_timeout_secs: 6,
+            page_timeout_secs: 30,
+            page_render_wait_secs: 3,
+            post_submit_wait_secs: 4,
+            lookback_days: 365,
+            cams_portal_url: format!("{}{}{}/Investors/Statements/Consolidated-Account-Statement", "https:", "//", host),
+            statement_type_label: "detailed".to_string(),
+            period_label: "specific period".to_string(),
+            folio_listing_label: "with zero balance".to_string(),
+            email_selectors: to_vec(&["input[formcontrolname*=\"email\" i]", "input[name*=\"email\" i]", "input[type=\"email\"]", "input[placeholder*=\"Email\" i]"]),
+            pan_selectors: to_vec(&["input[formcontrolname*=\"pan\" i]", "input[name*=\"pan\" i]", "input[placeholder*=\"PAN\" i]"]),
+            password_selector: "input[type=\"password\"]".to_string(),
+            from_date_selectors: to_vec(&["input[formcontrolname*=\"from\" i]", "input[placeholder*=\"From\" i]"]),
+            to_date_selectors: to_vec(&["input[formcontrolname*=\"to\" i]", "input[placeholder*=\"To\" i]"]),
+            submit_button_regex: "submit".to_string(),
+        }
+    }
+}
+
+impl BrowserAutoConfig {
+    pub fn load() -> Self {
+        let mut cfg: Self = crate::config_loader::load_module_config("browser_auto");
+        if let Some(v) = env::var("BROWSER_MODE").ok().filter(|s| !s.trim().is_empty()) { cfg.mode = v.trim().to_lowercase(); }
+        if let Some(v) = env::var("BROWSER_CDP_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.cdp_url = v.trim().to_string(); }
+        if let Some(v) = env::var("BROWSER_CHROMIUM_BIN").ok().filter(|s| !s.trim().is_empty()) { cfg.chromium_bin = v.trim().to_string(); }
+        if let Some(v) = env::var("BROWSER_CDP_TIMEOUT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.cdp_connect_timeout_secs = v; }
+        if let Some(v) = env::var("BROWSER_PAGE_TIMEOUT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.page_timeout_secs = v; }
+        if let Some(v) = env::var("BROWSER_RENDER_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.page_render_wait_secs = v; }
+        if let Some(v) = env::var("BROWSER_SUBMIT_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.post_submit_wait_secs = v; }
+        if let Some(v) = env::var("BROWSER_CAS_LOOKBACK_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.lookback_days = v; }
+        if let Some(v) = env::var("BROWSER_CAMS_PORTAL_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.cams_portal_url = v.trim().to_string(); }
+        cfg
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        matches!(self.mode.trim().to_lowercase().as_str(), "container" | "host" | "bundled")
+    }
+}

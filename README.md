@@ -41,6 +41,7 @@ Precedence order (highest wins): **1. `.env` Environment Variables** $\rightarro
 | **`portfolio.json`** | `PORTFOLIO_*` | `default_sec_112a_limit` (`125000.0`), `equity_ltcg_months` (`12`), `debt_cutoff_date` (`"2023-04-01"`), `ltcg_reform_date` (`"2024-07-23"`), `legacy_ltcg_months` (`36`), `post_reform_ltcg_months` (`24`), `reversal_match_window_days` (`15`), `reversal_keywords`, `active_units_epsilon` (`0.0001`), `default_tx_days` (`30`), `xirr_max_iters` (`35`), `xirr_initial_guesses`, `xlsx_sheet_name` (`"Portfolio Ledger"`) |
 | **`cas_ingest.json`** | `CAS_*` | `max_upload_mb` (`25`), `casparser_bin` (`"/opt/casparser/bin/casparser"`), `history_limit` (`25`), `reconciliation_tolerance` (`0.001`), `equity_keywords`, `debt_keywords`, `hybrid_keywords`, `date_formats` |
 | **`admin_ops.json`** | `ADMIN_*` | `max_sql_rows` (`500`), `default_log_filter` (`"mf_tracker=trace,tower_http=debug"`) |
+| **`browser_auto.json`** | `BROWSER_*` | `mode` (`"none"` \| `"container"` \| `"host"` \| `"bundled"`), `cdp_url`, `chromium_bin` (`"/usr/bin/chromium"`), `chromium_args`, `window_width` (`1280`), `window_height` (`900`), `cdp_connect_timeout_secs` (`6`), `page_timeout_secs` (`30`), `page_render_wait_secs` (`3`), `post_submit_wait_secs` (`4`), `lookback_days` (`365`), `cams_portal_url`, portal labels & CSS selectors |
 | **`cams_automation.json`** | `CAMS_*` | `enabled` (`true`, hot-toggleable in Admin UI), `imap_host` (`"imap.gmail.com"`), `imap_port` (`993`), `imap_mailbox` (`"INBOX"`), `sender_filter` (`"donotreply@camsonline.com"`), `unseen_only` (`true`), `default_attachment_name` (`"cams_cas.pdf"`), `subject_filter`, `dry_run_no_mark_seen` (`false`), `poll_interval_secs` (`900`) |
 
 ## Environment Variables Reference (`.env`)
@@ -96,6 +97,16 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `CAMS_IMAP_DRY_RUN` | `true` \| `false` | `false` | `true` processes attachments without marking matched emails as `\Seen`. |
 | `CAMS_POLL_INTERVAL_SECS` | Positive integer (seconds) | `900` | Sleep interval between background IMAP polling sweeps (`900` = 15 minutes). |
 | `CAMS_DEFAULT_ATTACHMENT` | Filename (`*.pdf`) | `cams_cas.pdf` | Fallback filename if an email's PDF MIME part omits `filename=`. |
+| `INSTALL_CHROMIUM` | `true` \| `false` | `false` | Docker build arg: installs `chromium` inside the image only when `true` (for `BROWSER_MODE=bundled`). |
+| `BROWSER_MODE` | `none` \| `container` \| `host` \| `bundled` | `none` | Selects browser automation mode (`none` hides the **Request New CAS** button in the UI). |
+| `BROWSER_CDP_URL` | HTTP or WS endpoint (`host:port`) | Local Docker host port `9222` | Remote DevTools endpoint used when `BROWSER_MODE` is `container` or `host`. |
+| `BROWSER_CHROMIUM_BIN` | Executable path | `/usr/bin/chromium` | Local Chromium binary path used when `BROWSER_MODE=bundled`. |
+| `BROWSER_CDP_TIMEOUT_SECS` | Positive integer (seconds) | `6` | Connection timeout when discovering the remote browser's WebSocket endpoint. |
+| `BROWSER_PAGE_TIMEOUT_SECS` | Positive integer (seconds) | `30` | Maximum page load timeout for automated browser sessions. |
+| `BROWSER_RENDER_WAIT_SECS` | Positive integer (seconds) | `3` | Wait time after navigation for SPA form controls to render before filling fields. |
+| `BROWSER_SUBMIT_WAIT_SECS` | Positive integer (seconds) | `4` | Post-submit wait time to read confirmation or reCAPTCHA feedback from the portal. |
+| `BROWSER_CAS_LOOKBACK_DAYS` | Positive integer (days) | `365` | Rolling lookback window in days used for the **Specific Period** CAMS CAS request. |
+| `BROWSER_CAMS_PORTAL_URL` | Portal URL | CAMS CAS portal path | Target CAMS Consolidated Account Statement portal URL. |
 
 
 ## Developer Architecture Guide
@@ -118,7 +129,8 @@ mf_tracker/
 │   ├── portfolio/      # FIFO engine, Indian tax rules, rolling XIRR, ledger CRUD & XLSX export
 │   ├── cas_ingest/     # casparser subprocess adapter, identity mismatch guard & deduplication
 │   ├── admin_ops/      # Admin SQL console, WAL checkpoint & hot-reload RUST_LOG switcher
-│   └── cams_automation/# Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
+│   ├── cams_automation/# Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
+│   └── browser_auto/   # Pure-Rust CDP browser automation (none/container/host/bundled modes)
 └── static/           # Zero-build frontend (index.html, lazy partials/, modular ES js/)
 ```
 

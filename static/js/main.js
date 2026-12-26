@@ -11,7 +11,7 @@ import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGrou
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
 import { exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import.js';
-import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './cams-auto.js';
+import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './cams-auto.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag } from './admin.js';
 import { initPingPongScroller } from './pingpong-scroll.js';
@@ -26,7 +26,7 @@ async function ensurePartialLoaded(tab) {
         return;
     }
     mfLog.debug('UI', `Fetching lazy HTML partial: /partials/${tab}.html`);
-    const res = await fetch(`/partials/${tab}.html?v=4`);
+    const res = await fetch(`/partials/${tab}.html?v=5`);
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);
@@ -95,7 +95,7 @@ Object.assign(window, {
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport,
-    handleSaveCamsAuto, triggerCamsInboxSyncNow, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge,
+    handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge,
     handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag,

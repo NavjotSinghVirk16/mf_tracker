@@ -16,6 +16,9 @@ services:
       dockerfile: Dockerfile
       args:
         VERSION: ${APP_VERSION:-latest}
+        INSTALL_CHROMIUM: ${INSTALL_CHROMIUM:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     logging: *syslog
     env_file:

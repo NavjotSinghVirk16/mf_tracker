@@ -23,6 +23,13 @@ RUN apt-get update \
     && /opt/casparser/bin/pip install --no-cache-dir casparser \
     && rm -rf /var/lib/apt/lists/*
 
+# Optional Layer: Install Chromium ONLY when INSTALL_CHROMIUM=true (CAMS_BROWSER_MODE=bundled)
+ARG INSTALL_CHROMIUM=false
+RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends chromium \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 COPY --chmod=755 entrypoint.sh /app/entrypoint.sh
 
 # Layer 2: Downloads binary + static.tar.gz into /app/default_static (~2s on version bump)

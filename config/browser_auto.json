@@ -1,0 +1,41 @@
+{
+  "mode": "none",
+  "cdp_url": "http://host.docker.internal:9222",
+  "chromium_bin": "/usr/bin/chromium",
+  "chromium_args": [
+    "--disable-dev-shm-usage",
+    "--disable-blink-features=AutomationControlled"
+  ],
+  "window_width": 1280,
+  "window_height": 900,
+  "cdp_connect_timeout_secs": 6,
+  "page_timeout_secs": 30,
+  "page_render_wait_secs": 3,
+  "post_submit_wait_secs": 4,
+  "lookback_days": 365,
+  "cams_portal_url": "https://www.camsonline.com/Investors/Statements/Consolidated-Account-Statement",
+  "statement_type_label": "detailed",
+  "period_label": "specific period",
+  "folio_listing_label": "with zero balance",
+  "email_selectors": [
+    "input[formcontrolname*=\"email\" i]",
+    "input[name*=\"email\" i]",
+    "input[type=\"email\"]",
+    "input[placeholder*=\"Email\" i]"
+  ],
+  "pan_selectors": [
+    "input[formcontrolname*=\"pan\" i]",
+    "input[name*=\"pan\" i]",
+    "input[placeholder*=\"PAN\" i]"
+  ],
+  "password_selector": "input[type=\"password\"]",
+  "from_date_selectors": [
+    "input[formcontrolname*=\"from\" i]",
+    "input[placeholder*=\"From\" i]"
+  ],
+  "to_date_selectors": [
+    "input[formcontrolname*=\"to\" i]",
+    "input[placeholder*=\"To\" i]"
+  ],
+  "submit_button_regex": "submit"
+}

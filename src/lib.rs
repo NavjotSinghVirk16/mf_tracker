@@ -1,5 +1,6 @@
 pub mod admin_ops;
 pub mod auth;
+pub mod browser_auto;
 pub mod cams_automation;
 pub mod cas_ingest;
 pub mod config;
@@ -20,5 +21,6 @@ pub fn build_api_router(shared_state: AppState) -> Router {
         .merge(crate::portfolio::router())
         .merge(crate::cas_ingest::router())
         .nest("/api/cams-auto", crate::cams_automation::router())
+        .nest("/api/browser", crate::browser_auto::router())
         .with_state(shared_state)
 }

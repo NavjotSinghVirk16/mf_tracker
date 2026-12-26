@@ -110,10 +110,16 @@
 
         <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
         <div class="space-y-1.5">
-            <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
-                class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">
-                Save &amp; Sync Inbox Now
-            </button>
+            <div class="flex flex-col sm:flex-row gap-2">
+                <button type="button" id="btnRequestCamsCas" onclick="triggerCamsCasRequest()"
+                    class="hidden flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white shadow-md shadow-indigo-950/40 transition">
+                    Request New CAS
+                </button>
+                <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
+                    class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">
+                    Save &amp; Sync Inbox Now
+                </button>
+            </div>
             <div id="camsBtnSyncHint" class="text-center text-[11px] text-slate-400">Never synced yet</div>
         </div>
     </form>

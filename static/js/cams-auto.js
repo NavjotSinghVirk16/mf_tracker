@@ -61,20 +61,23 @@ export function toggleCamsAutomationDrawer() {
 }
 
 export async function loadCamsAutoSettings() {
-    const [res, meRes, statsRes] = await Promise.all([
+    const [res, meRes, statsRes, browserRes] = await Promise.all([
         apiFetch('/api/cams-auto/settings'),
         apiFetch('/api/auth/me').catch(() => null),
         apiFetch('/api/portfolio/stats').catch(() => null),
+        apiFetch('/api/browser/status').catch(() => null),
     ]);
     if (!res.ok) return;
     const d = await res.json();
     const me = meRes?.ok ? await meRes.json() : {};
     const stats = statsRes?.ok ? await statsRes.json() : {};
+    const browserSt = browserRes?.ok ? await browserRes.json() : { enabled: false };
     const dbPan = (stats.folios || []).map(f => (f.pan || '').trim()).find(Boolean) || '';
     const dbEmail = (me.email || '').trim();
 
     const autoAllowed = Boolean(d.server_auto_enabled);
     document.getElementById('btnToggleCamsDrawer')?.classList.toggle('hidden', !autoAllowed);
+    document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !browserSt.enabled);
     if (!autoAllowed) {
         document.getElementById('camsAutomationDrawer')?.classList.add('hidden');
         document.getElementById('camsAutoEnabled').checked = false;
@@ -186,4 +189,30 @@ export function syncMaxEmailsHint() {
     const n = Math.max(1, parseInt(document.getElementById('camsMaxEmails')?.value, 10) || 1);
     const el = document.getElementById('camsMaxEmailsHint');
     if (el) el.textContent = n === 1 ? 'Latest only' : `Last ${n} emails`;
+}
+
+export async function triggerCamsCasRequest() {
+    const box = document.getElementById('camsAutoStatusBox');
+    const btn = document.getElementById('btnRequestCamsCas');
+    const email = document.getElementById('camsImapUser').value.trim();
+    const pan = document.getElementById('camsPanInput').value.trim().toUpperCase();
+    const pdf_password = document.getElementById('camsPdfPwd').value.trim();
+    setButtonBusy(btn, true, 'Requesting CAS...', 'Request New CAS');
+    showBoxSpinner(box, 'Submitting Detailed CAS request on CAMS portal...');
+    try {
+        if (email) await persistCamsSettingsFromForm();
+        const res = await apiFetch('/api/browser/cams-cas-request', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, pan, pdf_password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `CAS request failed (HTTP ${res.status})`);
+        box.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
+        box.textContent = data.message || 'CAMS CAS request submitted.';
+        box.classList.remove('hidden');
+    } catch (err) {
+        box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+        box.textContent = err.message;
+        box.classList.remove('hidden');
+    } finally { setButtonBusy(btn, false, '', 'Request New CAS'); }
 }

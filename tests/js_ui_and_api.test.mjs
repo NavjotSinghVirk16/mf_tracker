@@ -96,4 +96,55 @@ test('ui-spinner & toast: preserves idle button HTML and caps toast stack at 2',
     assert.equal(host.children.length, 2);
 });
 
+test('cams-auto: toggles Request New CAS button from /api/browser/status and submits CAS request', async () => {
+    const mkClasses = (init = []) => {
+        const set = new Set(init);
+        return {
+            toggle: (c, force) => (force === undefined ? (set.has(c) ? set.delete(c) : set.add(c)) : (force ? set.add(c) : set.delete(c))),
+            add: (c) => set.add(c),
+            remove: (c) => set.delete(c),
+            contains: (c) => set.has(c),
+        };
+    };
+    const mkEl = (extra = {}) => ({ value: '', textContent: '', innerHTML: '', className: '', checked: false, dataset: {}, classList: mkClasses(['hidden']), ...extra });
+    const els = new Map([
+        ['btnRequestCamsCas', mkEl()], ['btnToggleCamsDrawer', mkEl()], ['camsAutomationDrawer', mkEl()],
+        ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl()], ['camsImapPort', mkEl()],
+        ['camsImapUser', mkEl({ value: 'navjot@example.com' })], ['camsImapMailbox', mkEl()],
+        ['camsUnseenOnly', mkEl()], ['camsMaxEmails', mkEl({ value: '1' })], ['camsSubjectFilter', mkEl()],
+        ['camsPanInput', mkEl({ value: 'abcde1234f' })], ['camsAppPwd', mkEl()],
+        ['camsPdfPwd', mkEl({ value: 'MyCasPwd1!' })], ['camsVaultPwd', mkEl()],
+        ['camsAutoStatusBox', mkEl()], ['camsLastSyncMeta', mkEl()], ['camsBtnSyncHint', mkEl()],
+    ]);
+    globalThis.document = { getElementById: (id) => els.get(id) || null };
+
+    let postedCasBody = null;
+    globalThis.fetch = async (url, opts = {}) => {
+        if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_username: 'navjot@example.com', cams_pan: 'ABCDE1234F' }) };
+        }
+        if (url === '/api/browser/status') {
+            return { ok: true, status: 200, json: async () => ({ enabled: true, mode: 'host' }) };
+        }
+        if (url === '/api/cams-auto/settings' && opts.method === 'POST') {
+            return { ok: true, status: 200, text: async () => '{}' };
+        }
+        if (url === '/api/browser/cams-cas-request') {
+            postedCasBody = JSON.parse(opts.body);
+            return { ok: true, status: 200, json: async () => ({ submitted: true, message: 'CAS request submitted' }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    const { loadCamsAutoSettings, triggerCamsCasRequest } = await import('../static/js/cams-auto.js');
+    await loadCamsAutoSettings();
+    assert.equal(els.get('btnRequestCamsCas').classList.contains('hidden'), false);
+
+    await triggerCamsCasRequest();
+    assert.equal(postedCasBody.email, 'navjot@example.com');
+    assert.equal(postedCasBody.pan, 'ABCDE1234F');
+    assert.equal(postedCasBody.pdf_password, 'MyCasPwd1!');
+    assert.ok(els.get('camsAutoStatusBox').textContent.includes('CAS request submitted'));
+});
+
 test.after(() => process.exit(0));
