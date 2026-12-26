@@ -1,21 +1,44 @@
 import { apiFetch, fmtINR, inrCompact, signClass, mfLog } from './api.js';
 import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js?v=4';
 import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js?v=4';
-import { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics } from './window-metrics.js?v=4';
+import { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, buildVolumeBubbleBuckets, estimateQuadraticTrendCagr } from './window-metrics.js?v=4';
+import { buildCycloneOption } from './cyclone-map.js';
 
 let chartInstance = null;
+let zoomRafId = 0;
+let sliderExpanded = false;
+let sliderShrinkTimer = 0;
+let chartViewMode = localStorage.getItem('mf_chart_mode') || 'combo';
+let cycloneZoomStack = [];
+let cachedActiveFunds = [];
 let chartPeriod = 'ALL';
 let chartInterval = 'daily';
 let chartLeftMetric = 'delta_inr';
 let chartRightMetric = 'portfolio';
 let chartHurdleRate = 12;
+let chartHurdleManual = false;
 let chartOverlays = { tx: false, fy: false, hurdle: false };
+let txBubbleMode = localStorage.getItem('mf_tx_bubble_mode') || 'net';
+let currentZoomRange = Array.of(0, 0);
 let chartStatus = '';
 let selectedIsins = new Set();
 let selectedCategories = new Set();
 let activeChartReqId = 0;
 let currentSeries = [];
 let currentSummary = null;
+
+function updateChartStatusIndicator(status) {
+    const badge = document.getElementById('chartUpdateBadge');
+    const dot = document.getElementById('chartUpdateDot');
+    const txt = document.getElementById('chartUpdateText');
+    if (!badge || !dot || !txt) return;
+    const st = status || 'All Fund Values Updated';
+    const isPartial = st === 'Partial Fund NAV';
+    const isExited = st === 'Exited All';
+    badge.className = `group inline-flex items-center justify-center h-6 min-w-6 px-1.5 hover:px-2.5 active:px-2.5 rounded-full bg-bg border text-[10px] leading-none font-medium transition-all duration-200 select-none shrink-0 ${isPartial ? 'border-amber-500/40 text-amber-300' : (isExited ? 'border-rose-500/40 text-rose-300' : 'border-emerald-500/35 text-emerald-300')}`;
+    dot.className = `w-2 h-2 rounded-full shrink-0 ${isPartial ? 'bg-amber-400' : (isExited ? 'bg-rose-400' : 'bg-emerald-400')}`;
+    txt.textContent = st;
+}
 
 export function resizeChart() {
     if (chartInstance) chartInstance.resize();
@@ -82,7 +105,30 @@ const STATUS_OPTS = [
     { value: 'false', label: 'Exited Only' },
 ];
 
+function syncChartModeUi() {
+    const isCyc = chartViewMode === 'cyclone';
+    const bCombo = document.getElementById('btnModeCombo');
+    const bCyc = document.getElementById('btnModeCyclone');
+    if (bCombo) bCombo.className = !isCyc ? 'px-2 py-0.5 rounded-md bg-blue-600 text-white transition' : 'px-2 py-0.5 rounded-md text-slate-400 hover:text-white transition';
+    if (bCyc) bCyc.className = isCyc ? 'px-2 py-0.5 rounded-md bg-blue-600 text-white transition' : 'px-2 py-0.5 rounded-md text-slate-400 hover:text-white transition';
+    document.getElementById('btnCycloneZoomOut')?.classList.toggle('hidden', !isCyc || cycloneZoomStack.length === 0);
+}
+
+export function setChartViewMode(mode) {
+    chartViewMode = mode === 'cyclone' ? 'cyclone' : 'combo';
+    localStorage.setItem('mf_chart_mode', chartViewMode);
+    syncChartModeUi();
+    if (currentSeries.length) renderComboChart(currentSeries);
+}
+
+export function zoomOutCyclone() {
+    const prev = cycloneZoomStack.pop();
+    syncChartModeUi();
+    if (prev) setChartPeriod(prev, true);
+}
+
 function renderChartDropdowns() {
+    syncChartModeUi();
     const deltaEl = document.getElementById('chDeltaLegendLabel');
     if (deltaEl) deltaEl.textContent = getIntervalDeltaLabel();
     const lSw = document.getElementById('chLeftLegendSwatch');
@@ -99,6 +145,11 @@ function renderChartDropdowns() {
         const b = document.getElementById(id);
         if (b) b.className = chartOverlays[k] ? 'px-1.5 py-0.2 rounded bg-blue-600 text-white font-semibold transition' : 'px-1.5 py-0.2 rounded bg-card text-slate-400 hover:text-white transition';
     });
+    const mBtn = document.getElementById('btnTxBubbleMode');
+    if (mBtn) {
+        mBtn.classList.toggle('hidden', !chartOverlays.tx);
+        mBtn.textContent = txBubbleMode === 'split' ? 'Split' : 'Net';
+    }
     renderSingleSelectOptions({
         listId: 'intervalMenuList', labelId: 'intervalMenuLabel',
         options: INTERVAL_OPTS, selectedValue: chartInterval, onSelectFn: 'setChartInterval'
@@ -149,7 +200,15 @@ export function toggleChartOverlay(key) {
     if (currentSeries.length) renderComboChart(currentSeries);
 }
 
+export function toggleTxBubbleMode() {
+    txBubbleMode = txBubbleMode === 'split' ? 'net' : 'split';
+    localStorage.setItem('mf_tx_bubble_mode', txBubbleMode);
+    renderChartDropdowns();
+    if (currentSeries.length) renderComboChart(currentSeries);
+}
+
 export function setChartHurdleRate(val) {
+    chartHurdleManual = true;
     chartHurdleRate = Math.max(1, Math.min(50, Number(val) || 12));
     chartOverlays.hurdle = true;
     renderChartDropdowns();
@@ -191,6 +250,7 @@ export function resetChartFilters() {
     selectedIsins.clear();
     selectedCategories.clear();
     chartStatus = '';
+    chartHurdleManual = false;
     setChartPeriod('ALL');
 }
 
@@ -211,8 +271,10 @@ export function clearSelectedChartCategories() {
     loadChartData();
 }
 
-export function setChartPeriod(p) {
+export function setChartPeriod(p, fromBack = false) {
+    if (!fromBack) cycloneZoomStack = [];
     chartPeriod = p;
+    syncChartModeUi();
     document.querySelectorAll('.period-btn').forEach(b => {
         b.className = b.dataset.period === p
             ? 'period-btn px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium bg-blue-600 text-white'
@@ -251,7 +313,8 @@ export async function loadChartData() {
 
     const isClientAgg = ['quarterly', 'half_yearly', 'annual'].includes(chartInterval);
     const params = new URLSearchParams();
-    if (chartPeriod && chartPeriod !== 'ALL') params.set('period', chartPeriod);
+    const apiPeriod = chartPeriod === '1D' ? '1W' : chartPeriod;
+    if (apiPeriod && apiPeriod !== 'ALL') params.set('period', apiPeriod);
     params.set('interval', isClientAgg ? 'daily' : chartInterval);
     if (selectedCategories.size > 0) params.set('category', Array.from(selectedCategories).join(','));
     if (chartStatus) params.set('active_only', chartStatus);
@@ -288,12 +351,20 @@ export async function loadChartData() {
     }
 
     const tAgg = performance.now();
-    currentSeries = enrichSeriesAnalytics(aggregateSeriesByInterval(data.series || [], chartInterval), chartHurdleRate);
+    const aggSeries = aggregateSeriesByInterval(data.series || [], chartInterval);
+    if (!chartHurdleManual) {
+        chartHurdleRate = estimateQuadraticTrendCagr(aggSeries);
+        const hIn = document.getElementById('chartHurdleRate');
+        if (hIn) hIn.value = chartHurdleRate;
+    }
+    currentSeries = enrichSeriesAnalytics(aggSeries, chartHurdleRate);
     currentSummary = data.summary;
+    currentZoomRange = Array.of(0, Math.max(0, currentSeries.length - 1));
     mfLog.debug('Chart', `Prepared ${currentSeries.length} points from ${(data.series || []).length} raw rows in ${(performance.now() - tAgg).toFixed(1)}ms (total ${(performance.now() - t0).toFixed(1)}ms)`);
-    document.getElementById('chartUpdateBadge').textContent = data.summary.update_status;
+    updateChartStatusIndicator(data.summary.update_status);
     updateSummaryFromRange(0, currentSeries.length - 1);
 
+    cachedActiveFunds = (data.available_funds || []).filter(f => f.is_active);
     const uniqueFunds = new Map();
     data.available_funds.forEach(f => { if (!uniqueFunds.has(f.isin)) uniqueFunds.set(f.isin, f); });
     const fundOpts = Array.from(uniqueFunds.values()).map(f => ({
@@ -314,19 +385,39 @@ function renderComboChart(series) {
     if (!chartInstance) {
         mfLog.debug('Chart', 'Initializing ECharts dark instance');
         chartInstance = echarts.init(dom, 'dark');
+        bindSliderBalloonEvents(dom);
         chartInstance.on('datazoom', () => {
-            const opt = chartInstance.getOption();
-            const dz = opt?.dataZoom?.[0];
-            if (!dz || !currentSeries.length) return;
-            const len = currentSeries.length - 1;
-            const sIdx = dz.startValue != null ? dz.startValue : Math.round(((dz.start ?? 0) / 100) * len);
-            const eIdx = dz.endValue != null ? dz.endValue : Math.round(((dz.end ?? 100) / 100) * len);
-            mfLog.debug('Chart', `DataZoom window updated -> indices [${sIdx}..${eIdx}]`);
-            updateSummaryFromRange(sIdx, eIdx);
+            if (zoomRafId) return;
+            zoomRafId = requestAnimationFrame(() => {
+                zoomRafId = 0;
+                const dz = chartInstance?.getOption()?.dataZoom?.[0];
+                if (!dz || !currentSeries.length) return;
+                const len = currentSeries.length - 1;
+                const sIdx = dz.startValue != null ? dz.startValue : Math.round(((dz.start ?? 0) / 100) * len);
+                const eIdx = dz.endValue != null ? dz.endValue : Math.round(((dz.end ?? 100) / 100) * len);
+                currentZoomRange = Array.of(sIdx, eIdx);
+                updateSummaryFromRange(sIdx, eIdx);
+                if (chartViewMode === 'combo' && chartOverlays.tx) {
+                    chartInstance.setOption({ series: [{ name: 'Tx Volume', data: build3dBubbleData(currentSeries) }] });
+                }
+            });
+        });
+        chartInstance.on('click', (params) => {
+            const drill = params?.data?.drill;
+            if (chartViewMode === 'cyclone' && drill?.period) {
+                cycloneZoomStack.push(chartPeriod);
+                setChartPeriod(drill.period, true);
+            }
         });
     }
 
     const deltaLabel = getIntervalDeltaLabel();
+    if (chartViewMode === 'cyclone') {
+        chartInstance.setOption(buildCycloneOption(series, {
+            period: chartPeriod, leftMetric: chartLeftMetric, deltaLabel, activeFunds: cachedActiveFunds
+        }), true);
+        return;
+    }
     const isLeftPct = chartLeftMetric === 'delta_pct';
     const showInvested = chartRightMetric === 'portfolio';
     const isPct = ['xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric);
@@ -343,14 +434,9 @@ function renderComboChart(series) {
         const val = chartLeftMetric === 'cum_pnl' ? p.profit_loss : (isLeftPct ? p.daily_change_pct : p.daily_change);
         return { value: val, itemStyle: { color: val >= 0 ? '#4ade80' : '#f87171' } };
     });
-    const txPoints = chartOverlays.tx ? series.reduce((acc, p, idx) => {
-        if (Math.abs(p.daily_cashflow || 0) > 0.01) {
-            const isBuy = p.daily_cashflow < 0;
-            const yVal = showInvested ? invested[idx] : rightData[idx];
-            acc.push({ coord: [idx, yVal], itemStyle: { color: isBuy ? '#4ade80' : '#fbbf24' }, value: isBuy ? 'Buy' : 'Sell' });
-        }
-        return acc;
-    }, []) : [];
+    currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
+    const txBubbles = chartOverlays.tx ? build3dBubbleData(series) : [];
+
     const fyLines = chartOverlays.fy ? series.reduce((acc, p, idx) => {
         if (idx > 0 && p.fy !== series[idx - 1].fy) acc.push({ xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } });
         return acc;
@@ -366,8 +452,17 @@ function renderComboChart(series) {
             borderColor: '#2a2f3d',
             textStyle: { color: '#e6e9ef', fontSize: 12 },
             formatter: function (params) {
+                const bItem = params.find(p => p.seriesName === 'Tx Volume' && p.data?.bucket);
                 const pt = series[params[0].dataIndex];
-                return `
+                const bHtml = bItem ? (() => {
+                    const b = bItem.data.bucket;
+                    const win = b.startDate === b.endDate ? b.startDate : `${b.startDate} → ${b.endDate}`;
+                    return `<div style="margin-top:5px;padding-top:4px;border-top:1px solid #2a2f3d;font-size:11px">
+                      <span style="color:#38bdf8;font-weight:600">Volume (${b.count} tx day${b.count === 1 ? '' : 's'}):</span> ${win}<br/>
+                      Bought: <b style="color:#38bdf8">${fmtINR(b.buy)}</b> • Redeemed: <b style="color:#f472b6">${fmtINR(b.sell)}</b>
+                    </div>`;
+                })() : '';
+                return `${bHtml}
                   <div style="font-weight:700;margin-bottom:4px">${pt.date} <span style="color:#94a3b8">(${pt.quarter})</span></div>
                   <div>Current Value: <b style="color:#facc15">${fmtINR(pt.current_value)}</b></div>
                   <div>Invested: <b style="color:#60a5fa">${fmtINR(pt.invested_amount)}</b></div>
@@ -388,20 +483,102 @@ function renderComboChart(series) {
         dataZoom: [
             { type: 'inside', start: 0, end: 100 },
             {
-                type: 'slider', height: 22, bottom: 4, left: 44, right: 46,
-                borderColor: '#2a2f3d', fillerColor: 'rgba(59,130,246,0.25)',
+                type: 'slider', brushSelect: false, height: 20, bottom: 4, left: 44, right: 46,
+                handleSize: '125%', borderColor: '#2a2f3d', fillerColor: 'rgba(59,130,246,0.25)',
                 textStyle: { color: '#f1f5f9', fontWeight: 'bold', fontSize: 10 },
-                handleStyle: { color: '#3b82f6', borderColor: '#93c5fd' },
+                handleStyle: { color: '#3b82f6', borderColor: '#93c5fd', borderWidth: 1.5 },
                 labelFormatter: idx => shortDates[idx] || ''
             }
         ],
         series: [
             { name: 'Period Change', type: 'bar', yAxisIndex: 0, data: dailyChg, barMaxWidth: 8, ...(fyLines.length ? { markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } } : {}) },
-            ...(showInvested ? [{ name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' }, ...(txPoints.length ? { markPoint: { symbol: 'circle', symbolSize: 6, label: { show: false }, data: txPoints } } : {}) }] : []),
+            ...(showInvested ? [{ name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
             ...(showInvested && chartOverlays.hurdle ? [{ name: 'Hurdle', type: 'line', yAxisIndex: 1, data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
-            { name: 'Current Value', type: 'line', yAxisIndex: 1, data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, ...(!showInvested && txPoints.length ? { markPoint: { symbol: 'circle', symbolSize: 6, label: { show: false }, data: txPoints } } : {}), ...(zeroLine.length ? { markLine: { symbol: 'none', silent: true, data: zeroLine } } : {}) }
+            { name: 'Current Value', type: 'line', yAxisIndex: 1, data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, ...(zeroLine.length ? { markLine: { symbol: 'none', silent: true, data: zeroLine } } : {}) },
+            ...(txBubbles.length ? [{ name: 'Tx Volume', type: 'scatter', yAxisIndex: 1, z: 5, animation: false, progressive: 0, data: txBubbles }] : [])
         ]
     }, true);
     mfLog.debug('Chart', `ECharts setOption completed in ${(performance.now() - tRender).toFixed(1)}ms`);
+}
+
+let sliderViscousRaf = 0;
+
+function applySliderHeight(h) {
+    if (!chartInstance || chartViewMode !== 'combo') return;
+    const t = Math.max(0, Math.min(1, (h - 20) / 26));
+    const dz = chartInstance.getOption()?.dataZoom?.[0] || {};
+    const keepRange = dz.startValue != null ? { startValue: dz.startValue, endValue: dz.endValue } : { start: dz.start ?? 0, end: dz.end ?? 100 };
+    chartInstance.setOption({
+        dataZoom: [keepRange, {
+            ...keepRange,
+            height: Math.round(h),
+            handleSize: `${Math.round(125 + 40 * t)}%`,
+            borderColor: t > 0.15 ? '#3b82f6' : '#2a2f3d',
+            backgroundColor: t > 0.05 ? `rgba(15, 17, 23, ${(0.94 * t).toFixed(2)})` : 'transparent',
+            fillerColor: `rgba(59, 130, 246, ${(0.25 + 0.11 * t).toFixed(2)})`,
+            textStyle: { fontSize: t > 0.5 ? 11 : 10 }
+        }]
+    });
+}
+
+function setSliderBalloon(expand) {
+    if (!chartInstance || chartViewMode !== 'combo' || sliderExpanded === expand) return;
+    sliderExpanded = expand;
+    cancelAnimationFrame(sliderViscousRaf);
+    if (expand) { applySliderHeight(46); return; }
+    let curH = 46;
+    const settle = () => {
+        curH += (20 - curH) * 0.22;
+        if (Math.abs(curH - 20) < 0.6) { applySliderHeight(20); return; }
+        applySliderHeight(curH);
+        sliderViscousRaf = requestAnimationFrame(settle);
+    };
+    sliderViscousRaf = requestAnimationFrame(settle);
+}
+
+function bindSliderBalloonEvents(dom) {
+    let pointerActive = false;
+    const inZone = (e) => {
+        const pt = e.touches?.[0] || e;
+        const zone = document.getElementById('sliderTouchZone') || dom;
+        const r = zone.getBoundingClientRect();
+        return pt.clientX >= r.left - 16 && pt.clientX <= r.right + 16 && pt.clientY >= r.top - 12 && pt.clientY <= r.bottom + 16;
+    };
+    const expandNow = () => { clearTimeout(sliderShrinkTimer); cancelAnimationFrame(sliderViscousRaf); setSliderBalloon(true); };
+    const scheduleShrink = (ms = 220) => {
+        clearTimeout(sliderShrinkTimer);
+        sliderShrinkTimer = setTimeout(() => { if (!pointerActive) setSliderBalloon(false); }, ms);
+    };
+    const onDown = (e) => { if (inZone(e)) { pointerActive = true; expandNow(); } };
+    const onUp = () => { if (pointerActive) { pointerActive = false; scheduleShrink(220); } };
+    dom.addEventListener('pointerdown', onDown, { capture: true, passive: true });
+    dom.addEventListener('touchstart', onDown, { capture: true, passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    window.addEventListener('touchend', onUp, { passive: true });
+    dom.addEventListener('pointermove', (e) => {
+        if (pointerActive) { clearTimeout(sliderShrinkTimer); return; }
+        if (e.pointerType === 'mouse') inZone(e) ? expandNow() : (sliderExpanded && scheduleShrink(350));
+    }, { capture: true, passive: true });
+    dom.addEventListener('mouseleave', () => { if (!pointerActive && sliderExpanded) scheduleShrink(250); });
+}
+
+function flatCircleColor(dir, mixed) {
+    if (mixed) return 'rgba(250, 204, 21, 0.34)';
+    return dir === 'buy' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(244, 114, 182, 0.36)';
+}
+
+function build3dBubbleData(series) {
+    const showInv = chartRightMetric === 'portfolio';
+    const yVals = series.map(p => showInv ? p.invested_amount : ({ pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
+    const plotW = Math.max((chartInstance?.getWidth() || 600) - 86, 160);
+    const buckets = buildVolumeBubbleBuckets(series, yVals, { sIdx: currentZoomRange[0], eIdx: currentZoomRange[1], plotWidth: plotW, mode: txBubbleMode });
+    const maxVal = buckets.reduce((m, b) => Math.max(m, b.value), 1);
+    return buckets.map(b => ({
+        value: Array.of(b.idx, b.y, b.value),
+        bucket: b,
+        symbolSize: Math.round(14 + Math.sqrt(b.value / maxVal) * 28),
+        itemStyle: { color: flatCircleColor(b.dir, b.mixed), borderWidth: 0 }
+    }));
 }
 

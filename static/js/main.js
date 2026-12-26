@@ -3,7 +3,8 @@ import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, update
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview.js';
 import { closeFundDrawer, setDrawerTxFilter } from './fund-drawer.js';
 import { cycleKpiDelta } from './fund-deltas.js';
-import { loadChartData, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js';
+import { loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js';
+import { toggleTxBubbleMode } from './chart.js';
 import { toggleMultiSelectMenu } from './multi-select.js';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
 import { loadCapitalGains, switchTaxPane } from './tax.js';
@@ -91,7 +92,8 @@ Object.assign(window, {
     mfLog, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
-    loadChartData, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
+    loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
+    toggleTxBubbleMode,
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport,

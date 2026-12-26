@@ -12,10 +12,16 @@
             <div class="flex items-center gap-1"><span class="text-slate-400">XIRR:</span><span id="chXirr" class="font-bold text-slate-200">0.00%</span></div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-            <span id="chartUpdateBadge"
-                class="hidden lg:inline-flex px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-medium">
-                All Fund Values Updated
-            </span>
+            <div class="flex items-center bg-bg p-0.5 rounded-lg border border-border text-[10px] font-semibold">
+                <button type="button" id="btnModeCombo" onclick="setChartViewMode('combo')" class="px-2 py-0.5 rounded-md bg-blue-600 text-white transition">Combo</button>
+                <button type="button" id="btnModeCyclone" onclick="setChartViewMode('cyclone')" class="px-2 py-0.5 rounded-md text-slate-400 hover:text-white transition">Cyclone</button>
+            </div>
+            <button type="button" id="btnCycloneZoomOut" onclick="zoomOutCyclone()" class="hidden px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-semibold hover:bg-amber-500/25 transition">← Zoom Out</button>
+            <button type="button" id="chartUpdateBadge" aria-label="NAV Update Status"
+                class="group inline-flex items-center justify-center h-6 min-w-6 px-1.5 hover:px-2.5 active:px-2.5 rounded-full bg-bg border border-emerald-500/35 text-[10px] leading-none font-medium text-emerald-300 transition-all duration-200 select-none shrink-0">
+                <span id="chartUpdateDot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                <span id="chartUpdateText" class="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[180px] group-hover:opacity-100 group-hover:ml-1.5 group-active:max-w-[180px] group-active:opacity-100 group-active:ml-1.5 whitespace-nowrap transition-all duration-200">All Fund Values Updated</span>
+            </button>
             <button type="button" id="btnToggleChartMax" onclick="toggleChartMaximize()"
                 class="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-bg hover:bg-cardHover border border-border text-slate-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition"
                 title="Toggle Fullscreen Chart">
@@ -32,6 +38,7 @@
 
     <div class="flex items-center justify-between gap-1 min-w-0">
         <div class="flex items-center gap-0.5 overflow-x-auto no-scrollbar bg-bg p-0.5 rounded-lg border border-border shrink min-w-0">
+            <button onclick="setChartPeriod('1D')" data-period="1D" class="period-btn px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium text-slate-400">1D</button>
             <button onclick="setChartPeriod('1W')" data-period="1W" class="period-btn px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium text-slate-400">1W</button>
             <button onclick="setChartPeriod('1M')" data-period="1M" class="period-btn px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium text-slate-400">1M</button>
             <button onclick="setChartPeriod('3M')" data-period="3M" class="period-btn px-1.5 sm:px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium text-slate-400">3M</button>
@@ -119,11 +126,14 @@
             </div>
             <span class="text-border">|</span>
             <div class="flex items-center gap-1 shrink-0">
-                <button type="button" id="btnOvTx" onclick="toggleChartOverlay('tx')" class="px-1.5 py-0.2 rounded bg-card border border-border text-slate-400 hover:text-white transition" title="Toggle Buy/Sell Markers">Tx</button>
+                <div class="inline-flex items-center rounded bg-card border border-border overflow-hidden">
+                    <button type="button" id="btnOvTx" onclick="toggleChartOverlay('tx')" class="px-1.5 py-0.2 bg-card text-slate-400 hover:text-white transition" title="Toggle Cashflow Volume Circles">Tx</button>
+                    <button type="button" id="btnTxBubbleMode" onclick="toggleTxBubbleMode()" class="hidden px-1.5 py-0.2 text-[9px] text-sky-300 border-l border-border hover:bg-cardHover transition" title="Switch between Net Flow and Separate Buy/Sell Circles">Net</button>
+                </div>
                 <button type="button" id="btnOvFy" onclick="toggleChartOverlay('fy')" class="px-1.5 py-0.2 rounded bg-card border border-border text-slate-400 hover:text-white transition" title="Toggle Financial Year Dividers">FY</button>
                 <div id="ovHurdleWrap" class="inline-flex items-center rounded bg-card border border-border overflow-hidden">
                     <button type="button" id="btnOvHurdle" onclick="toggleChartOverlay('hurdle')" class="px-1.5 py-0.2 text-slate-400 hover:text-white transition" title="Toggle Target CAGR Hurdle Curve">Hurdle</button>
-                    <input id="chartHurdleRate" type="number" step="1" min="1" max="50" value="12" onchange="setChartHurdleRate(this.value)" class="w-7 bg-bg text-center text-[9px] text-amber-300 border-l border-border focus:outline-none" title="Target Annual CAGR %" /><span class="pr-1 text-[9px] text-slate-400">%</span>
+                    <input id="chartHurdleRate" type="number" step="0.5" min="1" max="50" value="12" onchange="setChartHurdleRate(this.value)" class="w-8 bg-bg text-center text-[9px] text-amber-300 border-l border-border focus:outline-none" title="Quadratic Trend Hurdle CAGR % (Editable)" /><span class="pr-1 text-[9px] text-slate-400">%</span>
                 </div>
             </div>
             <span class="text-border">|</span>
@@ -132,6 +142,7 @@
             </div>
         </div>
         <div id="performanceChart" class="w-full h-full"></div>
+        <div id="sliderTouchZone" class="pointer-events-none absolute bottom-0 inset-x-0 h-14 z-10"></div>
         <div id="chartLoadingOverlay"
             class="hidden absolute inset-0 z-10 bg-card/75 backdrop-blur-[2px] rounded-xl flex items-center justify-center">
             <div class="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-bg border border-border text-xs font-medium text-blue-400 shadow-lg">

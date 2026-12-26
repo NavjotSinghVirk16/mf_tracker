@@ -6,7 +6,8 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem
 
 const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc } = await import('../static/js/holdings-filter.js');
 const { sortTxItems, buildAmcTxGroups } = await import('../static/js/tx-sort.js');
-const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics } = await import('../static/js/window-metrics.js');
+const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr } = await import('../static/js/window-metrics.js');
+const { buildCycloneModel } = await import('../static/js/cyclone-map.js');
 const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/api.js');
 
 test('holdings-filter: AMC detection, sorting, custom XIRR & AMC grouping', () => {
@@ -41,6 +42,18 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     const enriched = enrichSeriesAnalytics([{ date: '2026-01-01', invested_amount: 10000, current_value: 12000, daily_cashflow: -10000 }, { date: '2026-07-01', invested_amount: 10000, current_value: 10800, daily_cashflow: 0 }], 12);
     assert.equal(Math.round(enriched[1].drawdownPct), -10);
     assert.equal(enriched[0].wealthMultiple, 1.2);
+    const trendRate = estimateQuadraticTrendCagr([
+        { date: '2024-01-01', invested_amount: 10000, current_value: 10000 },
+        { date: '2025-01-01', invested_amount: 10000, current_value: 11500 },
+        { date: '2026-01-01', invested_amount: 10000, current_value: 13225 },
+    ]);
+    assert.equal(trendRate, 15);
+
+    const cycAll = buildCycloneModel([{ date: '2025-05-10', fy: '2025-26', quarter: '2025 Q2', current_value: 10500, profit_loss: 500, absolute_gain_pct: 5, daily_change: 500, daily_change_pct: 5, daily_cashflow: -10000, xirr: 12 }], 'ALL', 'delta_inr', []);
+    assert.equal(cycAll.angles.length, 12);
+    assert.deepEqual(cycAll.rings, ['FY 2025-26']);
+    const cyc1D = buildCycloneModel([], '1D', 'delta_inr', [{ isin: 'I1', fund_name: 'PPFAS Flexi', current_value: 10000, amount_invested: 8000, unrealised_gain: 2000, unrealised_gain_pct: 25, todays_gain: 120, xirr: 18 }]);
+    assert.equal(cyc1D.cells.length, 2);
 
     const win = computeWindowSummary(series, {}, 0, 2, false);
     assert.equal(win.invested, 5000);
