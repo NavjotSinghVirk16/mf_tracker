@@ -11,12 +11,19 @@ static IMAP_SYNC_LOCK: Semaphore = Semaphore::const_new(1);
 static NEXT_POLL_EPOCH_SECS: AtomicU64 = AtomicU64::new(0);
 
 fn now_epoch_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 pub fn next_poll_in_secs() -> Option<u64> {
     let target = NEXT_POLL_EPOCH_SECS.load(Ordering::Relaxed);
-    if target == 0 { None } else { Some(target.saturating_sub(now_epoch_secs())) }
+    if target == 0 {
+        None
+    } else {
+        Some(target.saturating_sub(now_epoch_secs()))
+    }
 }
 
 /// Spawn once in `main.rs` via: `tokio::spawn(cams_automation::start_background_poller(tx));`
@@ -38,10 +45,22 @@ pub async fn start_background_poller(events_tx: broadcast::Sender<String>) {
         }
         if let Ok(records) = store::list_enabled_records() {
             for rec in records {
+                if !rec.enabled {
+                    continue;
+                }
                 let u_cfg = cfg.for_user_record(&rec);
                 match run_imap_sync(&u_cfg).await {
                     Ok(rep) => {
-                        store::record_sync_outcome(&rec.user_id, &format!("Auto: {} PDF(s), {} txns ({} new), {} err(s)", rep.pdfs_processed, rep.total_parsed, rep.inserted_count, rep.errors.len()));
+                        store::record_sync_outcome(
+                            &rec.user_id,
+                            &format!(
+                                "Auto: {} PDF(s), {} txns ({} new), {} err(s)",
+                                rep.pdfs_processed,
+                                rep.total_parsed,
+                                rep.inserted_count,
+                                rep.errors.len()
+                            ),
+                        );
                         if !rep.errors.is_empty() {
                             let ev = serde_json::json!({ "kind": "cams_sync_error", "user_id": rec.user_id, "message": format!("CAMS IMAP sync warning: {}", rep.errors.join("; ")) });
                             let _ = events_tx.send(ev.to_string());

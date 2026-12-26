@@ -62,23 +62,28 @@ export function toggleCamsAutomationDrawer() {
 }
 
 export async function loadCamsAutoSettings() {
-    const [res, meRes, statsRes, browserRes] = await Promise.all([
+    const [res, meRes, statsRes, browserRes, bSchedRes] = await Promise.all([
         apiFetch('/api/cams-auto/settings'),
         apiFetch('/api/auth/me').catch(() => null),
         apiFetch('/api/portfolio/stats').catch(() => null),
         apiFetch('/api/browser/status').catch(() => null),
+        apiFetch('/api/browser/schedule').catch(() => null),
     ]);
     if (!res.ok) return;
     const d = await res.json();
     const me = meRes?.ok ? await meRes.json() : {};
     const stats = statsRes?.ok ? await statsRes.json() : {};
     const browserSt = browserRes?.ok ? await browserRes.json() : { enabled: false };
+    const bSched = bSchedRes?.ok ? await bSchedRes.json() : { interval_days: 0 };
     const dbPan = (stats.folios || []).map(f => (f.pan || '').trim()).find(Boolean) || '';
     const dbEmail = (me.email || '').trim();
 
     const autoAllowed = Boolean(d.server_auto_enabled);
     document.getElementById('btnToggleCamsDrawer')?.classList.toggle('hidden', !autoAllowed);
     document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !browserSt.enabled);
+    document.getElementById('camsAutoReqIntervalWrap')?.classList.toggle('hidden', !browserSt.enabled);
+    const reqDaysEl = document.getElementById('camsReqIntervalDays');
+    if (reqDaysEl) reqDaysEl.value = bSched.interval_days ?? 0;
     if (!autoAllowed) {
         document.getElementById('camsAutomationDrawer')?.classList.add('hidden');
         document.getElementById('camsAutoEnabled').checked = false;
@@ -128,10 +133,18 @@ async function persistCamsSettingsFromForm() {
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
         vault_password: document.getElementById('camsVaultPwd').value.trim() || null,
     };
+    const reqDays = Math.max(0, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || 0);
     const res = await apiFetch('/api/cams-auto/settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await res.text() || 'Failed saving CAMS settings');
+    if (!document.getElementById('camsAutoReqIntervalWrap')?.classList.contains('hidden')) {
+        const bRes = await apiFetch('/api/browser/schedule', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ interval_days: reqDays, vault_password: payload.vault_password }),
+        });
+        if (!bRes.ok) throw new Error(await bRes.text() || 'Failed saving CAS request schedule');
+    }
     ['camsAppPwd', 'camsPdfPwd', 'camsVaultPwd'].forEach(id => { document.getElementById(id).value = ''; });
 }
 
@@ -215,8 +228,11 @@ export async function triggerCamsCasRequest() {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `CAS request failed (HTTP ${res.status})`);
+        if (data.submitted) await loadCamsAutoSettings();
         box.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        box.textContent = data.message || 'CAMS CAS request submitted.';
+        box.textContent = data.submitted
+            ? `${data.message} Auto-IMAP fetch scheduled in 5 minutes.`
+            : (data.message || 'CAMS CAS request completed.');
         box.classList.remove('hidden');
     } catch (err) {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';

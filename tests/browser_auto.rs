@@ -70,7 +70,18 @@ async fn test_browser_driver_validation_and_cdp_endpoint_discovery() {
         pdf_password: "secret".into(),
         from_date: None,
         to_date: None,
+        dry_run: None,
     };
     let err_pan = submit_cams_portal_form(&missing_bin_cfg, &bad_req).await.err().unwrap();
     assert!(err_pan.contains("10-character PAN"));
+
+    use chrono::{TimeZone, Utc};
+    use chrono_tz::Asia::Kolkata;
+    use mf_tracker::browser_auto::{repository::schedule_store::BrowserScheduleRecord, services::scheduler::is_schedule_due_at};
+    let mut srec = BrowserScheduleRecord { user_id: "u1".into(), interval_days: 1, vault_password: "pw".into(), last_requested_at: None, last_status: None };
+    let t_pm = Kolkata.with_ymd_and_hms(2026, 12, 26, 16, 10, 0).unwrap().with_timezone(&Utc);
+    assert!(is_schedule_due_at(&srec, t_pm, 8, 0), "1st run must be immediate");
+    srec.last_requested_at = Some("2026-12-26 10:40:00".into()); // 16:10 IST
+    assert!(!is_schedule_due_at(&srec, Kolkata.with_ymd_and_hms(2026, 12, 27, 7, 59, 0).unwrap().with_timezone(&Utc), 8, 0));
+    assert!(is_schedule_due_at(&srec, Kolkata.with_ymd_and_hms(2026, 12, 27, 8, 0, 0).unwrap().with_timezone(&Utc), 8, 0));
 }

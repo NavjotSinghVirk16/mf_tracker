@@ -59,6 +59,7 @@ async fn get_internal_cas_creds_handler(headers: HeaderMap) -> Result<Json<serde
     }.into())
 }
 
+
 async fn get_admin_feature_handler(headers: HeaderMap) -> Result<Json<CamsFeatureState>, (StatusCode, String)> {
     let (_, is_admin) = resolve_caller_identity(&headers).await?;
     if !is_admin { return Err((StatusCode::FORBIDDEN, "Administrator privileges required".into())); }

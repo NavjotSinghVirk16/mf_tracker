@@ -17,6 +17,10 @@ pub struct BrowserAutoConfig {
     pub page_render_wait_secs: u64,
     pub post_submit_wait_secs: u64,
     pub lookback_days: i64,
+    pub request_ist_hour: u32,
+    pub request_ist_minute: u32,
+    pub poll_interval_secs: u64,
+    pub post_request_sync_delay_secs: u64,
     pub cams_portal_url: String,
     pub statement_type_label: String,
     pub period_label: String,
@@ -46,6 +50,10 @@ impl Default for BrowserAutoConfig {
             page_render_wait_secs: 3,
             post_submit_wait_secs: 4,
             lookback_days: 365,
+            request_ist_hour: 8,
+            request_ist_minute: 0,
+            poll_interval_secs: 900,
+            post_request_sync_delay_secs: 300,
             cams_portal_url: format!("{}{}{}/Investors/Statements/Consolidated-Account-Statement", "https:", "//", host),
             statement_type_label: "detailed".to_string(),
             period_label: "specific period".to_string(),
@@ -79,6 +87,10 @@ impl BrowserAutoConfig {
         if let Some(v) = env::var("BROWSER_RENDER_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.page_render_wait_secs = v; }
         if let Some(v) = env::var("BROWSER_SUBMIT_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.post_submit_wait_secs = v; }
         if let Some(v) = env::var("BROWSER_CAS_LOOKBACK_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.lookback_days = v; }
+        if let Some(v) = env::var("BROWSER_REQUEST_IST_HOUR").ok().and_then(|s| s.parse::<u32>().ok()).filter(|&h| h < 24) { cfg.request_ist_hour = v; }
+        if let Some(v) = env::var("BROWSER_REQUEST_IST_MINUTE").ok().and_then(|s| s.parse::<u32>().ok()).filter(|&m| m < 60) { cfg.request_ist_minute = v; }
+        if let Some(v) = env::var("BROWSER_POLL_INTERVAL_SECS").ok().and_then(|s| s.parse().ok()) { cfg.poll_interval_secs = v; }
+        if let Some(v) = env::var("BROWSER_POST_REQUEST_DELAY_SECS").ok().and_then(|s| s.parse().ok()) { cfg.post_request_sync_delay_secs = v; }
         if let Some(v) = env::var("BROWSER_CAMS_PORTAL_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.cams_portal_url = v.trim().to_string(); }
         cfg
     }

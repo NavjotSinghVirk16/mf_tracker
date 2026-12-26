@@ -98,11 +98,14 @@ fn open_store_db() -> Result<Connection, String> {
             imap_mailbox TEXT NOT NULL DEFAULT 'INBOX', unseen_only INTEGER NOT NULL DEFAULT 1, max_emails_to_fetch INTEGER NOT NULL DEFAULT 1,
             subject_filter TEXT NOT NULL DEFAULT '', cams_pan TEXT NOT NULL DEFAULT '',
             cas_pdf_password TEXT NOT NULL DEFAULT '', vault_password TEXT NOT NULL DEFAULT '',
+            request_interval_days INTEGER NOT NULL DEFAULT 0, last_cas_request_at TEXT,
             last_sync_at TEXT, last_sync_status TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );"
     ).map_err(|e| format!("Schema init failed: {e}"))?;
     let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN unseen_only INTEGER NOT NULL DEFAULT 1;", []);
     let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN max_emails_to_fetch INTEGER NOT NULL DEFAULT 1;", []);
+    let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN request_interval_days INTEGER NOT NULL DEFAULT 0;", []);
+    let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN last_cas_request_at TEXT;", []);
     Ok(conn)
 }
 fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserCamsRecord> {

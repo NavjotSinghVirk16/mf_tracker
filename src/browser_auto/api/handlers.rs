@@ -3,7 +3,7 @@ use axum::{Json, http::{HeaderMap, StatusCode, header}};
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct BrowserStatusDto { pub enabled: bool, pub mode: String }
+pub struct BrowserStatusDto { pub enabled: bool, pub mode: String, pub request_ist_hour: u32, pub request_ist_minute: u32 }
 
 #[derive(serde::Deserialize, Serialize)]
 pub struct BrowserFeatureDto {
@@ -35,7 +35,7 @@ async fn verify_caller(headers: &HeaderMap) -> Result<String, (StatusCode, Strin
 pub async fn browser_status_handler(headers: HeaderMap) -> Result<Json<BrowserStatusDto>, (StatusCode, String)> {
     verify_caller(&headers).await?;
     let cfg = BrowserAutoConfig::load();
-    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode }))
+    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute }))
 }
 
 pub async fn get_browser_feature_handler(headers: HeaderMap) -> Result<Json<BrowserFeatureDto>, (StatusCode, String)> {
@@ -63,8 +63,25 @@ pub async fn set_browser_feature_handler(headers: HeaderMap, Json(payload): Json
     Ok(Json(BrowserFeatureDto { enabled: cfg.enabled, backend_configured: cfg.has_browser_backend(), mode: cfg.mode, env_locked: false }))
 }
 
+pub async fn get_schedule_handler(headers: HeaderMap) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
+    let uid = verify_caller(&headers).await?;
+    crate::browser_auto::repository::schedule_store::get_schedule(&uid).map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+pub async fn save_schedule_handler(headers: HeaderMap, Json(p): Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
+    let uid = verify_caller(&headers).await?;
+    let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&uid, p.interval_days, p.vault_password.as_deref()).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if dto.interval_days > 0 && dto.last_requested_at.is_none()
+        && let Ok(list) = crate::browser_auto::repository::schedule_store::list_active_schedules()
+        && let Some(rec) = list.into_iter().find(|r| r.user_id == uid)
+    {
+        tokio::spawn(async move { let _ = crate::browser_auto::services::scheduler::run_scheduled_request_for_record(&rec).await; });
+    }
+    Ok(Json(dto))
+}
+
 pub async fn cams_cas_request_handler(headers: HeaderMap, Json(mut payload): Json<CamsPortalRequest>) -> Result<Json<CamsPortalResponse>, (StatusCode, Json<serde_json::Value>)> {
-    verify_caller(&headers).await.map_err(|(st, m)| (st, Json(serde_json::json!({ "error": m }))))?;
+    let uid = verify_caller(&headers).await.map_err(|(st, m)| (st, Json(serde_json::json!({ "error": m }))))?;
     let cfg = BrowserAutoConfig::load();
     if !cfg.is_enabled() {
         return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "Browser automation is disabled (BROWSER_MODE=none)" }))));
@@ -80,6 +97,11 @@ pub async fn cams_cas_request_handler(headers: HeaderMap, Json(mut payload): Jso
             if payload.pdf_password.trim().is_empty() { payload.pdf_password = v["pdf_password"].as_str().unwrap_or("").to_string(); }
         }
     }
-    submit_cams_portal_form(&cfg, &payload).await.map(Json)
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))))
+    let rep = submit_cams_portal_form(&cfg, &payload).await.map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))))?;
+    if rep.submitted {
+        crate::browser_auto::repository::schedule_store::record_submission(&uid, &format!("CAS Requested ({} → {})", rep.from_date, rep.to_date));
+        let tok = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        crate::browser_auto::services::scheduler::schedule_delayed_inbox_sync(uid, None, tok);
+    }
+    Ok(Json(rep))
 }

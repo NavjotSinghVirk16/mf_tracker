@@ -102,6 +102,16 @@
                     <div class="flex items-center justify-between mb-1"><label class="text-slate-400">Vault Password (Poller)</label><button type="button" onclick="togglePassVisibility('camsVaultPwd', this)" class="text-[11px] text-blue-400 hover:underline">Show</button></div>
                     <input id="camsVaultPwd" type="password" autocomplete="new-password" class="w-full px-3 py-1.5 rounded-xl bg-card border border-border" />
                 </div>
+                <div id="camsAutoReqIntervalWrap" class="hidden sm:col-span-3 pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="font-semibold text-slate-200">Auto-Request New CAS Frequency</div>
+                        <div class="text-[11px] text-slate-400">Automatically requests a Detailed CAS on this schedule and fetches your inbox 5 minutes later</div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <input id="camsReqIntervalDays" type="number" min="0" max="365" value="0" class="w-20 px-2.5 py-1.5 rounded-xl bg-card border border-border text-center" />
+                        <span class="text-slate-400">days <span class="text-[10px]">(0 = manual, 1 = daily, 7 = weekly)</span></span>
+                    </div>
+                </div>
             </div>
             <div class="flex justify-end pt-1">
                 <button type="submit" id="btnSaveCamsAuto" class="px-3.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-blue-500/40 font-semibold text-blue-300">Save Automation Settings</button>
