@@ -107,7 +107,6 @@ export async function loadCamsAutoSettings() {
     hasSavedCasPdfPassword = Boolean(d.has_cas_pdf_password);
     document.getElementById('camsAppPwd').placeholder = d.has_imap_app_password ? '•••••••• (Saved — leave blank to keep)' : 'IMAP App Password';
     document.getElementById('camsPdfPwd').placeholder = hasSavedCasPdfPassword ? '•••••••• (Saved — leave blank to keep)' : 'Password set on CAMS request form';
-    document.getElementById('camsVaultPwd').placeholder = d.has_vault_password ? '•••••••• (Saved — leave blank to keep)' : 'Required for background auto-polling';
 
     const statusEl = document.getElementById('camsLastSyncMeta');
     const localTime = formatUtcToLocal(d.last_sync_at);
@@ -131,7 +130,6 @@ async function persistCamsSettingsFromForm() {
         subject_filter: document.getElementById('camsSubjectFilter').value.trim() || null,
         cams_pan: document.getElementById('camsPanInput').value.trim().toUpperCase(),
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
-        vault_password: document.getElementById('camsVaultPwd').value.trim() || null,
     };
     const reqDays = Math.max(0, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || 0);
     const res = await apiFetch('/api/cams-auto/settings', {
@@ -141,11 +139,11 @@ async function persistCamsSettingsFromForm() {
     if (!document.getElementById('camsAutoReqIntervalWrap')?.classList.contains('hidden')) {
         const bRes = await apiFetch('/api/browser/schedule', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ interval_days: reqDays, vault_password: payload.vault_password }),
+            body: JSON.stringify({ interval_days: reqDays }),
         });
         if (!bRes.ok) throw new Error(await bRes.text() || 'Failed saving CAS request schedule');
     }
-    ['camsAppPwd', 'camsPdfPwd', 'camsVaultPwd'].forEach(id => { document.getElementById(id).value = ''; });
+    ['camsAppPwd', 'camsPdfPwd'].forEach(id => { document.getElementById(id).value = ''; });
 }
 
 export async function handleSaveCamsAuto(e) {

@@ -64,9 +64,6 @@ pub fn upsert_schedule(user_id: &str, days: u32, new_vault_pw: Option<&str>) -> 
     let conn = open_db()?;
     let old_pw: String = conn.query_row("SELECT vault_password FROM browser_schedules WHERE user_id = ?1", params![uid], |r| r.get(0)).optional().unwrap_or(None).unwrap_or_default();
     let pw = new_vault_pw.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(old_pw);
-    if days > 0 && pw.is_empty() {
-        return Err("Vault Password is required when scheduling automatic CAS requests.".into());
-    }
     conn.execute(
         "INSERT INTO browser_schedules (user_id, interval_days, vault_password) VALUES (?1, ?2, ?3)
          ON CONFLICT(user_id) DO UPDATE SET interval_days = excluded.interval_days, vault_password = excluded.vault_password",

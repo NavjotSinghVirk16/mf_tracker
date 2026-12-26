@@ -82,3 +82,35 @@ pub async fn me(State(state): State<AppState>, auth: AuthenticatedUser) -> Resul
       .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
     Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role, "live_updates_enabled": p.live_updates_enabled })))
 }
+
+#[derive(Deserialize)]
+pub struct InternalVaultSessionReq { pub user_id: String }
+
+pub async fn internal_vault_session(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(p): Json<InternalVaultSessionReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    if headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
+        return Err((StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Loopback access only".into() })));
+    }
+    let Some(vault) = state.vault_provider.clone() else {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })));
+    };
+    let (auth_db, raw_uid) = (state.auth_db.clone(), p.user_id.clone());
+    let (clean_id, pconn) = tokio::task::spawn_blocking(move || -> Result<(String, Connection), String> {
+        let uid = normalize_user_id(&raw_uid)?;
+        let hex_key: String = {
+            let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+            c.query_row("SELECT portfolio_key_hex FROM users WHERE user_id = ?1", [&uid], |r| r.get(0))
+                .map_err(|_| format!("User '{uid}' not found"))?
+        };
+        if hex_key.len() != 64 { return Err("User vault recovery key not initialized; user must log in once.".into()); }
+        let conn = vault.init_vault(&uid, &hex_key)?;
+        Ok((uid, conn))
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+
+    let token = state.create_session(clean_id, pconn);
+    Ok(Json(serde_json::json!({ "token": token })))
+}

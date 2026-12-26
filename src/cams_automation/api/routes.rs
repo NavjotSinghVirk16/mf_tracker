@@ -54,8 +54,8 @@ async fn get_internal_cas_creds_handler(headers: HeaderMap) -> Result<Json<serde
     let uid = resolve_caller_user_id(&headers).await?;
     let rec = store::get_user_record(&uid).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(match rec {
-        Some(r) => serde_json::json!({ "email": r.imap_username, "pan": r.cams_pan, "pdf_password": r.cas_pdf_password }),
-        None => serde_json::json!({ "email": "", "pan": "", "pdf_password": "" }),
+        Some(r) => serde_json::json!({ "email": r.imap_username, "pan": r.cams_pan, "pdf_password": r.cas_pdf_password, "vault_password": r.vault_password }),
+        None => serde_json::json!({ "email": "", "pan": "", "pdf_password": "", "vault_password": "" }),
     }.into())
 }
 

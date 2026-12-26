@@ -113,7 +113,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
         ['camsImapUser', mkEl({ value: 'navjot@example.com' })], ['camsImapMailbox', mkEl()],
         ['camsUnseenOnly', mkEl()], ['camsMaxEmails', mkEl({ value: '1' })], ['camsSubjectFilter', mkEl()],
         ['camsPanInput', mkEl({ value: 'abcde1234f' })], ['camsAppPwd', mkEl()],
-        ['camsPdfPwd', mkEl({ value: 'MyCasPwd1!' })], ['camsVaultPwd', mkEl()],
+        ['camsPdfPwd', mkEl({ value: 'MyCasPwd1!' })],
         ['camsAutoStatusBox', mkEl()], ['camsLastSyncMeta', mkEl()], ['camsBtnSyncHint', mkEl()],
     ]);
     globalThis.document = { getElementById: (id) => els.get(id) || null };

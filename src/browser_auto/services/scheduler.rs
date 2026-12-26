@@ -23,36 +23,46 @@ pub fn is_schedule_due_at(rec: &BrowserScheduleRecord, now_utc: DateTime<Utc>, i
     }
 }
 
-pub fn schedule_delayed_inbox_sync(user_id: String, vault_password: Option<String>, bearer_token: Option<String>) {
+pub fn schedule_delayed_inbox_sync(user_id: String, _vault_password: Option<String>, _bearer_token: Option<String>) {
     let delay_secs = BrowserAutoConfig::load().post_request_sync_delay_secs.max(15);
     info!(%user_id, delay_secs, "Scheduled post-CAS-request IMAP inbox sync via loopback");
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(delay_secs)).await;
-        let client = reqwest::Client::new();
-        let mut owned_tok = None;
-        let tok = if let Some(t) = bearer_token { t } else if let Some(pw) = vault_password.filter(|s| !s.is_empty()) {
-            let lurl = crate::config::AppConfig::loopback_url("/api/auth/login");
-            let Ok(lr) = client.post(&lurl).json(&serde_json::json!({ "user_id": user_id, "password": pw })).send().await else { return; };
-            let Ok(lv) = lr.json::<serde_json::Value>().await else { return; };
-            let Some(t) = lv["token"].as_str().map(str::to_string) else { return; };
-            owned_tok = Some(t.clone());
-            t
-        } else { return; };
-
-        let surl = crate::config::AppConfig::loopback_url("/api/cams-auto/imap-sync");
-        let _ = client.post(&surl).bearer_auth(&tok).send().await;
-        if let Some(ot) = owned_tok {
-            let _ = client.post(&crate::config::AppConfig::loopback_url("/api/auth/logout")).bearer_auth(&ot).send().await;
+        for (attempt, wait_s) in [(1u8, delay_secs), (2u8, 180u64)] {
+            tokio::time::sleep(Duration::from_secs(wait_s)).await;
+            let client = reqwest::Client::new();
+            let lurl = crate::config::AppConfig::loopback_url("/api/auth/internal/vault-session");
+            let lr = match client.post(&lurl).json(&serde_json::json!({ "user_id": user_id })).send().await {
+                Ok(r) => r,
+                Err(e) => { error!(%user_id, attempt, error = %e, "Post-CAS vault-session HTTP call failed"); return; }
+            };
+            let lv: serde_json::Value = lr.json().await.unwrap_or_default();
+            let Some(tok) = lv["token"].as_str().map(str::to_string) else {
+                error!(%user_id, attempt, body = %lv, "Post-CAS vault-session did not return a token");
+                return;
+            };
+            let surl = crate::config::AppConfig::loopback_url("/api/cams-auto/imap-sync");
+            let sres = client.post(&surl).bearer_auth(&tok).send().await;
+            let _ = client.post(&crate::config::AppConfig::loopback_url("/api/auth/logout")).bearer_auth(&tok).send().await;
+            match sres {
+                Ok(r) => {
+                    let st = r.status();
+                    let body: serde_json::Value = r.json().await.unwrap_or_default();
+                    let pdfs = body["pdfs_processed"].as_u64().unwrap_or(0);
+                    info!(%user_id, attempt, status = %st, pdfs_processed = pdfs, "Post-CAS IMAP sync attempt finished");
+                    if st.is_success() && pdfs > 0 { break; }
+                }
+                Err(e) => error!(%user_id, attempt, error = %e, "Post-CAS IMAP sync HTTP call failed"),
+            }
         }
     });
 }
 pub async fn run_scheduled_request_for_record(rec: &BrowserScheduleRecord) -> Result<(), String> {
     let cfg = BrowserAutoConfig::load();
-    if !cfg.is_enabled() || rec.vault_password.trim().is_empty() { return Ok(()); }
+    if !cfg.is_enabled() { return Ok(()); }
     let client = reqwest::Client::new();
-    let lurl = crate::config::AppConfig::loopback_url("/api/auth/login");
-    let lr = client.post(&lurl).json(&serde_json::json!({ "user_id": rec.user_id, "password": rec.vault_password })).send().await.map_err(|e| e.to_string())?;
-    if !lr.status().is_success() { return Err("Loopback login failed".into()); }
+    let lurl = crate::config::AppConfig::loopback_url("/api/auth/internal/vault-session");
+    let lr = client.post(&lurl).json(&serde_json::json!({ "user_id": rec.user_id })).send().await.map_err(|e| e.to_string())?;
+    if !lr.status().is_success() { return Err("Loopback vault session failed".into()); }
     let tok = lr.json::<serde_json::Value>().await.ok().and_then(|v| v["token"].as_str().map(str::to_string)).ok_or("Missing token")?;
 
     let curl = crate::config::AppConfig::loopback_url("/api/cams-auto/internal/cas-creds");

@@ -8,16 +8,16 @@ async fn resolve_session_token(
     if let Some(tok) = &cfg.auth_bearer_token {
         return Ok((tok.clone(), false));
     }
-    let (Some(uid), Some(pwd)) = (&cfg.vault_user, &cfg.vault_password) else {
-        return Err("Set CAMS_VAULT_USER and CAMS_VAULT_PASSWORD to authenticate upload".into());
+    let Some(uid) = &cfg.vault_user else {
+        return Err("Missing vault_user for background upload".into());
     };
-    let login_url = cfg.target_upload_url.replace("/api/cas/upload", "/api/auth/login");
+    let sess_url = cfg.target_upload_url.replace("/api/cas/upload", "/api/auth/internal/vault-session");
     let res = client
-        .post(&login_url)
-        .json(&serde_json::json!({ "user_id": uid, "password": pwd }))
+        .post(&sess_url)
+        .json(&serde_json::json!({ "user_id": uid }))
         .send()
         .await
-        .map_err(|e| format!("Vault login request failed: {e}"))?;
+        .map_err(|e| format!("Vault session request failed: {e}"))?;
 
     if !res.status().is_success() {
         let body = res.text().await.unwrap_or_default();
