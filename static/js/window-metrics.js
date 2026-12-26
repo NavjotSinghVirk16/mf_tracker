@@ -72,13 +72,37 @@ export function aggregateSeriesByInterval(series, interval) {
         const key = interval === 'annual' ? y
             : interval === 'half_yearly' ? `${y}-H${m <= 6 ? 1 : 2}`
             : `${y}-Q${Math.ceil(m / 3)}`;
-        buckets.set(key, pt);
+        const prevB = buckets.get(key);
+        const sumCf = (prevB ? prevB.daily_cashflow : 0) + (pt.daily_cashflow || 0);
+        buckets.set(key, { ...pt, daily_cashflow: Math.round(sumCf * 100) / 100 });
     }
     const grouped = Array.from(buckets.values());
     return grouped.map((pt, idx) => {
         if (idx === 0) return { ...pt };
         const prev = grouped[idx - 1];
         const netFlow = pt.invested_amount - prev.invested_amount;
-        return { ...pt, daily_change: (pt.current_value - prev.current_value) - netFlow };
+        const chg = (pt.current_value - prev.current_value) - netFlow;
+        const chgPct = prev.current_value > 1 ? (chg / prev.current_value) * 100 : 0;
+        return { ...pt, daily_change: chg, daily_change_pct: chgPct };
+    });
+}
+
+export function enrichSeriesAnalytics(series, hurdlePct = 12) {
+    let peakVal = 0;
+    let hurdleBal = 0;
+    let prevMs = null;
+    const rate = (Number(hurdlePct) || 0) / 100;
+    return series.map((pt, idx) => {
+        if (pt.current_value > peakVal) peakVal = pt.current_value;
+        const drawdownPct = peakVal > 1 ? ((pt.current_value - peakVal) / peakVal) * 100 : 0;
+        const wealthMultiple = pt.invested_amount > 1 ? pt.current_value / pt.invested_amount : 0;
+        const curMs = parseDayMs(pt.date);
+        if (idx > 0 && prevMs !== null && hurdleBal > 0) {
+            const yrs = Math.max(0, (curMs - prevMs) / 31536000000);
+            hurdleBal *= Math.pow(1 + rate, yrs);
+        }
+        hurdleBal = Math.max(0, hurdleBal - (pt.daily_cashflow || 0));
+        prevMs = curMs;
+        return { ...pt, drawdownPct, wealthMultiple, hurdleValue: Math.round(hurdleBal * 100) / 100 };
     });
 }

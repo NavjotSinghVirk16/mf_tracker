@@ -6,7 +6,7 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem
 
 const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc } = await import('../static/js/holdings-filter.js');
 const { sortTxItems, buildAmcTxGroups } = await import('../static/js/tx-sort.js');
-const { computeWindowSummary, aggregateSeriesByInterval } = await import('../static/js/window-metrics.js');
+const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics } = await import('../static/js/window-metrics.js');
 const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/api.js');
 
 test('holdings-filter: AMC detection, sorting, custom XIRR & AMC grouping', () => {
@@ -38,6 +38,9 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     const q = aggregateSeriesByInterval(series, 'quarterly');
     assert.equal(q.length, 2);
     assert.equal(q[1].daily_change, 600);
+    const enriched = enrichSeriesAnalytics([{ date: '2026-01-01', invested_amount: 10000, current_value: 12000, daily_cashflow: -10000 }, { date: '2026-07-01', invested_amount: 10000, current_value: 10800, daily_cashflow: 0 }], 12);
+    assert.equal(Math.round(enriched[1].drawdownPct), -10);
+    assert.equal(enriched[0].wealthMultiple, 1.2);
 
     const win = computeWindowSummary(series, {}, 0, 2, false);
     assert.equal(win.invested, 5000);
