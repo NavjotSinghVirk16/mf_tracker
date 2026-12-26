@@ -69,14 +69,15 @@ pub async fn cams_cas_request_handler(headers: HeaderMap, Json(mut payload): Jso
     if !cfg.is_enabled() {
         return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "Browser automation is disabled (BROWSER_MODE=none)" }))));
     }
-    if payload.email.trim().is_empty() || payload.pan.trim().is_empty() {
-        let s_url = crate::config::AppConfig::loopback_url("/api/cams-auto/settings");
+    if payload.email.trim().is_empty() || payload.pan.trim().is_empty() || payload.pdf_password.trim().is_empty() {
+        let s_url = crate::config::AppConfig::loopback_url("/api/cams-auto/internal/cas-creds");
         let mut req = reqwest::Client::new().get(&s_url);
         if let Some(a) = headers.get(header::AUTHORIZATION) { req = req.header(header::AUTHORIZATION, a); }
         if let Some(c) = headers.get(header::COOKIE) { req = req.header(header::COOKIE, c); }
         if let Ok(r) = req.send().await && let Ok(v) = r.json::<serde_json::Value>().await {
-            if payload.email.trim().is_empty() { payload.email = v["imap_username"].as_str().unwrap_or("").to_string(); }
-            if payload.pan.trim().is_empty() { payload.pan = v["cams_pan"].as_str().unwrap_or("").to_string(); }
+            if payload.email.trim().is_empty() { payload.email = v["email"].as_str().unwrap_or("").to_string(); }
+            if payload.pan.trim().is_empty() { payload.pan = v["pan"].as_str().unwrap_or("").to_string(); }
+            if payload.pdf_password.trim().is_empty() { payload.pdf_password = v["pdf_password"].as_str().unwrap_or("").to_string(); }
         }
     }
     submit_cams_portal_form(&cfg, &payload).await.map(Json)

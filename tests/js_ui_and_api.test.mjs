@@ -145,6 +145,25 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     assert.equal(postedCasBody.pan, 'ABCDE1234F');
     assert.equal(postedCasBody.pdf_password, 'MyCasPwd1!');
     assert.ok(els.get('camsAutoStatusBox').textContent.includes('CAS request submitted'));
+
+    // Also verify blank input works when has_cas_pdf_password is true
+    els.get('camsPdfPwd').value = '';
+    globalThis.fetch = async (url, opts = {}) => {
+        if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_username: 'navjot@example.com', cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
+        }
+        if (url === '/api/browser/status') return { ok: true, status: 200, json: async () => ({ enabled: true }) };
+        if (url === '/api/cams-auto/settings' && opts.method === 'POST') return { ok: true, status: 200, text: async () => '{}' };
+        if (url === '/api/browser/cams-cas-request') {
+            postedCasBody = JSON.parse(opts.body);
+            return { ok: true, status: 200, json: async () => ({ submitted: true, message: 'CAS request submitted via saved password' }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    await loadCamsAutoSettings();
+    await triggerCamsCasRequest();
+    assert.equal(postedCasBody.pdf_password, '');
+    assert.ok(els.get('camsAutoStatusBox').textContent.includes('saved password'));
 });
 
 test.after(() => process.exit(0));

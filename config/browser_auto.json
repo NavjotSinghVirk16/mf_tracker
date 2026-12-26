@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "dry_run": false,
   "mode": "none",
   "cdp_url": "http://host.docker.internal:9222",
   "chromium_bin": "/usr/bin/chromium",

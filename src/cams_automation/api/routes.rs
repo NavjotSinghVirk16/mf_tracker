@@ -16,6 +16,7 @@ pub fn router<S>() -> Router<S> where S: Clone + Send + Sync + 'static {
         .route("/imap-sync", post(trigger_imap_sync_handler))
         .route("/settings", get(get_settings_handler).post(save_settings_handler))
         .route("/admin/feature", get(get_admin_feature_handler).post(set_admin_feature_handler))
+        .route("/internal/cas-creds", get(get_internal_cas_creds_handler))
 }
 
 async fn resolve_caller_identity(headers: &HeaderMap) -> Result<(String, bool), (StatusCode, String)> {
@@ -44,6 +45,18 @@ async fn get_settings_handler(headers: HeaderMap) -> Result<Json<UserCamsSetting
 async fn save_settings_handler(headers: HeaderMap, Json(payload): Json<UpsertUserCamsSettings>) -> Result<Json<UserCamsSettingsView>, (StatusCode, String)> {
     let uid = resolve_caller_user_id(&headers).await?;
     store::upsert_user_settings(&uid, &payload).map(Json).map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn get_internal_cas_creds_handler(headers: HeaderMap) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
+        return Err((StatusCode::FORBIDDEN, "Loopback access only".into()));
+    }
+    let uid = resolve_caller_user_id(&headers).await?;
+    let rec = store::get_user_record(&uid).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(match rec {
+        Some(r) => serde_json::json!({ "email": r.imap_username, "pan": r.cams_pan, "pdf_password": r.cas_pdf_password }),
+        None => serde_json::json!({ "email": "", "pan": "", "pdf_password": "" }),
+    }.into())
 }
 
 async fn get_admin_feature_handler(headers: HeaderMap) -> Result<Json<CamsFeatureState>, (StatusCode, String)> {

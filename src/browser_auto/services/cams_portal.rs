@@ -16,6 +16,8 @@ pub struct CamsPortalRequest {
     pub from_date: Option<String>,
     #[serde(default)]
     pub to_date: Option<String>,
+    #[serde(default)]
+    pub dry_run: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -36,6 +38,7 @@ pub async fn submit_cams_portal_form(cfg: &BrowserAutoConfig, req: &CamsPortalRe
         pdf_password: req.pdf_password.trim().to_string(),
         from_date: Some(req.from_date.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_from).to_string()),
         to_date: Some(req.to_date.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_to).to_string()),
+        dry_run: Some(req.dry_run.unwrap_or(cfg.dry_run)),
     };
     if resolved.email.is_empty() || resolved.pan.len() != 10 || resolved.pdf_password.is_empty() {
         return Err("Email, 10-character PAN, and CAS PDF Password are all required.".into());
@@ -54,16 +57,35 @@ async fn run_portal_steps(cfg: &BrowserAutoConfig, page: &chromiumoxide::Page, r
     page.goto(url).await.map_err(|e| format!("Failed loading CAMS portal: {e}"))?;
     sleep(Duration::from_secs(cfg.page_render_wait_secs)).await;
     let js = format!(
-        r#"(() => {{
-            const clickLabel = (txt) => {{
-                const els = Array.from(document.querySelectorAll('label, span, mat-radio-button, input[type="radio"]'));
-                const t = els.find(el => (el.textContent || '').trim().toLowerCase().includes(txt.toLowerCase()));
-                if (t) {{ t.click(); return true; }} return false;
+        r#"(async () => {{
+            document.querySelectorAll('.modal button, .modal .close, [role="dialog"] button, [aria-label*="close" i]').forEach(b => {{ try {{ b.click(); }} catch {{}} }});
+            document.querySelectorAll('.modal, .modal-backdrop, [role="dialog"]').forEach(m => m.remove());
+            document.body.classList.remove('modal-open');
+
+            const selectRadio = (txt) => {{
+                const needle = txt.trim().toLowerCase();
+                const radios = Array.from(document.querySelectorAll('input[type="radio"]'));
+                const scored = radios.map(r => {{
+                    const box = r.closest('mat-radio-button, .mat-mdc-radio-button, .form-check, label') || r.parentElement;
+                    const labelTxt = (box?.textContent || '').trim().toLowerCase();
+                    return {{ r, box, labelTxt, len: labelTxt.length }};
+                }}).filter(x => x.labelTxt.includes(needle)).sort((a, b) => a.len - b.len);
+                if (scored.length > 0) {{
+                    const {{ r, box }} = scored[0];
+                    if (box) box.click();
+                    r.click();
+                    r.checked = true;
+                    r.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                    r.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                    return r.checked;
+                }}
+                return false;
             }};
             const setInput = (sels, val) => {{
                 for (const s of sels) {{
                     const el = document.querySelector(s);
                     if (el && !el.disabled) {{
+                        el.removeAttribute('readonly');
                         el.focus();
                         const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
                         if (set) set.call(el, val); else el.value = val;
@@ -73,7 +95,11 @@ async fn run_portal_steps(cfg: &BrowserAutoConfig, page: &chromiumoxide::Page, r
                     }}
                 }} return false;
             }};
-            clickLabel({stmt_j}); clickLabel({period_j}); clickLabel({folio_j});
+            const okStmt = selectRadio({stmt_j});
+            const okPeriod = selectRadio({period_j});
+            const okFolio = selectRadio({folio_j});
+            await new Promise(r => setTimeout(r, 500));
+
             const okE = setInput({email_sels}, {email_j});
             const okP = setInput({pan_sels}, {pan_j});
             const pws = Array.from(document.querySelectorAll({pw_sel}));
@@ -88,9 +114,17 @@ async fn run_portal_steps(cfg: &BrowserAutoConfig, page: &chromiumoxide::Page, r
             setInput({to_sels}, {to_j});
             const btnRe = new RegExp({sub_re}, 'i');
             const btn = Array.from(document.querySelectorAll('button[type="submit"], button')).find(b => btnRe.test(b.textContent || ''));
-            if (!okE || !okP || pws.length < 2 || !btn) return JSON.stringify({{ ok: false, reason: 'Portal form controls not found' }});
+            if (!okStmt || !okPeriod || !okFolio || !okE || !okP || pws.length < 2 || !btn) {{
+                return JSON.stringify({{ ok: false, reason: `Portal controls missing (stmt=${{okStmt}}, period=${{okPeriod}}, folio=${{okFolio}}, email=${{okE}}, pan=${{okP}})` }});
+            }}
+            if ({dry_j}) {{
+                const checked = Array.from(document.querySelectorAll('input[type="radio"]:checked'))
+                    .map(r => ((r.closest('mat-radio-button, .form-check, label') || r.parentElement)?.textContent || r.value || '').trim()).filter(Boolean);
+                return JSON.stringify({{ ok: true, dry_run: true, checked }});
+            }}
             btn.click(); return JSON.stringify({{ ok: true }});
         }})()"#,
+        dry_j = if req.dry_run.unwrap_or(false) { "true" } else { "false" },
         stmt_j = serde_json::to_string(&cfg.statement_type_label).unwrap_or_default(),
         period_j = serde_json::to_string(&cfg.period_label).unwrap_or_default(),
         folio_j = serde_json::to_string(&cfg.folio_listing_label).unwrap_or_default(),
@@ -109,6 +143,24 @@ async fn run_portal_steps(cfg: &BrowserAutoConfig, page: &chromiumoxide::Page, r
     let eval_val = page.evaluate(js).await.map_err(|e| format!("Portal script error: {e}"))?;
     let parsed: serde_json::Value = serde_json::from_str(&eval_val.into_value::<String>().unwrap_or_default()).unwrap_or_default();
     if parsed["ok"] != true { return Err(parsed["reason"].as_str().unwrap_or("Form automation failed").to_string()); }
+    if parsed["dry_run"] == true {
+        let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".into());
+        let shot_path = std::path::PathBuf::from(data_dir).join("cams_dry_run.png");
+        let _ = page.save_screenshot(
+            chromiumoxide::page::ScreenshotParams::builder().full_page(true).build(),
+            &shot_path,
+        ).await;
+        let radios = parsed["checked"].as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" | "))
+            .unwrap_or_default();
+        return Ok(CamsPortalResponse {
+            submitted: false,
+            from_date: from_dt.to_string(),
+            to_date: to_dt.to_string(),
+            email: req.email.clone(),
+            message: format!("DRY RUN (not submitted): Radios=[{radios}] • Screenshot saved to {}", shot_path.display()),
+        });
+    }
     sleep(Duration::from_secs(cfg.post_submit_wait_secs)).await;
     let body_txt = page.evaluate("document.body.innerText").await.ok().and_then(|v| v.into_value::<String>().ok()).unwrap_or_default().to_lowercase();
     if body_txt.contains("captcha") && !body_txt.contains("submitted") && !body_txt.contains("reference") {

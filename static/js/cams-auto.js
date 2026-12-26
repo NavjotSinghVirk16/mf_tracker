@@ -5,6 +5,7 @@ import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
 
 let pollCountdownTimer = null;
 let pollTargetMs = null;
+let hasSavedCasPdfPassword = false;
 
 function formatDurationCompact(totalSecs) {
     const s = Math.max(0, Math.floor(totalSecs));
@@ -98,8 +99,9 @@ export async function loadCamsAutoSettings() {
     const autofilled = (!d.imap_username && Boolean(dbEmail)) || (!d.cams_pan && Boolean(dbPan));
     document.getElementById('camsAutofillBadge')?.classList.toggle('hidden', !autofilled);
 
+    hasSavedCasPdfPassword = Boolean(d.has_cas_pdf_password);
     document.getElementById('camsAppPwd').placeholder = d.has_imap_app_password ? '•••••••• (Saved — leave blank to keep)' : 'IMAP App Password';
-    document.getElementById('camsPdfPwd').placeholder = d.has_cas_pdf_password ? '•••••••• (Saved — leave blank to keep)' : 'Password set on CAMS request form';
+    document.getElementById('camsPdfPwd').placeholder = hasSavedCasPdfPassword ? '•••••••• (Saved — leave blank to keep)' : 'Password set on CAMS request form';
     document.getElementById('camsVaultPwd').placeholder = d.has_vault_password ? '•••••••• (Saved — leave blank to keep)' : 'Required for background auto-polling';
 
     const statusEl = document.getElementById('camsLastSyncMeta');
@@ -197,6 +199,12 @@ export async function triggerCamsCasRequest() {
     const email = document.getElementById('camsImapUser').value.trim();
     const pan = document.getElementById('camsPanInput').value.trim().toUpperCase();
     const pdf_password = document.getElementById('camsPdfPwd').value.trim();
+    if (!email || pan.length !== 10 || (!pdf_password && !hasSavedCasPdfPassword)) {
+        box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+        box.textContent = 'Please enter your Email, 10-character PAN, and CAS PDF Password first.';
+        box.classList.remove('hidden');
+        return;
+    }
     setButtonBusy(btn, true, 'Requesting CAS...', 'Request New CAS');
     showBoxSpinner(box, 'Submitting Detailed CAS request on CAMS portal...');
     try {

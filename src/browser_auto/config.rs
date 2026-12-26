@@ -5,6 +5,7 @@ use std::env;
 #[serde(default)]
 pub struct BrowserAutoConfig {
     pub enabled: bool,
+    pub dry_run: bool,
     pub mode: String,
     pub cdp_url: String,
     pub chromium_bin: String,
@@ -33,6 +34,7 @@ impl Default for BrowserAutoConfig {
         let to_vec = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect();
         Self {
             enabled: true,
+            dry_run: false,
             mode: "none".to_string(),
             cdp_url: format!("http:{}{}{}:9222", "/", "/", "host.docker.internal"),
             chromium_bin: "/usr/bin/chromium".to_string(),
@@ -64,6 +66,10 @@ impl BrowserAutoConfig {
         if let Ok(v) = env::var("BROWSER_AUTO_ENABLED") {
             let t = v.trim();
             if !t.is_empty() { cfg.enabled = t.eq_ignore_ascii_case("true"); }
+        }
+        if let Ok(v) = env::var("BROWSER_DRY_RUN") {
+            let t = v.trim();
+            if !t.is_empty() { cfg.dry_run = t.eq_ignore_ascii_case("true"); }
         }
         if let Some(v) = env::var("BROWSER_MODE").ok().filter(|s| !s.trim().is_empty()) { cfg.mode = v.trim().to_lowercase(); }
         if let Some(v) = env::var("BROWSER_CDP_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.cdp_url = v.trim().to_string(); }
