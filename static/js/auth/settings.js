@@ -1,5 +1,5 @@
 import { apiFetch, state, escHtml } from '../core/index.js';
-import { startLiveSync, stopLiveSync } from '../core/index.js';
+import { startLiveSync, stopLiveSync } from '../live-sync.js';
 
 export function applyRolePermissions() {
     const isAdmin = state.user.role === 'admin';

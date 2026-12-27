@@ -1,13 +1,13 @@
-import { mfLog, state } from './api.js';
-import { showAppToast } from './toast.js';
-import { loadDashboard } from '../overview/index.js';
-import { loadChartData } from '../chart/index.js';
-import { loadCapitalGains } from '../tax/index.js';
-import { loadTransactionsExplorer } from '../ledger/index.js';
-import { loadCasImportHistory } from '../import/index.js';
-import { loadCamsAutoSettings } from '../import/index.js';
-import { refreshVaultSwitcher } from '../auth/index.js';
-import { loadSyncHealth } from '../admin/index.js';
+import { mfLog, state } from './core/index.js';
+import { showAppToast } from './core/index.js';
+import { loadDashboard } from './overview/index.js';
+import { loadChartData } from './chart/index.js';
+import { loadCapitalGains } from './tax/index.js';
+import { loadTransactionsExplorer } from './ledger/index.js';
+import { loadCasImportHistory } from './import/index.js';
+import { loadCamsAutoSettings } from './import/index.js';
+import { refreshVaultSwitcher } from './auth/index.js';
+import { loadSyncHealth } from './admin/index.js';
 
 let evtSource = null;
 let lastRefreshMs = Date.now();
