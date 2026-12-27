@@ -95,6 +95,7 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `CAMS_IMAP_SENDER` | Email address (`""` = any) | `donotreply@camsonline.com` | `FROM` filter applied during IMAP `UID SEARCH`. |
 | `CAMS_MAX_EMAILS` | Positive integer (`>= 1`) | `1` | Default cap for newest matching emails fetched per sync run (also configurable per user in UI). |
 | `CAMS_IMAP_DRY_RUN` | `true` \| `false` | `false` | `true` processes attachments without marking matched emails as `\Seen`. |
+| `CAMS_IMAP_TIMEOUT_SECS` | Positive integer (seconds) | `25` | TCP, TLS, and login timeout in seconds for IMAP mailback connections. |
 | `CAMS_POLL_INTERVAL_SECS` | Positive integer (seconds) | `900` | Sleep interval between background IMAP polling sweeps (`900` = 15 minutes). |
 | `CAMS_DEFAULT_ATTACHMENT` | Filename (`*.pdf`) | `cams_cas.pdf` | Fallback filename if an email's PDF MIME part omits `filename=`. |
 | `INSTALL_CHROMIUM` | `true` \| `false` | `false` | Docker build arg: installs `chromium` inside the image only when `true` (for `BROWSER_MODE=bundled`). |
@@ -128,20 +129,20 @@ mf_tracker/
 │   ├── lib.rs          # Top-level module manifest & Axum router composer
 │   ├── config.rs       # Core env loader & AppConfig::loopback_url helper
 │   ├── config_loader.rs# Generic 3-tier JSON configuration loader
-│   ├── state.rs        # Shared kernel (AppState, session store, VaultProvider trait)
+│   ├── state.rs        # Shared kernel (AppState, sessions, VaultProvider, NavProvider, IdentityProvider)
 │   ├── utils.rs        # Pure stateless helpers (canonical SHA-256 tx fingerprint, reversal check)
-│   ├── auth/           # Black-box identity, Argon2id/SQLCipher crypto, Axum guards, users & sharing
-│   ├── nav_sync/       # AMFI NAV HTTP fetcher, semicolon parser, 100d lifecycle & IST scheduler
-│   ├── portfolio/      # FIFO engine, Indian tax rules, rolling XIRR, ledger CRUD & XLSX export
-│   ├── cas_ingest/     # casparser subprocess adapter, identity mismatch guard & deduplication
+│   ├── auth/           # Black-box identity (SqliteIdentityProvider), Argon2id/SQLCipher, guards, users & sharing
+│   ├── nav_sync/       # AMFI NAV fetcher, parser, SqliteNavProvider, schema/audit/repo & IST scheduler
+│   ├── portfolio/      # FIFO engine, Indian tax rules, XIRR, ledger CRUD, ledger_grid & XLSX export
+│   ├── cas_ingest/     # casparser CLI runner, serde helpers, adapter, mismatch guard & deduplication
 │   ├── admin_ops/      # Admin SQL console, WAL checkpoint & hot-reload RUST_LOG switcher
 │   ├── cams_automation/# Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
 │   └── browser_auto/   # Pure-Rust CDP browser automation (none/container/host/bundled modes)
 └── static/           # Zero-build frontend (index.html, lazy partials/, modular ES js/)
 ```
 
-1. **Zero Cross-Domain Coupling:** Domain slices never import another domain's internal repositories or services; they interact solely via `state.rs` traits (`VaultProvider`) or loopback HTTP calls.
-2. **Pure Manifest `mod.rs` Files:** Every `mod.rs` contains only `pub mod` and `pub use` declarations; routes live in dedicated `routes.rs` files.
+1. **Strict Black-Box Boundaries:** Internal layers (`api/`, `repository/`, `services/`, `models/`, `parsers/`, `guards/`, `vault/`) are private (`mod`) to each domain slice. Domains never query another domain's SQLite database directly; they interact solely via `state.rs` dependency-inversion traits (`VaultProvider`, `NavProvider`, `IdentityProvider`) wired in `main.rs`, or via loopback HTTP calls.
+2. **Pure Manifest `mod.rs` Files:** Every `mod.rs` contains only module declarations and narrow `pub use` facades; routes live in dedicated `routes.rs` files.
 
 
 ### Internal Module Subdirectory Conventions

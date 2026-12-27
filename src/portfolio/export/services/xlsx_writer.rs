@@ -1,32 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-
-use chrono::{Datelike, NaiveDate, Weekday};
-use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Formula, Workbook};
-use tracing::{debug, debug_span, info};
-
+use super::ledger_grid::{FundKey, LedgerGrid, build_ledger_grid};
+use super::xlsx_formats::{SheetFormats, col_idx_to_excel_letters, round2, round4};
 use crate::portfolio::analytics::{PortfolioTxRow, solve_warm_xirr};
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct FundKey {
-    folio: String,
-    isin: String,
-}
-
-#[derive(Debug, Clone)]
-struct FundMeta {
-    folio: String,
-    isin: String,
-    scheme_code: Option<i64>,
-    fund_name: String,
-    first_tx_date: NaiveDate,
-}
-
-#[derive(Debug, Clone, Default)]
-struct DailyTxAgg {
-    cashflow: f64, // Negative = outflow (purchase), Positive = inflow (redemption/dividend)
-    units: f64,    // Positive = bought, Negative = sold
-    tx_nav: Option<f64>,
-}
+use chrono::NaiveDate;
+use rust_xlsxwriter::{Formula, Workbook};
+use std::collections::{BTreeMap, HashMap};
+use tracing::{debug, debug_span, info};
 
 /// Generates an `.xlsx` workbook buffer replicating the daily multi-fund ledger
 /// with 3-tier merged headers, forward-filled daily NAVs, live Excel formulas,
@@ -44,305 +22,38 @@ pub fn generate_portfolio_xlsx(
         ?to_filter
     )
     .entered();
-    if transactions.is_empty() {
-        return Err("No portfolio transactions available to export".to_string());
-    }
+    let LedgerGrid { funds, tx_by_fund_date, timeline, start_date, filter_from } =
+        build_ledger_grid(transactions, nav_histories, from_filter, to_filter)?;
+    debug!(fund_columns = funds.len(), %start_date, timeline_days = timeline.len(), "Built daily ledger grid");
 
-    let filter_from =
-        from_filter.and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok());
-    let filter_to = to_filter.and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok());
-
-    // 1. Discover all unique (folio, isin) funds in chronological order of appearance
-    let mut funds_map: BTreeMap<FundKey, FundMeta> = BTreeMap::new();
-    let mut tx_by_fund_date: HashMap<FundKey, BTreeMap<NaiveDate, DailyTxAgg>> = HashMap::new();
-    let mut all_tx_dates: BTreeSet<NaiveDate> = BTreeSet::new();
-
-    let mut min_date: Option<NaiveDate> = None;
-    let mut max_date: Option<NaiveDate> = None;
-
-    for tx in transactions {
-        let Ok(d) = NaiveDate::parse_from_str(tx.tx_date.trim(), "%Y-%m-%d") else {
-            continue;
-        };
-
-        min_date = Some(min_date.map_or(d, |m| m.min(d)));
-        max_date = Some(max_date.map_or(d, |m| m.max(d)));
-        all_tx_dates.insert(d);
-
-        let isin = tx.isin.trim().to_uppercase();
-        let key = FundKey {
-            folio: tx.folio_no.trim().to_string(),
-            isin: isin.clone(),
-        };
-
-        let meta = funds_map.entry(key.clone()).or_insert_with(|| FundMeta {
-            folio: key.folio.clone(),
-            isin: key.isin.clone(),
-            scheme_code: tx.scheme_code,
-            fund_name: tx.fund_name.trim().to_string(),
-            first_tx_date: d,
-        });
-        if d < meta.first_tx_date {
-            meta.first_tx_date = d;
-        }
-        if !tx.fund_name.trim().is_empty() {
-            meta.fund_name = tx.fund_name.trim().to_string();
-        }
-        if meta.scheme_code.is_none() {
-            meta.scheme_code = tx.scheme_code;
-        }
-
-        // Cashflow sign: purchase = negative outflow, redemption/dividend = positive inflow
-        let is_rev = crate::utils::is_reversal_description(&tx.tx_type, &tx.description)
-            || (tx.units < -1e-9
-                && transactions.iter().any(|other| {
-                    other.folio_no == tx.folio_no
-                        && other.isin.eq_ignore_ascii_case(&tx.isin)
-                        && other.units > 1e-9
-                        && (other.units - tx.units.abs()).abs() <= 1e-4
-                        && (other.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.00
-                        && NaiveDate::parse_from_str(other.tx_date.trim(), "%Y-%m-%d")
-                            .map(|od| (d - od).num_days().abs() <= crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days)
-                            .unwrap_or(false)
-                }));
-
-        // Cashflow sign: purchase = negative outflow, redemption/dividend = positive inflow
-        let cf = if is_rev && tx.units < 0.0 {
-            tx.gross_amount.abs()
-        } else if tx.units > 0.0 {
-            -tx.gross_amount.abs()
-        } else if tx.units < 0.0 {
-            tx.net_amount.abs()
-        } else if tx.tx_type.eq_ignore_ascii_case("DIVIDEND") {
-            tx.net_amount.abs()
-        } else {
-            -tx.gross_amount.abs()
-        };
-
-        let agg = tx_by_fund_date
-            .entry(key)
-            .or_default()
-            .entry(d)
-            .or_default();
-        agg.cashflow += cf;
-        agg.units += tx.units;
-        if tx.nav > 0.0 {
-            agg.tx_nav = Some(tx.nav);
-        }
-    }
-
-    let Some(start_date) = min_date else {
-        return Err("No valid transaction dates found".to_string());
-    };
-
-    let today = chrono::Local::now().date_naive();
-    let mut end_date = max_date.unwrap_or(today).max(today);
-    if let Some(ft) = filter_to {
-        end_date = end_date.min(ft);
-    }
-
-    let mut funds: Vec<FundMeta> = funds_map.into_values().collect();
-    funds.sort_by(|a, b| {
-        a.first_tx_date
-            .cmp(&b.first_tx_date)
-            .then_with(|| a.fund_name.cmp(&b.fund_name))
-            .then_with(|| a.folio.cmp(&b.folio))
-    });
-
-    let mut nav_dates_union: BTreeSet<NaiveDate> = BTreeSet::new();
-    for hist in nav_histories.values() {
-        for &d in hist.keys() {
-            if d >= start_date && d <= end_date {
-                nav_dates_union.insert(d);
-            }
-        }
-    }
-
-    let mut timeline: Vec<NaiveDate> = Vec::new();
-    let mut cursor = start_date;
-    while cursor <= end_date {
-        let is_weekday = !matches!(cursor.weekday(), Weekday::Sat | Weekday::Sun);
-        if is_weekday || all_tx_dates.contains(&cursor) || nav_dates_union.contains(&cursor) {
-            timeline.push(cursor);
-        }
-        cursor += chrono::Duration::days(1);
-    }
-    debug!(
-        fund_columns = funds.len(),
-        %start_date,
-        %end_date,
-        timeline_days = timeline.len(),
-        "Built daily multi-fund ledger grid for XLSX export"
-    );
-
-    // 2. Initialize Excel Workbook & Formats
     let sheet_name = crate::portfolio::config::PortfolioConfig::load().xlsx_sheet_name;
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
-    worksheet
-        .set_name(&sheet_name)
-        .map_err(|e| format!("Failed setting worksheet name: {}", e))?;
-
-    worksheet
-        .set_freeze_panes(4, 1)
-        .map_err(|e| format!("Failed setting freeze panes: {}", e))?;
-
-    let bg_dark = Color::RGB(0x16181D);
-    let bg_header = Color::RGB(0x232730);
-    let bg_subheader = Color::RGB(0x2C313C);
-    let border_gray = Color::RGB(0x3E4451);
-    let text_light = Color::RGB(0xE6E9EF);
-    let text_muted = Color::RGB(0xA6ACCD);
-    let text_green = Color::RGB(0x4ADE80);
-    let text_red = Color::RGB(0xF87171);
-
-    let fmt_hdr_folio = Format::new()
-        .set_bold()
-        .set_font_size(10)
-        .set_font_color(text_muted)
-        .set_background_color(bg_header)
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_hdr_isin = Format::new()
-        .set_bold()
-        .set_font_size(10)
-        .set_font_color(text_light)
-        .set_background_color(bg_header)
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_hdr_fund = Format::new()
-        .set_bold()
-        .set_font_size(11)
-        .set_font_color(Color::White)
-        .set_background_color(bg_subheader)
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_text_wrap()
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_subhdr = Format::new()
-        .set_bold()
-        .set_font_size(10)
-        .set_font_color(Color::White)
-        .set_background_color(bg_subheader)
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_text_wrap()
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_date = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_light)
-        .set_background_color(bg_dark)
-        .set_align(FormatAlign::Center)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_currency = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_light)
-        .set_background_color(bg_dark)
-        .set_num_format("#,##,##0.00;(#,##,##0.00);\"-\"")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_units = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_light)
-        .set_background_color(bg_dark)
-        .set_num_format("#,##0.000;(#,##0.000);\"-\"")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_nav = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_muted)
-        .set_background_color(bg_dark)
-        .set_num_format("#,##0.0000;(#,##0.0000);\"-\"")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_gain_pos = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_green)
-        .set_background_color(bg_dark)
-        .set_num_format("#,##,##0.00;(#,##,##0.00);\"-\"")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_gain_neg = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_red)
-        .set_background_color(bg_dark)
-        .set_num_format("#,##,##0.00;(#,##,##0.00);\"-\"")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_pct = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_light)
-        .set_background_color(bg_dark)
-        .set_num_format("0.0%")
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
-    let fmt_text = Format::new()
-        .set_font_size(10)
-        .set_font_color(text_muted)
-        .set_background_color(bg_dark)
-        .set_align(FormatAlign::Center)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(border_gray);
-
+    worksheet.set_name(&sheet_name).map_err(|e| format!("Failed setting worksheet name: {e}"))?;
+    worksheet.set_freeze_panes(4, 1).map_err(|e| format!("Failed setting freeze panes: {e}"))?;
+    let fmts = SheetFormats::build();
     worksheet.set_row_height(0, 20).ok();
     worksheet.set_row_height(1, 20).ok();
     worksheet.set_row_height(2, 28).ok();
     worksheet.set_row_height(3, 28).ok();
 
-    // 3. Write Column A Header ("Transaction Date")
     worksheet
-        .merge_range(0, 0, 3, 0, "Transaction Date", &fmt_subhdr)
+        .merge_range(0, 0, 3, 0, "Transaction Date", &fmts.subhdr)
         .map_err(|e| format!("Header merge failed: {}", e))?;
     worksheet.set_column_width(0, 16).ok();
 
-    // 4. Write Per-Fund 6-Column Group Headers (Rows 1..4)
-    let sub_headers = [
-        "Amount",
-        "Units",
-        "NAV",
-        "Balance Units",
-        "Cumulative Amount",
-        "Value",
-    ];
+    let sub_headers = ["Amount", "Units", "NAV", "Balance Units", "Cumulative Amount", "Value"];
     let sub_widths = [14.0, 12.0, 12.0, 14.0, 17.0, 16.0];
 
     for (idx, fund) in funds.iter().enumerate() {
         let base_col = (1 + idx * 6) as u16;
         let end_col = base_col + 5;
-
-        worksheet
-            .merge_range(0, base_col, 0, end_col, &fund.folio, &fmt_hdr_folio)
-            .map_err(|e| format!("Folio merge failed: {}", e))?;
-        worksheet
-            .merge_range(1, base_col, 1, end_col, &fund.isin, &fmt_hdr_isin)
-            .map_err(|e| format!("ISIN merge failed: {}", e))?;
-        worksheet
-            .merge_range(2, base_col, 2, end_col, &fund.fund_name, &fmt_hdr_fund)
-            .map_err(|e| format!("Fund name merge failed: {}", e))?;
-
+        worksheet.merge_range(0, base_col, 0, end_col, &fund.folio, &fmts.hdr_folio).map_err(|e| format!("Folio merge failed: {}", e))?;
+        worksheet.merge_range(1, base_col, 1, end_col, &fund.isin, &fmts.hdr_isin).map_err(|e| format!("ISIN merge failed: {}", e))?;
+        worksheet.merge_range(2, base_col, 2, end_col, &fund.fund_name, &fmts.hdr_fund).map_err(|e| format!("Fund name merge failed: {}", e))?;
         for (offset, title) in sub_headers.iter().enumerate() {
             let c = base_col + offset as u16;
-            worksheet
-                .write_string_with_format(3, c, *title, &fmt_subhdr)
-                .ok();
+            worksheet.write_string_with_format(3, c, *title, &fmts.subhdr).ok();
             worksheet.set_column_width(c, sub_widths[offset]).ok();
         }
     }
@@ -364,7 +75,7 @@ pub fn generate_portfolio_xlsx(
     for (offset, (title, width)) in summary_headers.iter().enumerate() {
         let c = summary_start_col + offset as u16;
         worksheet
-            .merge_range(0, c, 3, c, *title, &fmt_subhdr)
+            .merge_range(0, c, 3, c, *title, &fmts.subhdr)
             .map_err(|e| format!("Summary header merge failed: {}", e))?;
         worksheet.set_column_width(c, *width).ok();
     }
@@ -514,7 +225,7 @@ pub fn generate_portfolio_xlsx(
 
         // Write Column A: Transaction Date
         worksheet
-            .write_string_with_format(excel_row, 0, &date_str, &fmt_date)
+            .write_string_with_format(excel_row, 0, &date_str, &fmts.date)
             .ok();
 
         let mut value_cell_refs: Vec<String> = Vec::with_capacity(funds.len());
@@ -531,23 +242,23 @@ pub fn generate_portfolio_xlsx(
             let val_col = base_col + 5;
 
             worksheet
-                .write_number_with_format(excel_row, amt_col, round2(cell.amount), &fmt_currency)
+                .write_number_with_format(excel_row, amt_col, round2(cell.amount), &fmts.currency)
                 .ok();
             worksheet
-                .write_number_with_format(excel_row, unit_col, round4(cell.units), &fmt_units)
+                .write_number_with_format(excel_row, unit_col, round4(cell.units), &fmts.units)
                 .ok();
             worksheet
-                .write_number_with_format(excel_row, nav_col, round4(cell.nav), &fmt_nav)
+                .write_number_with_format(excel_row, nav_col, round4(cell.nav), &fmts.nav)
                 .ok();
             worksheet
-                .write_number_with_format(excel_row, bal_col, round4(cell.bal_units), &fmt_units)
+                .write_number_with_format(excel_row, bal_col, round4(cell.bal_units), &fmts.units)
                 .ok();
             worksheet
                 .write_number_with_format(
                     excel_row,
                     cum_col,
                     round2(cell.cum_amount),
-                    &fmt_currency,
+                    &fmts.currency,
                 )
                 .ok();
 
@@ -557,7 +268,7 @@ pub fn generate_portfolio_xlsx(
             let val_formula = Formula::new(format!("=ROUND({}*{},2)", bal_ref, nav_ref))
                 .set_result(format!("{:.2}", round2(cell.value)));
             worksheet
-                .write_formula_with_format(excel_row, val_col, val_formula, &fmt_currency)
+                .write_formula_with_format(excel_row, val_col, val_formula, &fmts.currency)
                 .ok();
 
             amount_cell_refs.push(format!(
@@ -630,39 +341,39 @@ pub fn generate_portfolio_xlsx(
         .set_result(format!("{:.6}", abs_gain_pct));
 
         worksheet
-            .write_formula_with_format(excel_row, col_tot_amt, tot_amt_formula, &fmt_currency)
+            .write_formula_with_format(excel_row, col_tot_amt, tot_amt_formula, &fmts.currency)
             .ok();
         worksheet
-            .write_formula_with_format(excel_row, col_tot_cum, tot_cum_formula, &fmt_currency)
+            .write_formula_with_format(excel_row, col_tot_cum, tot_cum_formula, &fmts.currency)
             .ok();
         worksheet
-            .write_formula_with_format(excel_row, col_tot_val, tot_val_formula, &fmt_currency)
+            .write_formula_with_format(excel_row, col_tot_val, tot_val_formula, &fmts.currency)
             .ok();
 
         let pnl_fmt = if profit_loss >= 0.0 {
-            &fmt_gain_pos
+            &fmts.gain_pos
         } else {
-            &fmt_gain_neg
+            &fmts.gain_neg
         };
         worksheet
             .write_formula_with_format(excel_row, col_pnl, pnl_formula, pnl_fmt)
             .ok();
 
         let chg_fmt = if change_from_prev >= 0.0 {
-            &fmt_gain_pos
+            &fmts.gain_pos
         } else {
-            &fmt_gain_neg
+            &fmts.gain_neg
         };
         worksheet
             .write_formula_with_format(excel_row, col_chg, chg_formula, chg_fmt)
             .ok();
 
         worksheet
-            .write_formula_with_format(excel_row, col_abs_pct, abs_pct_formula, &fmt_pct)
+            .write_formula_with_format(excel_row, col_abs_pct, abs_pct_formula, &fmts.pct)
             .ok();
 
         worksheet
-            .write_number_with_format(excel_row, col_xirr, daily_xirr, &fmt_pct)
+            .write_number_with_format(excel_row, col_xirr, daily_xirr, &fmts.pct)
             .ok();
 
         let remark = if active_funds_total == 0 {
@@ -673,10 +384,10 @@ pub fn generate_portfolio_xlsx(
             "Partial NAV"
         };
         worksheet
-            .write_string_with_format(excel_row, col_rem, remark, &fmt_text)
+            .write_string_with_format(excel_row, col_rem, remark, &fmts.text)
             .ok();
         worksheet
-            .write_string_with_format(excel_row, col_date2, &date_str, &fmt_date)
+            .write_string_with_format(excel_row, col_date2, &date_str, &fmts.date)
             .ok();
 
         excel_row += 1;
@@ -692,32 +403,6 @@ pub fn generate_portfolio_xlsx(
         "Generated portfolio ledger .xlsx workbook"
     );
     Ok(buf)
-}
-
-/// Converts a 0-based column index (`0 -> A`, `25 -> Z`, `26 -> AA`) into Excel column letters.
-fn col_idx_to_excel_letters(mut col: u16) -> String {
-    let mut chars = Vec::new();
-    loop {
-        let rem = (col % 26) as u8;
-        chars.push((b'A' + rem) as char);
-        if col < 26 {
-            break;
-        }
-        col = (col / 26) - 1;
-    }
-    chars.into_iter().rev().collect()
-}
-
-#[inline]
-fn round2(val: f64) -> f64 {
-    let r = (val * 100.0).round() / 100.0;
-    if r.abs() < 0.005 { 0.0 } else { r }
-}
-
-#[inline]
-fn round4(val: f64) -> f64 {
-    let r = (val * 10000.0).round() / 10000.0;
-    if r.abs() < 0.00005 { 0.0 } else { r }
 }
 
 #[cfg(test)]

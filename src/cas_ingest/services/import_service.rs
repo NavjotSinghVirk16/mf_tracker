@@ -2,7 +2,7 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use tracing::{debug, debug_span, trace, warn};
 
-use crate::cas_ingest::parsers::casparser_adapter::parse_cas_pdf;
+use crate::cas_ingest::parsers::parse_cas_pdf;
 use crate::cas_ingest::repository::cas_store::{
     CasImportSummary, CasTransactionInput, IdentityMismatch, detect_cas_identity_mismatches,
     import_cas_transactions_named,
