@@ -1,6 +1,7 @@
-pub mod api;
+mod api;
 pub mod config;
-pub mod routes;
-pub mod services;
+mod routes;
+mod services;
 
 pub use routes::router;
+pub use services::sql_runner::execute_sql_on_conn;

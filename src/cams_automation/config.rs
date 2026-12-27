@@ -16,6 +16,7 @@ pub struct CamsAutoConfig {
     pub default_attachment_name: String,
     pub subject_filter: Option<String>,
     pub dry_run_no_mark_seen: bool,
+    pub imap_timeout_secs: u64,
     pub poll_interval_secs: u64,
     pub target_upload_url: String,
     pub file_field_name: String,
@@ -41,6 +42,7 @@ impl Default for CamsAutoConfig {
             default_attachment_name: "cams_cas.pdf".to_string(),
             subject_filter: None,
             dry_run_no_mark_seen: false,
+            imap_timeout_secs: 25,
             poll_interval_secs: 900,
             target_upload_url: crate::config::AppConfig::loopback_url("/api/cas/upload"),
             file_field_name: "file".to_string(),
@@ -89,6 +91,7 @@ impl CamsAutoConfig {
         if let Some(v) = env::var("CAMS_MAX_EMAILS").ok().and_then(|s| s.parse().ok()) { cfg.max_emails_to_fetch = v; }
         if let Some(v) = env::var("CAMS_DEFAULT_ATTACHMENT").ok().filter(|s| !s.trim().is_empty()) { cfg.default_attachment_name = v; }
         if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
+        if let Some(s) = env::var("CAMS_IMAP_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()) { cfg.imap_timeout_secs = s; }
         if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }
         if let Some(v) = env::var("CAMS_TARGET_UPLOAD_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.target_upload_url = v; }
         if let Some(v) = env::var("CAMS_UPLOAD_FILE_FIELD").ok().filter(|s| !s.trim().is_empty()) { cfg.file_field_name = v; }

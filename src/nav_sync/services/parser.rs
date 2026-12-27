@@ -66,11 +66,7 @@ fn escape_json_str(input: &str, out: &mut String) {
     }
 }
 
-pub fn parse_amfi_text(raw_text: &str) -> (Vec<SchemeRecord>, Vec<NavRecord>) {
-    let ceiling = super::coordinator::SyncCoordinator::today_ist() + chrono::Duration::days(1);
-    parse_amfi_text_with_ceiling(raw_text, ceiling).unwrap_or_else(|_| (Vec::new(), Vec::new()))
-}
-pub fn parse_amfi_text_with_ceiling(raw_text: &str, max_date: NaiveDate) -> Result<(Vec<SchemeRecord>, Vec<NavRecord>), String> {
+ pub fn parse_amfi_text_with_ceiling(raw_text: &str, max_date: NaiveDate) -> Result<(Vec<SchemeRecord>, Vec<NavRecord>), String> {
     let (mut schemes, mut navs) = (Vec::new(), Vec::new());
     let (mut current_raw_cat, mut current_cat, mut current_amc) = (String::new(), "Other".to_string(), String::new());
     let mut col_map: Option<ColumnMap> = None;

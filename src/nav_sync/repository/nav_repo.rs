@@ -4,7 +4,9 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 use serde::Serialize;
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, info, trace};
+#[cfg(test)]
+use tracing::warn;
 
 /// Tuple representing a parsed scheme row ready for upsert:
 /// `(scheme_code, isin_growth, isin_reinv, scheme_name, plan, option, amc_name, category, raw_category, raw_json)`
@@ -25,7 +27,7 @@ pub type SchemeRecord = (
 /// `(scheme_code, iso_date, nav_value, repurchase_price, sale_price)`
 pub type NavRecord = (i64, String, f64, Option<f64>, Option<f64>);
 
-/// Domain model returned by scheme search queries.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Scheme {
     pub scheme_code: i64,
@@ -41,7 +43,7 @@ pub struct Scheme {
     pub status: String,
 }
 
-/// Domain model returned by NAV history queries.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NavPoint {
     pub nav_date: String,
@@ -50,7 +52,7 @@ pub struct NavPoint {
     pub sale_price: Option<f64>,
 }
 
-/// Carry-forward NAV lookup result (resolves weekends/holidays to the most recent prior NAV).
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CarryForwardNav {
     pub scheme_code: i64,
@@ -429,6 +431,7 @@ pub fn refresh_scheme_lifecycle_statuses(
 /// Carry-forward NAV lookup: resolves `target_date` (`YYYY-MM-DD`) to the most recent
 /// available NAV on or before `target_date` so weekend/holiday portfolio valuations never fail.
 /// Flags `is_stale = true` if the resolved NAV is more than 5 calendar days older than `target_date`.
+#[cfg(test)]
 pub fn get_nav_on_or_before(
     conn: &Connection,
     scheme_code: i64,
@@ -700,6 +703,7 @@ fn map_sync_run_row(r: &rusqlite::Row<'_>) -> Result<SyncRunRecord> {
 
 /// Fetches chronological NAV history for a single scheme, optionally bounded by `from_date`
 /// and `to_date` (`YYYY-MM-DD`).
+#[cfg(test)]
 pub fn get_scheme_nav_history(
     conn: &Connection,
     scheme_code: i64,
@@ -731,6 +735,7 @@ pub fn get_scheme_nav_history(
 
 /// Searches schemes by exact `scheme_code`, exact ISIN (`isin_growth` or `isin_reinv`),
 /// or case-insensitive substring match on `scheme_name` / `amc_name` (up to 50 results).
+#[cfg(test)]
 pub fn search_schemes(conn: &Connection, query: &str) -> Result<Vec<Scheme>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {

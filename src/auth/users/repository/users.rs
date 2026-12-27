@@ -33,7 +33,7 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
     let total: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
     let admins: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'admin'", [], |r| r.get(0)).unwrap_or(0);
     if total > 0 && admins == 0 { let _ = conn.execute("UPDATE users SET role = 'admin' WHERE rowid = (SELECT MIN(rowid) FROM users)", []); }
-    crate::auth::sharing::repository::sharing::ensure_sharing_tables(conn)
+    crate::auth::sharing::ensure_sharing_tables(conn)
 }
 
 pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile, String> {

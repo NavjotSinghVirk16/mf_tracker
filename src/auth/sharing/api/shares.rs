@@ -1,6 +1,6 @@
 use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse};
 use crate::auth::sharing::repository::sharing::*;
-use crate::auth::users::repository::{credentials::verify_login_and_derive_key, users::normalize_user_id};
+use crate::auth::users::{normalize_user_id, verify_login_and_derive_key};
 use crate::state::AppState;
 use axum::{Json, extract::{Path, Query, State}, http::StatusCode};
 use serde::Deserialize;

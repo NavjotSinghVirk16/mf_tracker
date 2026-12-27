@@ -3,11 +3,8 @@ use http_body_util::BodyExt;
 use mf_tracker::{
     auth, build_api_router,
     browser_auto::{
-        config::BrowserAutoConfig,
-        services::{
-            cams_portal::{CamsPortalRequest, submit_cams_portal_form},
-            driver::{BrowserMode, ManagedBrowserSession, resolve_cdp_ws_endpoint},
-        },
+        BrowserMode, CamsPortalRequest, ManagedBrowserSession, config::BrowserAutoConfig,
+        resolve_cdp_ws_endpoint, submit_cams_portal_form,
     },
     nav_sync,
     portfolio::SqlCipherVaultProvider,
@@ -88,7 +85,7 @@ async fn test_browser_driver_validation_and_cdp_endpoint_discovery() {
 
     use chrono::{TimeZone, Utc};
     use chrono_tz::Asia::Kolkata;
-    use mf_tracker::browser_auto::{repository::schedule_store::BrowserScheduleRecord, services::scheduler::is_schedule_due_at};
+    use mf_tracker::browser_auto::{BrowserScheduleRecord, is_schedule_due_at};
     let mut srec = BrowserScheduleRecord { user_id: "u1".into(), interval_days: 1, vault_password: "pw".into(), last_requested_at: None, last_status: None };
     let t_pm = Kolkata.with_ymd_and_hms(2026, 12, 26, 16, 10, 0).unwrap().with_timezone(&Utc);
     assert!(is_schedule_due_at(&srec, t_pm, 8, 0), "1st run must be immediate");

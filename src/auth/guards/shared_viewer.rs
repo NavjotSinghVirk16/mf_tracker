@@ -1,5 +1,5 @@
 use super::extractors::{AuthenticatedUser, ErrorResponse};
-use crate::auth::sharing::repository::sharing::{ShareScopes, get_shared_portfolio_access};
+use crate::auth::sharing::{ShareScopes, get_shared_portfolio_access};
 use crate::state::AppState;
 use axum::{Json, extract::FromRequestParts, http::{StatusCode, request::Parts}};
 use rusqlite::Connection;

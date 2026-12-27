@@ -1,10 +1,22 @@
-pub mod analytics;
+mod analytics;
 pub mod config;
-pub mod export;
-pub mod ledger;
-pub mod models;
-pub mod routes;
-pub mod vault;
+mod export;
+mod ledger;
+mod models;
+mod routes;
+mod vault;
 
+pub use analytics::services::capital_gains::calculate_capital_gains;
+pub use analytics::services::dashboard::calculate_dashboard;
+pub use analytics::services::fifo::PortfolioTxRow;
+pub use analytics::services::history::calculate_portfolio_history;
+pub use analytics::services::nav_lookup::NavSnapshot;
+pub use ledger::backfill_missing_scheme_codes;
+pub use ledger::repository::stats::get_portfolio_account_stats;
+pub use ledger::repository::transactions::{
+    ManualTransactionInput, create_manual_transaction, delete_transaction,
+    query_transactions, update_transaction,
+};
+pub use models::analytics::{GainTerm, PortfolioHistoryParams};
 pub use routes::router;
-pub use vault::provider::SqlCipherVaultProvider;
+pub use vault::provider::{SqlCipherVaultProvider, init_user_portfolio_db, user_portfolio_db_path};

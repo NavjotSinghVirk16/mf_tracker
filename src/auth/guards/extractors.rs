@@ -1,4 +1,4 @@
-use crate::auth::users::repository::users::get_user_profile;
+use crate::auth::users::get_user_profile;
 use crate::state::AppState;
 use axum::{
     Json,

@@ -13,7 +13,7 @@ impl E2eEnv {
         fs::create_dir_all(&dir).unwrap();
         let nav_p = dir.join("amfi_nav.db");
         let mut nav = nav_sync::init_db(&nav_p).unwrap();
-        nav_sync::repository::nav_repo::upsert_nav_batch(
+        nav_sync::upsert_nav_batch(
             &mut nav,
             &[(122639, "INF879O01027".into(), String::new(), "Parag Parikh Flexi Cap".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())],
             &[

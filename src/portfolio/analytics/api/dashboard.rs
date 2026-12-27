@@ -1,5 +1,5 @@
 use crate::auth::{ErrorResponse, PortfolioViewer};
-use crate::portfolio::{analytics::services::{dashboard::calculate_dashboard, fifo::load_all_portfolio_transactions, nav_lookup::fetch_nav_snapshots}, ledger::repository::scheme_linker, models::analytics::DashboardResponse};
+use crate::portfolio::{analytics::services::{dashboard::calculate_dashboard, fifo::load_all_portfolio_transactions, nav_lookup::fetch_nav_snapshots}, ledger::backfill_missing_scheme_codes, models::analytics::DashboardResponse};
 use crate::state::AppState;
 use axum::{Json, extract::State, http::StatusCode};
 
@@ -8,7 +8,7 @@ pub async fn get_dashboard(State(state): State<AppState>, viewer: PortfolioViewe
     let (port_db, is_ro) = (viewer.portfolio_db.clone(), viewer.is_read_only);
     let data = tokio::task::spawn_blocking(move || -> Result<DashboardResponse, String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        if !is_ro { let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
+        if !is_ro { let _ = backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
         let txs = load_all_portfolio_transactions(&pc)?;
         let (by_c, by_i) = fetch_nav_snapshots(nav_prov.as_ref(), &txs)?;
         Ok(calculate_dashboard(&txs, &by_c, &by_i))

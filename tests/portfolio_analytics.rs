@@ -1,13 +1,7 @@
 use chrono::NaiveDate;
 use mf_tracker::portfolio::{
-    analytics::services::{
-        capital_gains::calculate_capital_gains,
-        dashboard::calculate_dashboard,
-        fifo::PortfolioTxRow,
-        history::calculate_portfolio_history,
-        nav_lookup::NavSnapshot,
-    },
-    models::analytics::{GainTerm, PortfolioHistoryParams},
+    GainTerm, NavSnapshot, PortfolioHistoryParams, PortfolioTxRow, calculate_capital_gains,
+    calculate_dashboard, calculate_portfolio_history,
 };
 use std::collections::{BTreeMap, HashMap};
 

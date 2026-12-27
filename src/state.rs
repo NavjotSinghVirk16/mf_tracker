@@ -277,18 +277,10 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nav_sync::repository::nav_repo;
 
     #[test]
     fn test_app_state_shares_nav_db_with_sync_coordinator_and_manages_sessions() {
-        let nav_conn = Connection::open_in_memory().unwrap();
-        nav_conn
-            .execute_batch(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/migrations/001_schema.sql"
-            )))
-            .unwrap();
-        nav_repo::ensure_scheme_lifecycle_columns(&nav_conn).unwrap();
+        let nav_conn = crate::nav_sync::init_db(":memory:").unwrap();
 
         let auth_conn = Connection::open_in_memory().unwrap();
         let state = AppState::new(

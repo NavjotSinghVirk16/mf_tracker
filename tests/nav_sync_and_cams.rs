@@ -5,18 +5,12 @@ use http_body_util::BodyExt;
 use mf_tracker::{
     auth, build_api_router,
     cams_automation::{
-        config::CamsAutoConfig,
-        repository::store::{UpsertUserCamsSettings, get_user_view, record_sync_outcome, upsert_user_settings},
-        services::sync::next_poll_in_secs,
+        UpsertUserCamsSettings, config::CamsAutoConfig, get_user_view, next_poll_in_secs,
+        record_sync_outcome, upsert_user_settings,
     },
     nav_sync::{
-        init_db,
-        repository::nav_repo::upsert_nav_batch,
-        services::{
-            fetcher::{build_amfi_history_url, validate_amfi_payload},
-            parser::parse_amfi_text_with_ceiling,
-            scheduler::next_ist_schedule,
-        },
+        build_amfi_history_url, init_db, next_ist_schedule, parse_amfi_text_with_ceiling,
+        upsert_nav_batch, validate_amfi_payload,
     },
     portfolio::SqlCipherVaultProvider,
     state::AppState,

@@ -1,4 +1,4 @@
-use crate::auth::{sharing::repository::sharing::get_shared_portfolio_access, users::repository::users::get_user_profile};
+use crate::auth::{sharing::has_shared_access, users::get_user_profile};
 use crate::state::IdentityProvider;
 use rusqlite::Connection;
 use std::sync::{Arc, Mutex};
@@ -24,6 +24,6 @@ impl IdentityProvider for SqliteIdentityProvider {
             .unwrap_or(true);
         if !live_on { return false; }
         if target_owner_id.is_empty() || target_owner_id == listener_user_id { return true; }
-        get_shared_portfolio_access(&c, target_owner_id, listener_user_id).is_ok()
+        has_shared_access(&c, target_owner_id, listener_user_id)
     }
 }

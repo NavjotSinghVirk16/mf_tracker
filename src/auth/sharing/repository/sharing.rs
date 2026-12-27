@@ -124,3 +124,7 @@ pub fn decline_or_cancel_request(conn: &Connection, owner_id: &str, req_id: &str
     conn.execute("DELETE FROM share_requests WHERE owner_user_id = ?1 AND requester_user_id = ?2", params![normalize_user_id(owner_id)?, normalize_user_id(req_id)?]).map_err(|e| e.to_string())?;
     Ok(())
 }
+
+pub fn has_shared_access(conn: &Connection, owner_id: &str, viewer_id: &str) -> bool {
+    get_shared_portfolio_access(conn, owner_id, viewer_id).is_ok()
+}

@@ -15,6 +15,10 @@ pub struct AuthCredentials { pub user_id: String, pub password: String }
 #[derive(Serialize)]
 pub struct AuthResponse { pub user_id: String, pub role: String, pub token: String, pub message: String }
 
+fn session_cookie_max_age_secs() -> i64 {
+    crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1) as i64 * 3600
+}
+
 fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
     let name = session_cookie_name();
     format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}")
@@ -35,7 +39,7 @@ pub async fn register(State(state): State<AppState>, Json(payload): Json<Registe
         Ok(Ok((clean_id, role, pconn))) => {
             let token = state.create_session(clean_id.clone(), pconn);
             let msg = if role == "admin" { "Administrator account created and encrypted portfolio initialized" } else { "Account created and encrypted portfolio initialized" };
-            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, 12 * 3600))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
+            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs()))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Registration worker failed".into() })).into_response(),
@@ -54,7 +58,7 @@ pub async fn login(State(state): State<AppState>, Json(payload): Json<AuthCreden
     match res {
         Ok(Ok((clean_id, role, pconn))) => {
             let token = state.create_session(clean_id.clone(), pconn);
-            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, 12 * 3600))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
+            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs()))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Auth worker failed".into() })).into_response(),

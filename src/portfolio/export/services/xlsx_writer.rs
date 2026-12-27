@@ -4,7 +4,7 @@ use chrono::{Datelike, NaiveDate, Weekday};
 use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Formula, Workbook};
 use tracing::{debug, debug_span, info};
 
-use crate::portfolio::analytics::services::fifo::PortfolioTxRow;
+use crate::portfolio::analytics::{PortfolioTxRow, solve_warm_xirr};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct FundKey {
@@ -488,7 +488,7 @@ pub fn generate_portfolio_xlsx(
         let days_elapsed = (day - start_date).num_days() as f64;
         let daily_xirr =
             if day_total_value > 1.0 && days_elapsed >= 1.0 && !xirr_cashflows.is_empty() {
-                if let Some(r) = crate::portfolio::analytics::services::history::solve_warm_xirr(
+                if let Some(r) = solve_warm_xirr(
                     &xirr_cashflows,
                     days_elapsed,
                     day_total_value,

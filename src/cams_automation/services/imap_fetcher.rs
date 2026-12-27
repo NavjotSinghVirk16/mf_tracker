@@ -58,7 +58,7 @@ where
         .with_no_client_auth();
 
     tracing::info!(host = %cfg.imap_host, port = cfg.imap_port, user = %cfg.imap_username, mailbox = %cfg.imap_mailbox, "Connecting to IMAP server");
-    let io_wait = Duration::from_secs(25);
+    let io_wait = Duration::from_secs(cfg.imap_timeout_secs.max(5));
     let connector = TlsConnector::from(Arc::new(tls_config));
     let tcp = timeout(io_wait, TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port)))
         .await

@@ -1,16 +1,13 @@
 use axum::{body::Body, http::{Request, StatusCode, header}};
 use http_body_util::BodyExt;
 use mf_tracker::{
-    admin_ops::services::sql_runner::execute_sql_on_conn,
+    admin_ops::execute_sql_on_conn,
     auth::{
-        init_auth_db,
-        users::repository::{
-            admin_users::{admin_reset_user_password_and_rekey, set_user_role},
-            credentials::{change_user_password_and_rekey, register_user_with_details, verify_login_and_derive_key},
-        },
+        admin_reset_user_password_and_rekey, change_user_password_and_rekey, init_auth_db,
+        register_user_with_details, set_user_role, verify_login_and_derive_key,
     },
     build_api_router, nav_sync,
-    portfolio::{SqlCipherVaultProvider, vault::provider::{init_user_portfolio_db, user_portfolio_db_path}},
+    portfolio::{SqlCipherVaultProvider, init_user_portfolio_db, user_portfolio_db_path},
     state::AppState,
 };
 use serde_json::{Value, json};

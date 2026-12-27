@@ -1,8 +1,12 @@
-pub mod api;
+mod api;
 pub mod config;
-pub mod parsers;
-pub mod repository;
-pub mod routes;
-pub mod services;
+mod parsers;
+mod repository;
+mod routes;
+mod services;
 
+pub use repository::cas_store::{
+    CasTransactionInput, detect_cas_identity_mismatches, find_unreconciled_holdings,
+    import_cas_transactions_named, list_cas_imports, undo_cas_import_by_id,
+};
 pub use routes::router;

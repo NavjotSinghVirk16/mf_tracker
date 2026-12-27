@@ -1,5 +1,5 @@
 use crate::auth::{ErrorResponse, PortfolioViewer};
-use crate::portfolio::{analytics::services::{fifo::load_all_portfolio_transactions, history::calculate_portfolio_history, nav_lookup::fetch_full_nav_histories}, ledger::repository::scheme_linker, models::analytics::{PortfolioHistoryParams, PortfolioHistoryResponse}};
+use crate::portfolio::{analytics::services::{fifo::load_all_portfolio_transactions, history::calculate_portfolio_history, nav_lookup::fetch_full_nav_histories}, ledger::backfill_missing_scheme_codes, models::analytics::{PortfolioHistoryParams, PortfolioHistoryResponse}};
 use crate::state::AppState;
 use axum::{Json, extract::{Query, State}, http::StatusCode};
 
@@ -9,7 +9,7 @@ pub async fn get_portfolio_history(State(state): State<AppState>, viewer: Portfo
     let (port_db, is_ro) = (viewer.portfolio_db.clone(), viewer.is_read_only);
     let resp = tokio::task::spawn_blocking(move || -> Result<PortfolioHistoryResponse, String> {
         let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        if !is_ro { let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
+        if !is_ro { let _ = backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
         let txs = load_all_portfolio_transactions(&pc)?;
         let hists = fetch_full_nav_histories(nav_prov.as_ref(), &txs)?;
         calculate_portfolio_history(&txs, &hists, &q)
