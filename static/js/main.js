@@ -1,21 +1,21 @@
-import { apiFetch, state, mfLog } from './api.js';
-import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth.js';
-import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview.js';
-import { closeFundDrawer, setDrawerTxFilter } from './fund-drawer.js';
-import { cycleKpiDelta } from './fund-deltas.js';
-import { loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart.js';
-import { toggleTxBubbleMode } from './chart.js';
-import { toggleMultiSelectMenu } from './multi-select.js';
-import { toggleMobileActionMenu, closeMobileActionMenu } from './nav-actions.js';
-import { loadCapitalGains, switchTaxPane } from './tax.js';
-import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir } from './tax-lots.js';
-import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './transactions.js';
-import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './tx-crud.js';
-import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import.js';
-import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './cams-auto.js';
-import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './settings.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag, toggleBrowserFeatureFlag } from './admin.js';
-import { initPingPongScroller } from './pingpong-scroll.js';
+import { apiFetch, state, mfLog } from './core/index.js';
+import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth/index.js';
+import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
+import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
+import { cycleKpiDelta } from './overview/index.js';
+import { loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart/index.js';
+import { toggleTxBubbleMode } from './chart/index.js';
+import { toggleMultiSelectMenu } from './chart/index.js';
+import { toggleMobileActionMenu, closeMobileActionMenu } from './core/index.js';
+import { loadCapitalGains, switchTaxPane } from './tax/index.js';
+import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir } from './tax/index.js';
+import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './ledger/index.js';
+import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './ledger/index.js';
+import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, loadCasImportHistory, undoSpecificCasImport } from './import/index.js';
+import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './import/index.js';
+import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag, toggleBrowserFeatureFlag } from './admin/index.js';
+import { initPingPongScroller } from './core/index.js';
 
 const loadedPartials = new Set();
 
@@ -37,7 +37,7 @@ async function ensurePartialLoaded(tab) {
         return;
     }
     mfLog.debug('UI', `Fetching lazy HTML partial: /partials/${tab}.html`);
-    const res = await fetch(`/partials/${tab}.html?v=6`);
+    const res = await fetch(`/partials/${tab}.html`);
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);

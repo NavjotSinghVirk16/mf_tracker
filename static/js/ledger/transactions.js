@@ -1,5 +1,5 @@
-import { apiFetch, fmtINR, escHtml, isReadOnlyView } from './api.js';
-import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcTxGroups } from './tx-sort.js?v=2';
+import { apiFetch, fmtINR, escHtml, isReadOnlyView } from '../core/index.js';
+import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcTxGroups } from './tx-sort.js';
 import { setTxCrudRows } from './tx-crud.js';
 
 let txRows = [];

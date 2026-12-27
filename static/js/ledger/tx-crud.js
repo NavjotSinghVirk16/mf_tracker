@@ -1,5 +1,5 @@
-import { apiFetch, escHtml } from './api.js';
-import { loadDashboard } from './overview.js';
+import { apiFetch, escHtml } from '../core/index.js';
+import { loadDashboard } from '../overview/index.js';
 
 let cachedRowsRef = [];
 

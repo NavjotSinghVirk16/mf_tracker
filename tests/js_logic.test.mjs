@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
-const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc } = await import('../static/js/holdings-filter.js');
-const { sortTxItems, buildAmcTxGroups } = await import('../static/js/tx-sort.js');
-const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr } = await import('../static/js/window-metrics.js');
-const { buildCycloneModel } = await import('../static/js/cyclone-map.js');
-const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/api.js');
+const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc } = await import('../static/js/overview/index.js');
+const { sortTxItems, buildAmcTxGroups } = await import('../static/js/ledger/index.js');
+const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr } = await import('../static/js/chart/index.js');
+const { buildCycloneModel } = await import('../static/js/chart/index.js');
+const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/core/index.js');
 
 test('holdings-filter: AMC detection, sorting, custom XIRR & AMC grouping', () => {
     assert.equal(detectFundHouse('Aditya Birla Sun Life Frontline Equity'), 'Aditya Birla Sun Life');
@@ -96,7 +96,7 @@ test('fund-deltas: 1W & 1M cashflow-neutral delta calculation and KPI rotation',
         return { ok: true, status: 200, json: async () => ({ series }) };
     };
 
-    const { hydrateFundDeltas, getFundDeltas, startKpiDeltaRotator, cycleKpiDelta } = await import('../static/js/fund-deltas.js');
+    const { hydrateFundDeltas, getFundDeltas, startKpiDeltaRotator, cycleKpiDelta } = await import('../static/js/overview/index.js');
     let hydratedCalls = 0;
     await hydrateFundDeltas([{ isin: 'INF879O01027', is_active: true }], () => { hydratedCalls++; });
     assert.equal(hydratedCalls, 1);
@@ -133,7 +133,7 @@ test('pingpong-scroll: alternate bounce & reset jump-back behavior', async () =>
 
     const altEl = makeMockEl('alternate', 300, 100);
     const resetEl = makeMockEl('reset', 300, 100);
-    const { scanPingPongElements } = await import('../static/js/pingpong-scroll.js');
+    const { scanPingPongElements } = await import('../static/js/core/index.js');
     scanPingPongElements({ querySelectorAll: () => [altEl, resetEl] });
 
     const pump = (stepMs, count) => {

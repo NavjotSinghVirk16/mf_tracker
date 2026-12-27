@@ -1,5 +1,5 @@
-import { apiFetch, state, escHtml } from './api.js';
-import { startLiveSync, stopLiveSync } from './live-sync.js';
+import { apiFetch, state, escHtml } from '../core/index.js';
+import { startLiveSync, stopLiveSync } from '../core/index.js';
 
 export function applyRolePermissions() {
     const isAdmin = state.user.role === 'admin';
@@ -245,10 +245,12 @@ export function pickShareCandidate(inputId, ddId, uid) {
     const el = document.getElementById(inputId); if (el) el.value = uid;
     document.getElementById(ddId)?.classList.add('hidden');
 }
-document.addEventListener('click', (e) => {
-    if (!e.target.closest('#shareViewerInput') && !e.target.closest('#shareUserDropdown')) document.getElementById('shareUserDropdown')?.classList.add('hidden');
-    if (!e.target.closest('#reqOwnerInput') && !e.target.closest('#reqOwnerDropdown')) document.getElementById('reqOwnerDropdown')?.classList.add('hidden');
-});
+if (typeof document !== 'undefined') {
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('#shareViewerInput') && !e.target.closest('#shareUserDropdown')) document.getElementById('shareUserDropdown')?.classList.add('hidden');
+        if (!e.target.closest('#reqOwnerInput') && !e.target.closest('#reqOwnerDropdown')) document.getElementById('reqOwnerDropdown')?.classList.add('hidden');
+    });
+}
 
 export async function handleGrantShare(e) {
     e.preventDefault();

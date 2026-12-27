@@ -1,6 +1,6 @@
-import { apiFetch, state, escHtml, formatBytes, formatUtcToLocal, mfLog } from './api.js';
-import { loadDashboard } from './overview.js';
-import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
+import { apiFetch, state, escHtml, formatBytes, formatUtcToLocal, mfLog } from '../core/index.js';
+import { loadDashboard } from '../overview/index.js';
+import { setButtonBusy, showBoxSpinner } from '../core/index.js';
 
 export async function loadAdminUsers() {
     const listEl = document.getElementById('adminUsersList');

@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, signClass, state } from './api.js';
+import { apiFetch, fmtINR, signClass, state } from '../core/index.js';
 
 const deltaCache = new Map();
 const cacheKeyFor = (isin) => `${state.viewingOwner || 'self'}|${isin}`;

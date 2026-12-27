@@ -1,4 +1,4 @@
-import { escHtml } from './api.js';
+import { escHtml } from '../core/index.js';
 
 let outsideBound = false;
 

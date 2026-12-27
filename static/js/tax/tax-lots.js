@@ -1,5 +1,5 @@
-import { fmtINR, inrCompact, signClass, escHtml } from './api.js';
-import { detectFundHouse } from './holdings-filter.js';
+import { fmtINR, inrCompact, signClass, escHtml } from '../core/index.js';
+import { detectFundHouse } from '../overview/index.js';
 
 let allLots = [];
 let termFilter = 'all';

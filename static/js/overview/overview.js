@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';

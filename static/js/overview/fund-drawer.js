@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, signClass, escHtml, mfLog } from './api.js';
+import { apiFetch, fmtINR, signClass, escHtml, mfLog } from '../core/index.js';
 
 let expandedKey = null;
 let drawerRows = [];

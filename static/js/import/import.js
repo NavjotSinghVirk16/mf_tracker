@@ -1,6 +1,6 @@
-import { apiFetch, escHtml, formatUtcToLocal, isReadOnlyView } from './api.js';
-import { loadDashboard } from './overview.js';
-import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
+import { apiFetch, escHtml, formatUtcToLocal, isReadOnlyView } from '../core/index.js';
+import { loadDashboard } from '../overview/index.js';
+import { setButtonBusy, showBoxSpinner } from '../core/index.js';
 
 function setCasDropHighlight(active) {
     const card = document.getElementById('casDropCard');

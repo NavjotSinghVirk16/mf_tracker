@@ -138,7 +138,7 @@ mf_tracker/
 │   ├── admin_ops/      # Admin SQL console, WAL checkpoint & hot-reload RUST_LOG switcher
 │   ├── cams_automation/# Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
 │   └── browser_auto/   # Pure-Rust CDP browser automation (none/container/host/bundled modes)
-└── static/           # Zero-build frontend (index.html, lazy partials/, modular ES js/)
+└── static/           # Zero-build frontend (index.html, lazy partials/, black-box js/{core,auth,overview,chart,tax,ledger,import,admin}/)
 ```
 
 1. **Strict Black-Box Boundaries:** Internal layers (`api/`, `repository/`, `services/`, `models/`, `parsers/`, `guards/`, `vault/`) are private (`mod`) to each domain slice. Domains never query another domain's SQLite database directly; they interact solely via `state.rs` dependency-inversion traits (`VaultProvider`, `NavProvider`, `IdentityProvider`) wired in `main.rs`, or via loopback HTTP calls.

@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from './api.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from '../core/index.js';
 import { setTaxLotsData } from './tax-lots.js';
 
 export function switchTaxPane(pane) {

@@ -1,7 +1,7 @@
-import { apiFetch, escHtml, formatUtcToLocal } from './api.js';
-import { loadDashboard } from './overview.js';
+import { apiFetch, escHtml, formatUtcToLocal } from '../core/index.js';
+import { loadDashboard } from '../overview/index.js';
 import { loadCasImportHistory } from './import.js';
-import { setButtonBusy, showBoxSpinner } from './ui-spinner.js';
+import { setButtonBusy, showBoxSpinner } from '../core/index.js';
 
 let pollCountdownTimer = null;
 let pollTargetMs = null;

@@ -1,4 +1,4 @@
-import { fmtINR, inrCompact } from './api.js';
+import { fmtINR, inrCompact } from '../core/index.js';
 
 const FY_MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

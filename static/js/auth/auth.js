@@ -1,7 +1,7 @@
-import { apiFetch, state } from './api.js';
+import { apiFetch, state } from '../core/index.js';
 import { applyRolePermissions, refreshVaultSwitcher } from './settings.js';
-import { loadDashboard } from './overview.js';
-import { startLiveSync, stopLiveSync } from './live-sync.js';
+import { loadDashboard } from '../overview/index.js';
+import { startLiveSync, stopLiveSync } from '../core/index.js';
 
 let authMode = 'login';
 

@@ -73,10 +73,14 @@ async fn main() {
     let nav_prov = Arc::new(nav_sync::SqliteNavProvider {
         nav_db_path: cfg.nav_db_path.clone(),
     });
-    let shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
+    let mut shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
         .with_vault_provider(vault)
         .with_nav_provider(nav_prov)
         .with_log_reloader(log_reloader);
+    let id_prov = Arc::new(auth::SqliteIdentityProvider {
+        auth_db: shared_state.auth_db.clone(),
+    });
+    shared_state = shared_state.with_identity_provider(id_prov);
 
     // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)
     tokio::spawn(nav_sync::start_background_sync_worker(

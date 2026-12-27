@@ -37,7 +37,7 @@ export function sortTxItems(items, metric, dir) {
         return sign * (val(a) - val(b));
     });
 }
-import { detectFundHouse } from './holdings-filter.js';
+import { detectFundHouse } from '../overview/index.js';
 
 export function sortTxGroups(groups, metric, dir) {
     const sign = dir === 'asc' ? 1 : -1;

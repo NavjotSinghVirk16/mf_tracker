@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
-const { state, isReadOnlyView, apiFetch } = await import('../static/js/api.js');
-const { renderMultiSelectOptions, renderSingleSelectOptions } = await import('../static/js/multi-select.js');
-const { setButtonBusy, showBoxSpinner } = await import('../static/js/ui-spinner.js');
-const { showAppToast } = await import('../static/js/toast.js');
+const { state, isReadOnlyView, apiFetch } = await import('../static/js/core/index.js');
+const { renderMultiSelectOptions, renderSingleSelectOptions } = await import('../static/js/chart/index.js');
+const { setButtonBusy, showBoxSpinner } = await import('../static/js/core/index.js');
+const { showAppToast } = await import('../static/js/core/index.js');
 
 test('apiFetch: attaches Bearer token, X-Portfolio-Owner header, and triggers logout on 401', async () => {
     state.token = 'tok_abc';
@@ -136,7 +136,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
         return { ok: false, status: 404, json: async () => ({}) };
     };
 
-    const { loadCamsAutoSettings, triggerCamsCasRequest } = await import('../static/js/cams-auto.js');
+    const { loadCamsAutoSettings, triggerCamsCasRequest } = await import('../static/js/import/index.js');
     await loadCamsAutoSettings();
     assert.equal(els.get('btnRequestCamsCas').classList.contains('hidden'), false);
 
