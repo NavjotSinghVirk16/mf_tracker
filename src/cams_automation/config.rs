@@ -18,11 +18,7 @@ pub struct CamsAutoConfig {
     pub dry_run_no_mark_seen: bool,
     pub imap_timeout_secs: u64,
     pub poll_interval_secs: u64,
-    pub target_upload_url: String,
-    pub file_field_name: String,
-    pub password_field_name: Option<String>,
     pub cas_pdf_password: Option<String>,
-    pub auth_bearer_token: Option<String>,
     pub vault_user: Option<String>,
     pub vault_password: Option<String>,
 }
@@ -44,11 +40,7 @@ impl Default for CamsAutoConfig {
             dry_run_no_mark_seen: false,
             imap_timeout_secs: 25,
             poll_interval_secs: 900,
-            target_upload_url: String::new(),
-            file_field_name: "file".to_string(),
-            password_field_name: Some("password".to_string()),
             cas_pdf_password: None,
-            auth_bearer_token: None,
             vault_user: None,
             vault_password: None,
         }
@@ -70,7 +62,6 @@ impl CamsAutoConfig {
         out.cas_pdf_password = Some(rec.cas_pdf_password.clone()).filter(|s| !s.is_empty());
         out.vault_user = Some(rec.user_id.clone());
         out.vault_password = Some(rec.vault_password.clone()).filter(|s| !s.is_empty());
-        out.auth_bearer_token = None;
         out
     }
 
@@ -93,11 +84,7 @@ impl CamsAutoConfig {
         if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
         if let Some(s) = env::var("CAMS_IMAP_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()) { cfg.imap_timeout_secs = s; }
         if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }
-        if let Some(v) = env::var("CAMS_TARGET_UPLOAD_URL").ok().filter(|s| !s.trim().is_empty()) { cfg.target_upload_url = v; }
-        if let Some(v) = env::var("CAMS_UPLOAD_FILE_FIELD").ok().filter(|s| !s.trim().is_empty()) { cfg.file_field_name = v; }
-        if let Some(v) = env::var("CAMS_UPLOAD_PASSWORD_FIELD").ok().filter(|s| !s.trim().is_empty()) { cfg.password_field_name = Some(v); }
         if let Some(v) = env::var("CAMS_CAS_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.cas_pdf_password = Some(v); }
-        if let Some(v) = env::var("CAMS_INTERNAL_AUTH_TOKEN").ok().filter(|s| !s.trim().is_empty()) { cfg.auth_bearer_token = Some(v); }
         if let Some(v) = env::var("CAMS_VAULT_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_user = Some(v); }
         if let Some(v) = env::var("CAMS_VAULT_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_password = Some(v); }
         Ok(cfg)

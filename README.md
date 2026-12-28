@@ -127,22 +127,88 @@ mf_tracker/
 ├── src/
 │   ├── main.rs         # Server boot, tracing reloader, DB unlock & background workers
 │   ├── lib.rs          # Top-level module manifest & Axum router composer
-│   ├── config.rs       # Core env loader & AppConfig::loopback_url helper
+│   ├── config.rs       # Core env loader (DATA_DIR, STATIC_DIR, PORT, ADMIN_USER, ADMIN_PASSWORD)
 │   ├── config_loader.rs# Generic 3-tier JSON configuration loader
-│   ├── state.rs        # Shared kernel (AppState, sessions, VaultProvider, NavProvider, IdentityProvider)
+│   ├── state.rs        # Hub-and-Spoke kernel (AppState, sessions, auth guard re-exports, 6 provider traits)
 │   ├── utils.rs        # Pure stateless helpers (canonical SHA-256 tx fingerprint, reversal check)
 │   ├── auth/           # Black-box identity (SqliteIdentityProvider), Argon2id/SQLCipher, guards, users & sharing
 │   ├── nav_sync/       # AMFI NAV fetcher, parser, SqliteNavProvider, schema/audit/repo & IST scheduler
 │   ├── portfolio/      # FIFO engine, Indian tax rules, XIRR, ledger CRUD, ledger_grid & XLSX export
 │   ├── cas_ingest/     # casparser CLI runner, serde helpers, adapter, mismatch guard & deduplication
 │   ├── admin_ops/      # Admin SQL console, WAL checkpoint & hot-reload RUST_LOG switcher
-│   ├── cams_automation/# Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
+│   ├── cams_automation/# Autonomous IMAP poller importing CAS PDFs via CasIngestProvider
 │   └── browser_auto/   # Pure-Rust CDP browser automation (none/container/host/bundled modes)
 └── static/           # Zero-build frontend (index.html, lazy partials/, black-box js/{core,auth,overview,chart,tax,ledger,import,admin}/)
 ```
 
-1. **Strict Black-Box Boundaries:** Internal layers (`api/`, `repository/`, `services/`, `models/`, `parsers/`, `guards/`, `vault/`) are private (`mod`) to each domain slice. Domains never query another domain's SQLite database directly; they interact solely via `state.rs` dependency-inversion traits (`VaultProvider`, `NavProvider`, `IdentityProvider`) wired in `main.rs`, or via loopback HTTP calls.
+1. **Strict Black-Box Boundaries:** Internal layers (`api/`, `repository/`, `services/`, `models/`, `parsers/`, `guards/`, `vault/`) are private (`mod`) to each domain slice. Domains never import sibling domains or query another domain's SQLite database directly; they interact solely via `state.rs` dependency-inversion traits (`VaultProvider`, `NavProvider`, `IdentityProvider`, `CasIngestProvider`, `PortfolioMaintenanceProvider`, `CamsAutomationProvider`) wired in `main.rs`.
 2. **Pure Manifest `mod.rs` Files:** Every `mod.rs` contains only module declarations and narrow `pub use` facades; routes live in dedicated `routes.rs` files.
+
+### Hub-and-Spoke Information Flow
+
+```text
+                        +---------------------------+
+
+                        |        src/main.rs        |
+                        |     (Composition Root)    |
+                        |  Wires all 6 providers &  |
+                        |  spawns background tasks  |
+                        +-------------+-------------+
+                                      |
+                                      v
++-------------------+   +---------------------------+   +-------------------+
+
+|       auth/       |-->|     HUB: src/state.rs     |<--|     nav_sync/     |
+| - SqliteIdentity  |   |         (AppState)        |   | - SqliteNavProv   |
+| - Guards & Shares |   |                           |   | - AMFI Scheduler  |
++-------------------+   | Re-exported Auth Guards:  |   +-------------------+
+
+                        |  * AuthenticatedUser      |
++-------------------+   |  * PortfolioViewer        |   +-------------------+
+
+|    portfolio/     |-->|  * OwnerWriteGuard        |<--|    cas_ingest/    |
+| - SqlCipherVault  |   |  * AdminUser, ShareScopes |   | - DirectCasIngest |
+| - DirectPortfolio |   |                           |   |   (PDF -> Vault)  |
+|   Maint (relink)  |   | 6 Provider Traits:        |   +-------------------+
++-------------------+   |  1. IdentityProvider      |
+
+                        |  2. NavProvider           |   +-------------------+
++-------------------+   |  3. VaultProvider         |<--|  cams_automation/ |
+
+|    admin_ops/     |-->|  4. CasIngestProvider     |   | - DirectCamsAuto  |
+| - SQL Console     |   |  5. PortfolioMaintProvider|   | - IMAP Poller     |
+| - WAL / RUST_LOG  |   |  6. CamsAutomationProvider|   +-------------------+
++-------------------+   +-------------+-------------+
+                                      ^
+                                      |
+                        +-------------+-------------+
+
+                        |       browser_auto/       |
+                        |  - CDP Portal Submitter   |
+                        |  - Scheduled CAS Runner   |
+                        +---------------------------+
+```
+
+flowchart TB
+    Main["<b>src/main.rs</b>/<br/>Composition Root & Background Workers"]
+    Hub["<b>HUB: src/state.rs (AppState)</b>/<br/>• Re-exports: AuthenticatedUser, PortfolioViewer, OwnerWriteGuard, AdminUser, ShareScopes<br/>• Traits: Identity, Nav, Vault, CasIngest, PortfolioMaint, CamsAutomation<br/>• Shared: nav_db, auth_db, sessions, nav_events_tx"]
+
+    Auth["<b>auth/</b>/<br/>SqliteIdentityProvider, Guards & Sharing"]
+    Nav["<b>nav_sync/</b>/<br/>SqliteNavProvider & AMFI IST Scheduler"]
+    Port["<b>portfolio/</b>/<br/>SqlCipherVault & DirectPortfolioMaint"]
+    Cas["<b>cas_ingest/</b>/<br/>DirectCasIngestProvider & Deduplication"]
+    Cams["<b>cams_automation/</b>/<br/>DirectCamsAutoProvider & TLS IMAP Poller"]
+    Browser["<b>browser_auto/</b>/<br/>CDP Portal Automation & Scheduler"]
+    Admin["<b>admin_ops/</b>/<br/>SQL Console, WAL & Runtime RUST_LOG"]
+
+    Main -->|wires providers at boot| Hub
+    Auth <-->|IdentityProvider & Guards| Hub
+    Nav <-->|NavProvider & SSE Events| Hub
+    Port <-->|VaultProvider & PortfolioMaint| Hub
+    Cas <-->|CasIngestProvider| Hub
+    Cams <-->|CamsAutomationProvider| Hub
+    Browser <-->|reads creds & triggers inbox sync| Hub
+    Admin <-->|uses AdminUser & PortfolioMaint| Hub
 
 
 ### Internal Module Subdirectory Conventions

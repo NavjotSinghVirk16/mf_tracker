@@ -54,8 +54,9 @@ async fn trigger_imap_sync_handler(State(state): State<AppState>, auth: Authenti
     let rec = store::get_user_record(&auth.user_id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))))?
         .ok_or_else(|| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "Enter your IMAP Email and App Password first." }))))?;
-    let uid_opt = Some(auth.user_id);
-    let cfg = base_cfg.for_user_record(&rec);
+    let uid_opt = Some(auth.user_id.clone());
+    let mut cfg = base_cfg.for_user_record(&rec);
+    cfg.vault_user = Some(auth.user_id);
     match run_imap_sync(&state, &cfg).await {
         Ok(rep) => {
             if let Some(uid) = &uid_opt {
