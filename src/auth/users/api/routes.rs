@@ -9,7 +9,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
-        .route("/api/auth/internal/vault-session", post(internal_vault_session))
         .route("/api/auth/profile", get(get_profile).post(update_profile))
         .route("/api/auth/account", delete(delete_own_account))
         .route("/api/auth/change-password", post(change_password))

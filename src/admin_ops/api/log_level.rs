@@ -1,5 +1,4 @@
-use crate::auth::{AdminUser, ErrorResponse};
-use crate::state::AppState;
+use crate::state::{AdminUser, AppState, ErrorResponse};
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::info;

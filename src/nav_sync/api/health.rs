@@ -1,6 +1,5 @@
-use crate::auth::{ErrorResponse, PortfolioViewer};
 use crate::nav_sync::{repository::nav_repo::{self, SyncHealthReport}, services::coordinator::SyncCoordinator};
-use crate::state::AppState;
+use crate::state::{AdminUser, AppState, ErrorResponse, PortfolioViewer};
 use axum::{Json, extract::State, http::StatusCode};
 
 pub async fn get_sync_health(State(state): State<AppState>, viewer: PortfolioViewer) -> Result<Json<SyncHealthReport>, (StatusCode, Json<ErrorResponse>)> {
@@ -17,7 +16,7 @@ pub async fn get_sync_health(State(state): State<AppState>, viewer: PortfolioVie
 }
 pub async fn refresh_lifecycle_handler(
     State(state): State<AppState>,
-    _admin: crate::auth::AdminUser,
+    _admin: AdminUser,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let (nav_db, today_ist) = (state.nav_db.clone(), SyncCoordinator::today_ist());
     let st = tokio::task::spawn_blocking(move || -> Result<nav_repo::LifecycleTransitionStats, String> {

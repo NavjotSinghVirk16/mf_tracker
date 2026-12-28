@@ -1,5 +1,4 @@
-use crate::auth::AuthenticatedUser;
-use crate::state::AppState;
+use crate::state::{AppState, AuthenticatedUser};
 use axum::{extract::State, response::sse::{Event, KeepAlive, Sse}};
 use std::{convert::Infallible, time::Duration};
 

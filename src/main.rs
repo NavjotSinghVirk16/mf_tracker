@@ -80,16 +80,22 @@ async fn main() {
     let id_prov = Arc::new(auth::SqliteIdentityProvider {
         auth_db: shared_state.auth_db.clone(),
     });
-    shared_state = shared_state.with_identity_provider(id_prov);
+    shared_state = shared_state
+        .with_identity_provider(id_prov)
+        .with_cas_ingest_provider(Arc::new(mf_tracker::cas_ingest::DirectCasIngestProvider))
+        .with_portfolio_maint_provider(Arc::new(mf_tracker::portfolio::DirectPortfolioMaintProvider))
+        .with_cams_auto_provider(Arc::new(cams_automation::DirectCamsAutoProvider));
 
-    // 5. Spawn background AMFI sync worker (startup sweep + 10:30 AM IST & 11:45 PM IST schedules)
+    // 5. Spawn background workers (AMFI NAV sync, CAMS IMAP poller, browser CAS scheduler)
     tokio::spawn(nav_sync::start_background_sync_worker(
         shared_state.sync_coordinator.clone(),
     ));
     tokio::spawn(cams_automation::start_background_poller(
-        shared_state.nav_events_tx.clone(),
+        shared_state.clone(),
     ));
-    tokio::spawn(mf_tracker::browser_auto::start_background_browser_scheduler());
+    tokio::spawn(mf_tracker::browser_auto::start_background_browser_scheduler(
+        shared_state.clone(),
+    ));
 
     // 6. Configure CORS
     let cors = CorsLayer::new()

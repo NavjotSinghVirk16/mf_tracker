@@ -8,6 +8,9 @@ use rusqlite::Connection;
 use tokio::sync::broadcast;
 use tracing::{info, trace, warn};
 
+pub use crate::auth::{
+    AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer, ShareScopes,
+};
 use crate::nav_sync::SyncCoordinator;
 use chrono::NaiveDate;
 use std::collections::{BTreeMap, HashMap};
@@ -45,9 +48,56 @@ pub trait NavProvider: Send + Sync {
     ) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String>;
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CasPdfImportStats {
+    pub total_parsed: usize,
+    pub inserted_count: usize,
+    pub skipped_duplicates: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct UserCasCredentials {
+    pub email: String,
+    pub pan: String,
+    pub pdf_password: String,
+}
+
 pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
+    fn open_user_vault(
+        &self,
+        user_id: &str,
+        vault: &dyn VaultProvider,
+    ) -> Result<Connection, String>;
+}
+
+pub trait CasIngestProvider: Send + Sync {
+    fn import_pdf_for_user(
+        &self,
+        state: &AppState,
+        user_id: &str,
+        file_name: &str,
+        pdf_bytes: &[u8],
+        pdf_password: Option<&str>,
+    ) -> Result<CasPdfImportStats, String>;
+}
+
+pub trait PortfolioMaintenanceProvider: Send + Sync {
+    fn relink_schemes(
+        &self,
+        state: &AppState,
+        port_db: &Arc<Mutex<Connection>>,
+    ) -> Result<usize, String>;
+}
+
+pub trait CamsAutomationProvider: Send + Sync {
+    fn get_cas_credentials(&self, user_id: &str) -> Result<UserCasCredentials, String>;
+    fn sync_user_inbox(
+        &self,
+        state: &AppState,
+        user_id: &str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<usize, String>> + Send>>;
 }
 
 fn session_ttl() -> Duration {
@@ -87,6 +137,9 @@ pub struct AppState {
     pub vault_provider: Option<Arc<dyn VaultProvider>>,
     pub nav_provider: Option<Arc<dyn NavProvider>>,
     pub identity_provider: Option<Arc<dyn IdentityProvider>>,
+    pub cas_ingest_provider: Option<Arc<dyn CasIngestProvider>>,
+    pub portfolio_maint_provider: Option<Arc<dyn PortfolioMaintenanceProvider>>,
+    pub cams_auto_provider: Option<Arc<dyn CamsAutomationProvider>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -120,9 +173,16 @@ impl AppState {
             vault_provider: None,
             nav_provider: None,
             identity_provider: None,
+            cas_ingest_provider: None,
+            portfolio_maint_provider: None,
+            cams_auto_provider: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
+
+    pub fn with_cas_ingest_provider(mut self, p: Arc<dyn CasIngestProvider>) -> Self { self.cas_ingest_provider = Some(p); self }
+    pub fn with_portfolio_maint_provider(mut self, p: Arc<dyn PortfolioMaintenanceProvider>) -> Self { self.portfolio_maint_provider = Some(p); self }
+    pub fn with_cams_auto_provider(mut self, p: Arc<dyn CamsAutomationProvider>) -> Self { self.cams_auto_provider = Some(p); self }
 
     pub fn with_log_reloader(mut self, reload_fn: LogReloadFn) -> Self {
         self.log_reload_fn = Some(reload_fn);

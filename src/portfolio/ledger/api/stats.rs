@@ -1,5 +1,5 @@
-use crate::auth::{AuthenticatedUser, ErrorResponse};
 use crate::portfolio::ledger::repository::stats::{self, PortfolioAccountStats};
+use crate::state::{AuthenticatedUser, ErrorResponse};
 use axum::{Json, http::StatusCode};
 
 pub async fn get_portfolio_stats(auth: AuthenticatedUser) -> Result<Json<PortfolioAccountStats>, (StatusCode, Json<ErrorResponse>)> {

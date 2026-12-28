@@ -1,5 +1,4 @@
-use crate::auth::{AdminUser, ErrorResponse};
-use crate::state::AppState;
+use crate::state::{AdminUser, AppState, ErrorResponse};
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use tracing::info;
@@ -17,13 +16,20 @@ pub async fn run_maintenance_action(
 ) -> Result<Json<MaintenanceActionResponse>, (StatusCode, Json<ErrorResponse>)> {
     let action = payload.action.trim().to_lowercase();
     info!(admin_user = %admin.auth.user_id, %action, "Executing admin maintenance action");
-    if action == "relink_schemes" || action == "refresh_lifecycle" {
-        let path = if action == "relink_schemes" { "/api/portfolio/relink-schemes" } else { "/api/sync/refresh-lifecycle" };
-        let url = crate::config::AppConfig::loopback_url(path);
-        let res = reqwest::Client::new().post(&url).bearer_auth(&admin.auth.token).send().await
-            .map_err(|e| (StatusCode::BAD_GATEWAY, Json(ErrorResponse { error: e.to_string() })))?;
-        let val: serde_json::Value = res.json().await.unwrap_or_default();
-        let message = val["message"].as_str().unwrap_or("Maintenance action completed").to_string();
+    if action == "relink_schemes" {
+        let prov = state.portfolio_maint_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "PortfolioMaintenanceProvider missing".into() })))?;
+        let (st_c, port_db) = (state.clone(), admin.auth.portfolio_db.clone());
+        let updated = tokio::task::spawn_blocking(move || prov.relink_schemes(&st_c, &port_db)).await
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+        let message = format!("Scheme code & category relink complete: updated {updated} transaction rows.");
+        let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "maintenance", "message": message }).to_string());
+        return Ok(Json(MaintenanceActionResponse { action: payload.action, message }));
+    }
+    if action == "refresh_lifecycle" {
+        let st = state.sync_coordinator.refresh_lifecycle().await
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+        let message = format!("100-day lifecycle refresh complete: {} reactivated, {} closed.", st.reactivated_count, st.closed_count);
         let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "maintenance", "message": message }).to_string());
         return Ok(Json(MaintenanceActionResponse { action: payload.action, message }));
     }

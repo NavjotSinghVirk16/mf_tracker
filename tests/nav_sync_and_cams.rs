@@ -112,10 +112,7 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     let dir = std::env::temp_dir().join("mf_test_nav_cams_http");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
     unsafe {
-        std::env::set_var("PORT", port.to_string());
         std::env::set_var("DATA_DIR", &dir);
         std::env::set_var("CONFIG_DIR", &dir);
         std::env::set_var("ADMIN_USER", "admin");
@@ -130,7 +127,6 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     let id_prov = Arc::new(auth::SqliteIdentityProvider { auth_db: st.auth_db.clone() });
     st = st.with_identity_provider(id_prov);
     let app = build_api_router(st);
-    let srv = tokio::spawn(axum::serve(listener, app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>()).into_future());
 
     async fn call(app: &axum::Router, m: &str, u: &str, tok: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
         let mut b = Request::builder().method(m).uri(u);
@@ -154,7 +150,6 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     assert_eq!(call(&app, "GET", "/api/cams-auto/settings", Some(tok), None).await.1["enabled"], true);
     assert_eq!(call(&app, "POST", "/api/cams-auto/admin/feature", Some(tok), Some(json!({"enabled":false}))).await.1["enabled"], false);
 
-    srv.abort();
-    unsafe { std::env::remove_var("PORT"); std::env::remove_var("DATA_DIR"); std::env::remove_var("CONFIG_DIR"); }
+    unsafe { std::env::remove_var("DATA_DIR"); std::env::remove_var("CONFIG_DIR"); }
     let _ = std::fs::remove_dir_all(&dir);
 }

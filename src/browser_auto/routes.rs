@@ -1,7 +1,8 @@
 use super::api::handlers::{browser_status_handler, cams_cas_request_handler, get_browser_feature_handler, get_schedule_handler, save_schedule_handler, set_browser_feature_handler};
+use crate::state::AppState;
 use axum::{Router, routing::{get, post}};
 
-pub fn router<S>() -> Router<S> where S: Clone + Send + Sync + 'static {
+pub fn router() -> Router<AppState> {
     Router::new()
         .route("/status", get(browser_status_handler))
         .route("/schedule", get(get_schedule_handler).post(save_schedule_handler))

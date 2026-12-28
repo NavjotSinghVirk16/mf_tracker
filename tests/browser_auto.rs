@@ -101,10 +101,7 @@ async fn test_http_browser_status_schedule_and_admin_feature_routes() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::create_dir_all(&cfg_dir).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
     unsafe {
-        std::env::set_var("PORT", port.to_string());
         std::env::set_var("DATA_DIR", &dir);
         std::env::set_var("CONFIG_DIR", &cfg_dir);
         std::env::set_var("ADMIN_USER", "admin");
@@ -114,8 +111,11 @@ async fn test_http_browser_status_schedule_and_admin_feature_routes() {
     let nav_p = dir.join("amfi_nav.db");
     let nav = nav_sync::init_db(&nav_p).unwrap();
     let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "SecretPass123!").unwrap();
-    let app = build_api_router(AppState::new(dir.clone(), nav_p, nav, auth_db).with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() })));
-    let srv = tokio::spawn(axum::serve(listener, app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>()).into_future());
+    let app = build_api_router(
+        AppState::new(dir.clone(), nav_p, nav, auth_db)
+            .with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+            .with_cams_auto_provider(Arc::new(mf_tracker::cams_automation::DirectCamsAutoProvider)),
+    );
 
     async fn call(app: &axum::Router, m: &str, u: &str, tok: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
         let mut b = Request::builder().method(m).uri(u);
@@ -136,7 +136,6 @@ async fn test_http_browser_status_schedule_and_admin_feature_routes() {
     assert_eq!(call(&app, "POST", "/api/browser/admin/feature", Some(tok), Some(json!({"enabled":false}))).await.1["enabled"], false);
     assert_eq!(call(&app, "POST", "/api/browser/cams-cas-request", Some(tok), Some(json!({"email":"u@t.com","pan":"ABCDE1234F","pdf_password":"pw"}))).await.0, StatusCode::BAD_REQUEST);
 
-    srv.abort();
-    unsafe { std::env::remove_var("PORT"); std::env::remove_var("DATA_DIR"); }
+    unsafe { std::env::remove_var("DATA_DIR"); }
     let _ = fs::remove_dir_all(&dir);
 }

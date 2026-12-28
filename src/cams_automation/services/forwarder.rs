@@ -1,34 +1,5 @@
 use crate::cams_automation::config::CamsAutoConfig;
-use reqwest::multipart::{Form, Part};
-
-async fn resolve_session_token(
-    client: &reqwest::Client,
-    cfg: &CamsAutoConfig,
-) -> Result<(String, bool), String> {
-    if let Some(tok) = &cfg.auth_bearer_token {
-        return Ok((tok.clone(), false));
-    }
-    let Some(uid) = &cfg.vault_user else {
-        return Err("Missing vault_user for background upload".into());
-    };
-    let sess_url = cfg.target_upload_url.replace("/api/cas/upload", "/api/auth/internal/vault-session");
-    let res = client
-        .post(&sess_url)
-        .json(&serde_json::json!({ "user_id": uid }))
-        .send()
-        .await
-        .map_err(|e| format!("Vault session request failed: {e}"))?;
-
-    if !res.status().is_success() {
-        let body = res.text().await.unwrap_or_default();
-        return Err(format!("Vault login failed: {body}"));
-    }
-    let json: serde_json::Value = res.json().await.map_err(|e| format!("Invalid login JSON: {e}"))?;
-    let tok = json["token"]
-        .as_str()
-        .ok_or_else(|| "Login response missing token".to_string())?;
-    Ok((tok.to_string(), true))
-}
+use crate::state::AppState;
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct ForwardUploadResult {
@@ -38,46 +9,24 @@ pub struct ForwardUploadResult {
 }
 
 pub async fn forward_pdf_to_app(
-    client: &reqwest::Client,
+    state: &AppState,
     cfg: &CamsAutoConfig,
     filename: String,
     pdf_bytes: Vec<u8>,
 ) -> Result<ForwardUploadResult, String> {
-    let (token, owns_session) = resolve_session_token(client, cfg).await?;
+    let uid = cfg.vault_user.clone().ok_or("Missing vault_user for CAS import")?;
+    let ingest = state.cas_ingest_provider.clone().ok_or("CasIngestProvider not configured")?;
+    let st = state.clone();
+    let pwd = cfg.cas_pdf_password.clone();
+    let stats = tokio::task::spawn_blocking(move || {
+        ingest.import_pdf_for_user(&st, &uid, &filename, &pdf_bytes, pwd.as_deref())
+    })
+    .await
+    .map_err(|_| "CAS import worker panicked".to_string())??;
 
-    let file_part = Part::bytes(pdf_bytes)
-        .file_name(filename)
-        .mime_str("application/pdf")
-        .map_err(|e| format!("Failed creating multipart PDF part: {e}"))?;
-
-    let mut form = Form::new().part(cfg.file_field_name.clone(), file_part);
-    if let (Some(field), Some(pwd)) = (&cfg.password_field_name, &cfg.cas_pdf_password) {
-        form = form.text(field.clone(), pwd.clone());
-    }
-
-    let resp = client
-        .post(&cfg.target_upload_url)
-        .bearer_auth(&token)
-        .multipart(form)
-        .send()
-        .await
-        .map_err(|e| format!("POST to {} failed: {e}", cfg.target_upload_url))?;
-
-    let status = resp.status();
-    let body = resp.text().await.unwrap_or_default();
-
-    if owns_session {
-        let logout_url = cfg.target_upload_url.replace("/api/cas/upload", "/api/auth/logout");
-        let _ = client.post(&logout_url).bearer_auth(&token).send().await;
-    }
-
-    if !status.is_success() {
-        return Err(format!("CAS upload endpoint returned HTTP {status}: {body}"));
-    }
-    let parsed: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
     Ok(ForwardUploadResult {
-        total_parsed: parsed["total_parsed"].as_u64().unwrap_or(0) as usize,
-        inserted_count: parsed["inserted_count"].as_u64().unwrap_or(0) as usize,
-        skipped_duplicates: parsed["skipped_duplicates"].as_u64().unwrap_or(0) as usize,
+        total_parsed: stats.total_parsed,
+        inserted_count: stats.inserted_count,
+        skipped_duplicates: stats.skipped_duplicates,
     })
 }

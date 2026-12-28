@@ -1,6 +1,5 @@
-use crate::auth::{ErrorResponse, PortfolioViewer};
 use crate::portfolio::{analytics::services::{dashboard::calculate_dashboard, fifo::load_all_portfolio_transactions, nav_lookup::fetch_nav_snapshots}, ledger::backfill_missing_scheme_codes, models::analytics::DashboardResponse};
-use crate::state::AppState;
+use crate::state::{AppState, ErrorResponse, PortfolioViewer};
 use axum::{Json, extract::State, http::StatusCode};
 
 pub async fn get_dashboard(State(state): State<AppState>, viewer: PortfolioViewer) -> Result<Json<DashboardResponse>, (StatusCode, Json<ErrorResponse>)> {

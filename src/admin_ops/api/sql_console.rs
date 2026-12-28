@@ -1,6 +1,5 @@
 use crate::admin_ops::services::sql_runner::{AdminSqlResponse, execute_sql_on_conn};
-use crate::auth::{AdminUser, ErrorResponse};
-use crate::state::AppState;
+use crate::state::{AdminUser, AppState, ErrorResponse};
 use axum::{Json, extract::State, http::StatusCode};
 use serde::Deserialize;
 

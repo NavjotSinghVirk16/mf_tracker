@@ -32,3 +32,13 @@ pub fn backfill_missing_scheme_codes(portfolio_conn: &mut Connection, nav_provid
     if updated > 0 { info!(updated, "Backfilled missing scheme_codes and categories from AMFI DB"); }
     Ok(updated)
 }
+
+pub struct DirectPortfolioMaintProvider;
+
+impl crate::state::PortfolioMaintenanceProvider for DirectPortfolioMaintProvider {
+    fn relink_schemes(&self, state: &crate::state::AppState, port_db: &std::sync::Arc<std::sync::Mutex<Connection>>) -> Result<usize, String> {
+        let nav = state.nav()?;
+        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        backfill_missing_scheme_codes(&mut pc, nav)
+    }
+}

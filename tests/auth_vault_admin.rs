@@ -62,8 +62,10 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     let nav_p = dir.join("amfi_nav.db");
     let nav = nav_sync::init_db(&nav_p).unwrap();
     let auth_db = init_auth_db(dir.join("auth.db"), "root", "AdminRootPass1!").unwrap();
-    let st = AppState::new(dir.clone(), nav_p, nav, auth_db)
+    let st = AppState::new(dir.clone(), nav_p.clone(), nav, auth_db)
         .with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+        .with_nav_provider(Arc::new(nav_sync::SqliteNavProvider { nav_db_path: nav_p }))
+        .with_portfolio_maint_provider(Arc::new(mf_tracker::portfolio::DirectPortfolioMaintProvider))
         .with_log_reloader(Arc::new(|_| Ok(())));
     let app = build_api_router(st);
 

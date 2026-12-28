@@ -1,6 +1,5 @@
-use crate::auth::{AdminUser, ErrorResponse};
 use crate::nav_sync::services::coordinator::{BackfillRequest, BackfillSummary};
-use crate::state::AppState;
+use crate::state::{AdminUser, AppState, ErrorResponse};
 use axum::{Json, extract::State, http::StatusCode};
 
 pub async fn trigger_backfill(
@@ -13,7 +12,9 @@ pub async fn trigger_backfill(
         let st = if err.contains("already running") { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
         (st, Json(ErrorResponse { error: err }))
     })?;
-    let url = crate::config::AppConfig::loopback_url("/api/portfolio/relink-schemes");
-    let _ = reqwest::Client::new().post(&url).bearer_auth(&admin.auth.token).send().await;
+    if let Some(prov) = state.portfolio_maint_provider.clone() {
+        let (st_c, port_db) = (state.clone(), admin.auth.portfolio_db.clone());
+        let _ = tokio::task::spawn_blocking(move || prov.relink_schemes(&st_c, &port_db)).await;
+    }
     Ok(Json(summary))
 }

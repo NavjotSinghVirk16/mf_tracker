@@ -11,6 +11,7 @@ pub use guards::{
     extractors::{AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard},
     shared_viewer::PortfolioViewer,
 };
+pub use sharing::ShareScopes;
 pub use identity_provider::SqliteIdentityProvider;
 pub use routes::router;
 pub use users::repository::admin_users::{admin_reset_user_password_and_rekey, set_user_role};

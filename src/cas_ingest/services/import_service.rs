@@ -122,3 +122,34 @@ fn infer_amc_from_fund_name(fund_name: &str) -> String {
         .map(|first| format!("{} Mutual Fund", first))
         .unwrap_or_else(|| "Unknown AMC".to_string())
 }
+
+pub struct DirectCasIngestProvider;
+
+impl crate::state::CasIngestProvider for DirectCasIngestProvider {
+    fn import_pdf_for_user(
+        &self,
+        state: &crate::state::AppState,
+        user_id: &str,
+        file_name: &str,
+        pdf_bytes: &[u8],
+        pdf_password: Option<&str>,
+    ) -> Result<crate::state::CasPdfImportStats, String> {
+        let nav = state.nav()?;
+        let vault = state.vault()?;
+        let id_prov = state.identity_provider.as_deref().ok_or("IdentityProvider not configured")?;
+        let (p_name, p_email) = id_prov.get_user_contact(user_id);
+        let mut conn = id_prov.open_user_vault(user_id, vault)?;
+        match process_and_import_cams_pdf(nav, &mut conn, file_name, pdf_bytes, pdf_password, &p_name, &p_email, true)? {
+            CasImportOutcome::Imported(s) => {
+                if s.inserted_count > 0 {
+                    let _ = state.nav_events_tx.send(serde_json::json!({
+                        "kind": "cas_imported", "user_id": user_id,
+                        "message": format!("CAS imported: {} new transaction(s) added", s.inserted_count)
+                    }).to_string());
+                }
+                Ok(crate::state::CasPdfImportStats { total_parsed: s.total_parsed, inserted_count: s.inserted_count, skipped_duplicates: s.skipped_duplicates })
+            }
+            CasImportOutcome::MismatchWarning(_) => Err("CAS identity mismatch".into()),
+        }
+    }
+}

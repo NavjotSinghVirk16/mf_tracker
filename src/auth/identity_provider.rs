@@ -1,5 +1,5 @@
-use crate::auth::{sharing::has_shared_access, users::get_user_profile};
-use crate::state::IdentityProvider;
+use crate::auth::{sharing::has_shared_access, users::{get_user_profile, normalize_user_id}};
+use crate::state::{IdentityProvider, VaultProvider};
 use rusqlite::Connection;
 use std::sync::{Arc, Mutex};
 
@@ -25,5 +25,18 @@ impl IdentityProvider for SqliteIdentityProvider {
         if !live_on { return false; }
         if target_owner_id.is_empty() || target_owner_id == listener_user_id { return true; }
         has_shared_access(&c, target_owner_id, listener_user_id)
+    }
+
+    fn open_user_vault(&self, user_id: &str, vault: &dyn VaultProvider) -> Result<Connection, String> {
+        let uid = normalize_user_id(user_id)?;
+        let hex_key: String = {
+            let c = self.auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+            c.query_row("SELECT portfolio_key_hex FROM users WHERE user_id = ?1", [&uid], |r| r.get(0))
+                .map_err(|_| format!("User '{uid}' not found"))?
+        };
+        if hex_key.len() != 64 {
+            return Err("User vault recovery key not initialized; user must log in once.".into());
+        }
+        vault.init_vault(&uid, &hex_key)
     }
 }

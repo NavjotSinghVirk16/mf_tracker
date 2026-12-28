@@ -31,6 +31,14 @@ impl SyncCoordinator {
     pub fn new_with_events(nav_db: Arc<Mutex<Connection>>, tx: broadcast::Sender<String>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: Some(tx) } }
     pub fn today_ist() -> NaiveDate { Utc::now().with_timezone(&Kolkata).date_naive() }
 
+    pub async fn refresh_lifecycle(&self) -> Result<LifecycleTransitionStats, String> {
+        let (nav_db, today) = (self.nav_db.clone(), Self::today_ist());
+        tokio::task::spawn_blocking(move || -> Result<LifecycleTransitionStats, String> {
+            let mut n = nav_db.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
+            nav_repo::refresh_scheme_lifecycle_statuses(&mut n, today).map_err(|e| e.to_string())
+        }).await.map_err(|_| "Lifecycle worker panicked".to_string())?
+    }
+
     pub async fn run_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let _permit = self.lock.try_acquire().map_err(|_| "An AMFI sync or backfill job is already running".to_string())?;
         self.execute_two_phase_auto_sync(trigger).await

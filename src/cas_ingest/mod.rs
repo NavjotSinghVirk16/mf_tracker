@@ -10,3 +10,4 @@ pub use repository::cas_store::{
     import_cas_transactions_named, list_cas_imports, undo_cas_import_by_id,
 };
 pub use routes::router;
+pub use services::import_service::DirectCasIngestProvider;

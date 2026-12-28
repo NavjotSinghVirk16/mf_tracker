@@ -44,7 +44,7 @@ impl Default for CamsAutoConfig {
             dry_run_no_mark_seen: false,
             imap_timeout_secs: 25,
             poll_interval_secs: 900,
-            target_upload_url: crate::config::AppConfig::loopback_url("/api/cas/upload"),
+            target_upload_url: String::new(),
             file_field_name: "file".to_string(),
             password_field_name: Some("password".to_string()),
             cas_pdf_password: None,
