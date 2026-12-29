@@ -11,6 +11,7 @@ export function applyRolePermissions() {
             : 'hidden sm:inline-flex px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold uppercase';
     }
     document.getElementById('btnSubtabUsers')?.classList.toggle('hidden', !isAdmin);
+    document.getElementById('btnSubtabConfigs')?.classList.toggle('hidden', !isAdmin);
     document.getElementById('btnSubtabMaintenance')?.classList.toggle('hidden', !isAdmin);
 }
 

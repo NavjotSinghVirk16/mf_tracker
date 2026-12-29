@@ -54,3 +54,17 @@ where
         }
     }
 }
+
+pub fn default_module_json(module: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let val = match module {
+        "auth" => serde_json::to_value(crate::auth::config::AuthModuleConfig::default()),
+        "nav_sync" => serde_json::to_value(crate::nav_sync::config::NavSyncConfig::default()),
+        "portfolio" => serde_json::to_value(crate::portfolio::config::PortfolioConfig::default()),
+        "cas_ingest" => serde_json::to_value(crate::cas_ingest::config::CasIngestConfig::default()),
+        "cams_automation" => serde_json::to_value(crate::cams_automation::config::CamsAutoConfig::default()),
+        "browser_auto" => serde_json::to_value(crate::browser_auto::config::BrowserAutoConfig::default()),
+        "admin_ops" => serde_json::to_value(crate::admin_ops::config::AdminOpsConfig::default()),
+        _ => return Err(format!("Unknown config module '{module}'")),
+    }.map_err(|e| e.to_string())?;
+    Ok(val.as_object().cloned().unwrap_or_default())
+}

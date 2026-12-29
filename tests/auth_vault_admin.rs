@@ -94,6 +94,8 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/sql", Some(a_tok), Some(json!({"target_db":"auth","sql":"SELECT COUNT(*) FROM users"}))).await.1["rows"][0][0], 2);
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/action", Some(a_tok), Some(json!({"action":"wal_checkpoint"}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/admin/log-level", Some(a_tok), Some(json!({"filter":"mf_tracker=info"}))).await.1["filter"], "mf_tracker=info");
+    assert_eq!(call(&app, "GET", "/api/admin/configs", Some(a_tok), None).await.1.as_array().unwrap().len(), 7);
+    assert_eq!(call(&app, "POST", "/api/admin/configs/portfolio", Some(a_tok), Some(json!({"values":{"default_sec_112a_limit":150000.0}}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/admin/auth/registration", Some(a_tok), Some(json!({"enabled":false}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "DELETE", "/api/admin/users/bob", Some(a_tok), None).await.0, StatusCode::OK);
 

@@ -14,7 +14,7 @@ import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFro
 import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport } from './import/index.js';
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './import/index.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag, toggleBrowserFeatureFlag } from './admin/index.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, hasUnsavedConfigs } from './admin/index.js';
 import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } from './core/index.js';
 
 const loadedPartials = new Set();
@@ -48,6 +48,8 @@ async function ensurePartialLoaded(tab) {
 }
 
 export async function switchTab(tab) {
+    const curTab = document.querySelector('.nav-btn.bg-card')?.dataset.tab;
+    if (curTab === 'settings' && tab !== 'settings' && hasUnsavedConfigs() && !confirm('You have unsaved configuration changes. Leave without saving?')) return;
     mfLog.debug('UI', `Switching active tab -> ${tab}`);
     await ensurePartialLoaded(tab);
     ['overview', 'chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
@@ -80,7 +82,9 @@ export async function switchTab(tab) {
     }
 }
 export async function switchSettingsSubtab(sub) {
-    ['profile', 'users', 'maintenance'].forEach(s => {
+    const curSub = document.querySelector('.subtab-btn.bg-blue-600')?.dataset.subtab;
+    if (curSub === 'configs' && sub !== 'configs' && hasUnsavedConfigs() && !confirm('You have unsaved configuration changes. Switch subtab without saving?')) return;
+    ['profile', 'users', 'configs', 'maintenance'].forEach(s => {
         document.getElementById(`subtab-${s}`)?.classList.toggle('hidden', s !== sub);
     });
     document.querySelectorAll('.subtab-btn').forEach(b => {
@@ -91,11 +95,8 @@ export async function switchSettingsSubtab(sub) {
     });
     if (sub === 'profile') { await loadAccountProfile(); await refreshVaultSwitcher(); }
     else if (sub === 'users') await loadAdminUsers();
-    else if (sub === 'maintenance') {
-        await loadAdminFeatureFlags();
-        await loadRuntimeLogLevel();
-        await loadSyncHealth();
-    }
+    else if (sub === 'configs') await loadAdminConfigs();
+    else if (sub === 'maintenance') await loadSyncHealth();
 }
 
 Object.assign(window, {
@@ -110,7 +111,7 @@ Object.assign(window, {
     handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge,
     handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
-    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag, toggleBrowserFeatureFlag,
+    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview,
 });
 
 async function waitForBackendReady() {
