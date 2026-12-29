@@ -19,6 +19,7 @@ let chartHurdleRate = 12;
 let chartHurdleManual = false;
 let chartOverlays = { tx: false, fy: false, hurdle: false };
 let txBubbleMode = localStorage.getItem('mf_tx_bubble_mode') || 'net';
+let visibleSeries = { 'Invested Amount': true, 'Current Value': true, 'Period Change': true };
 let currentZoomRange = Array.of(0, 0);
 let chartStatus = '';
 let selectedIsins = new Set();
@@ -403,7 +404,8 @@ function renderComboChart(series) {
                 currentZoomRange = Array.of(sIdx, eIdx);
                 updateSummaryFromRange(sIdx, eIdx);
                 if (chartViewMode === 'combo' && chartOverlays.tx) {
-                    chartInstance.setOption({ series: [{ name: 'Tx Volume', data: build3dBubbleData(currentSeries) }] });
+                    const { yAxisIndex, data } = build3dBubbleSeries(currentSeries);
+                    chartInstance.setOption({ series: [{ name: 'Tx Volume', yAxisIndex, data }] });
                 }
             });
         });
@@ -412,6 +414,15 @@ function renderComboChart(series) {
             if (chartViewMode === 'cyclone' && drill?.period) {
                 cycloneZoomStack.push(chartPeriod);
                 setChartPeriod(drill.period, true);
+            }
+        });
+        chartInstance.on('legendselectchanged', (params) => {
+            if (params?.selected) {
+                visibleSeries = { ...visibleSeries, ...params.selected };
+                if (chartViewMode === 'combo' && chartOverlays.tx && currentSeries.length) {
+                    const { yAxisIndex, data } = build3dBubbleSeries(currentSeries);
+                    chartInstance.setOption({ series: [{ name: 'Tx Volume', yAxisIndex, data }] });
+                }
             }
         });
     }
@@ -440,7 +451,8 @@ function renderComboChart(series) {
         return { value: val, itemStyle: { color: val >= 0 ? '#4ade80' : '#f87171' } };
     });
     currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
-    const txBubbles = chartOverlays.tx ? build3dBubbleData(series) : [];
+    visibleSeries = { 'Invested Amount': true, 'Current Value': true, 'Period Change': true };
+    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series) : null;
 
     const fyLines = chartOverlays.fy ? series.reduce((acc, p, idx) => {
         if (idx > 0 && p.fy !== series[idx - 1].fy) acc.push({ xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } });
@@ -500,7 +512,7 @@ function renderComboChart(series) {
             ...(showInvested ? [{ name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
             ...(showInvested && chartOverlays.hurdle ? [{ name: 'Hurdle', type: 'line', yAxisIndex: 1, data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
             { name: 'Current Value', type: 'line', yAxisIndex: 1, data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, ...(zeroLine.length ? { markLine: { symbol: 'none', silent: true, data: zeroLine } } : {}) },
-            ...(txBubbles.length ? [{ name: 'Tx Volume', type: 'scatter', yAxisIndex: 1, z: 5, animation: false, progressive: 0, data: txBubbles }] : [])
+            ...(txBubbleSpec?.data?.length ? [{ name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: false, progressive: 0, data: txBubbleSpec.data }] : [])
         ]
     }, true);
     mfLog.debug('Chart', `ECharts setOption completed in ${(performance.now() - tRender).toFixed(1)}ms`);
@@ -569,22 +581,48 @@ function bindSliderBalloonEvents(dom) {
     dom.addEventListener('mouseleave', () => { if (!pointerActive && sliderExpanded) scheduleShrink(250); });
 }
 
-function flatCircleColor(dir, mixed) {
-    if (mixed) return 'rgba(250, 204, 21, 0.34)';
-    return dir === 'buy' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(244, 114, 182, 0.36)';
+function bubbleBullseyeColor(dir, mixed) {
+    const [core, ring] = mixed
+        ? ['rgba(217, 119, 6, 0.95)', 'rgba(250, 204, 21, 0.32)']
+        : dir === 'buy'
+            ? ['rgba(2, 132, 199, 0.95)', 'rgba(56, 189, 248, 0.30)']
+            : ['rgba(219, 39, 119, 0.95)', 'rgba(244, 114, 182, 0.32)'];
+    if (typeof echarts !== 'undefined' && echarts.graphic?.RadialGradient) {
+        return new echarts.graphic.RadialGradient(0.5, 0.5, 0.5, [
+            { offset: 0, color: core },
+            { offset: 0.22, color: core },
+            { offset: 0.26, color: ring },
+            { offset: 1, color: ring },
+        ]);
+    }
+    return ring;
 }
 
-function build3dBubbleData(series) {
-    const showInv = chartRightMetric === 'portfolio';
-    const yVals = series.map(p => showInv ? p.invested_amount : ({ pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
+export function resolveBubbleAnchorSeries(series, rightMetric, vis) {
+    const rightVal = (p) => ({ pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[rightMetric] ?? p.current_value);
+    if (rightMetric === 'portfolio' && vis['Invested Amount'] !== false) {
+        return { yAxisIndex: 1, yVals: series.map(p => p.invested_amount) };
+    }
+    if (vis['Current Value'] !== false) {
+        return { yAxisIndex: 1, yVals: series.map(rightVal) };
+    }
+    if (vis['Period Change'] !== false) {
+        return { yAxisIndex: 0, yVals: series.map(() => 0) };
+    }
+    return { yAxisIndex: 1, yVals: series.map(() => 0) };
+}
+
+function build3dBubbleSeries(series) {
+    const { yAxisIndex, yVals } = resolveBubbleAnchorSeries(series, chartRightMetric, visibleSeries);
     const plotW = Math.max((chartInstance?.getWidth() || 600) - 86, 160);
     const buckets = buildVolumeBubbleBuckets(series, yVals, { sIdx: currentZoomRange[0], eIdx: currentZoomRange[1], plotWidth: plotW, mode: txBubbleMode });
     const maxVal = buckets.reduce((m, b) => Math.max(m, b.value), 1);
-    return buckets.map(b => ({
+    const data = buckets.map(b => ({
         value: Array.of(b.idx, b.y, b.value),
         bucket: b,
         symbolSize: Math.round(14 + Math.sqrt(b.value / maxVal) * 28),
-        itemStyle: { color: flatCircleColor(b.dir, b.mixed), borderWidth: 0 }
+        itemStyle: { color: bubbleBullseyeColor(b.dir, b.mixed), borderWidth: 0 }
     }));
+    return { yAxisIndex, data };
 }
 

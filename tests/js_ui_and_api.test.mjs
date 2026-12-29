@@ -29,6 +29,7 @@ test('apiFetch: attaches Bearer token, X-Portfolio-Owner header, and triggers lo
     globalThis.fetch = async () => ({ ok: false, status: 401 });
     await assert.rejects(() => apiFetch('/api/dashboard'), /Session expired/);
     assert.equal(loggedOut, true);
+    state.viewingOwner = '';
 });
 
 test('multi-select: renders single & multi selection labels and clear button', () => {
@@ -109,6 +110,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     const mkEl = (extra = {}) => ({ value: '', textContent: '', innerHTML: '', className: '', checked: false, dataset: {}, classList: mkClasses(['hidden']), ...extra });
     const els = new Map([
         ['btnRequestCamsCas', mkEl()], ['btnToggleCamsDrawer', mkEl()], ['camsAutomationDrawer', mkEl()],
+        ['camsAutoReqIntervalWrap', mkEl()],
         ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl()], ['camsImapPort', mkEl()],
         ['camsImapUser', mkEl({ value: 'navjot@example.com' })], ['camsImapMailbox', mkEl()],
         ['camsUnseenOnly', mkEl()], ['camsMaxEmails', mkEl({ value: '1' })], ['camsSubjectFilter', mkEl()],
@@ -126,7 +128,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
         if (url === '/api/browser/status') {
             return { ok: true, status: 200, json: async () => ({ enabled: true, mode: 'host' }) };
         }
-        if (url === '/api/cams-auto/settings' && opts.method === 'POST') {
+        if ((url === '/api/cams-auto/settings' || url === '/api/browser/schedule') && opts.method === 'POST') {
             return { ok: true, status: 200, text: async () => '{}' };
         }
         if (url === '/api/browser/cams-cas-request') {
@@ -153,7 +155,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
             return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_username: 'navjot@example.com', cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
         }
         if (url === '/api/browser/status') return { ok: true, status: 200, json: async () => ({ enabled: true }) };
-        if (url === '/api/cams-auto/settings' && opts.method === 'POST') return { ok: true, status: 200, text: async () => '{}' };
+        if ((url === '/api/cams-auto/settings' || url === '/api/browser/schedule') && opts.method === 'POST') return { ok: true, status: 200, text: async () => '{}' };
         if (url === '/api/browser/cams-cas-request') {
             postedCasBody = JSON.parse(opts.body);
             return { ok: true, status: 200, json: async () => ({ submitted: true, message: 'CAS request submitted via saved password' }) };

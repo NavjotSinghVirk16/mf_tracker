@@ -6,7 +6,7 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem
 
 const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc } = await import('../static/js/overview/index.js');
 const { sortTxItems, buildAmcTxGroups } = await import('../static/js/ledger/index.js');
-const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr } = await import('../static/js/chart/index.js');
+const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr, resolveBubbleAnchorSeries } = await import('../static/js/chart/index.js');
 const { buildCycloneModel } = await import('../static/js/chart/index.js');
 const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/core/index.js');
 
@@ -54,6 +54,13 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     assert.deepEqual(cycAll.rings, ['FY 2025-26']);
     const cyc1D = buildCycloneModel([], '1D', 'delta_inr', [{ isin: 'I1', fund_name: 'PPFAS Flexi', current_value: 10000, amount_invested: 8000, unrealised_gain: 2000, unrealised_gain_pct: 25, todays_gain: 120, xirr: 18 }]);
     assert.equal(cyc1D.cells.length, 2);
+
+    const bPts = [{ invested_amount: 100, current_value: 150, profit_loss: 50, xirr: 18, absolute_gain_pct: 50, wealthMultiple: 1.5, drawdownPct: -2 }];
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [100] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [150] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'pnl', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [50] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': true }), { yAxisIndex: 0, yVals: [0] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': false }), { yAxisIndex: 1, yVals: [0] });
 
     const win = computeWindowSummary(series, {}, 0, 2, false);
     assert.equal(win.invested, 5000);
