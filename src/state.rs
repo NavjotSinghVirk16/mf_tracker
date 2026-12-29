@@ -165,8 +165,7 @@ impl AppState {
             SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
         let startup_ready = Arc::new(AtomicBool::new(has_navs));
 
-        let initial_filter = std::env::var("RUST_LOG")
-            .unwrap_or_else(|_| "mf_tracker=trace,tower_http=debug".to_string());
+        let initial_filter = crate::admin_ops::config::AdminOpsConfig::load().default_log_filter;
         Self {
             data_dir,
             nav_db_path,
@@ -368,5 +367,31 @@ mod tests {
 
         state.remove_session(&token);
         assert!(state.get_session(&token).is_none());
+    }
+
+    #[test]
+    fn test_startup_ready_tracks_existing_nav_history() {
+        let empty_nav = crate::nav_sync::init_db(":memory:").unwrap();
+        let st_empty = AppState::new(
+            PathBuf::from("/tmp/mf_ready_1"),
+            PathBuf::from("/tmp/mf_ready_1/n.db"),
+            empty_nav,
+            Connection::open_in_memory().unwrap(),
+        );
+        assert!(!st_empty.is_startup_ready());
+
+        let mut seeded_nav = crate::nav_sync::init_db(":memory:").unwrap();
+        crate::nav_sync::upsert_nav_batch(
+            &mut seeded_nav,
+            &[(122639, "INF879O01027".into(), String::new(), "PPFAS".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())],
+            &[(122639, "2026-12-20".into(), 96.44, None, None)],
+        ).unwrap();
+        let st_seeded = AppState::new(
+            PathBuf::from("/tmp/mf_ready_2"),
+            PathBuf::from("/tmp/mf_ready_2/n.db"),
+            seeded_nav,
+            Connection::open_in_memory().unwrap(),
+        );
+        assert!(st_seeded.is_startup_ready());
     }
 }

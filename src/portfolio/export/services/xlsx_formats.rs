@@ -48,14 +48,4 @@ pub(super) fn col_idx_to_excel_letters(mut col: u16) -> String {
     chars.into_iter().rev().collect()
 }
 
-#[inline]
-pub(super) fn round2(val: f64) -> f64 {
-    let r = (val * 100.0).round() / 100.0;
-    if r.abs() < 0.005 { 0.0 } else { r }
-}
-
-#[inline]
-pub(super) fn round4(val: f64) -> f64 {
-    let r = (val * 10000.0).round() / 10000.0;
-    if r.abs() < 0.00005 { 0.0 } else { r }
-}
+pub(super) use crate::utils::{round2, round4};

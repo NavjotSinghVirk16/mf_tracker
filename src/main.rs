@@ -23,8 +23,9 @@ use mf_tracker::{
 
 #[tokio::main]
 async fn main() {
+    let default_log = mf_tracker::admin_ops::config::AdminOpsConfig::load().default_log_filter;
     let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("mf_tracker=trace,tower_http=debug"));
+        .unwrap_or_else(|_| EnvFilter::new(&default_log));
     let (filter_layer, reload_handle) = reload::Layer::new(env_filter);
     tracing_subscriber::registry()
         .with(filter_layer)
