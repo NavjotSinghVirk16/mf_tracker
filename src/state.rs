@@ -84,6 +84,113 @@ pub trait CasIngestProvider: Send + Sync {
     ) -> Result<CasPdfImportStats, String>;
 }
 
+#[derive(Debug, Clone)]
+pub struct CasLedgerTx {
+    pub folio_no: String,
+    pub amc_name: String,
+    pub registrar: String,
+    pub investor_name: String,
+    pub pan: String,
+    pub kyc_status: String,
+    pub isin: String,
+    pub scheme_code: Option<i64>,
+    pub fund_name: String,
+    pub category: String,
+    pub tx_date: String,
+    pub tx_type: String,
+    pub description: String,
+    pub units: f64,
+    pub nav: f64,
+    pub gross_amount: f64,
+    pub stamp_duty: f64,
+    pub stt: f64,
+    pub net_amount: f64,
+    pub balance_units: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CasImportBatchStats {
+    pub total_parsed: usize,
+    pub inserted_count: usize,
+    pub skipped_duplicates: usize,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CasIdentityMismatch {
+    pub field: String,
+    pub existing_value: String,
+    pub cas_value: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CasUnreconciledHolding {
+    pub folio_no: String,
+    pub isin: String,
+    pub fund_name: String,
+    pub calculated_units: f64,
+    pub cas_printed_balance: f64,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CasImportHistoryItem {
+    pub id: i64,
+    pub file_name: String,
+    pub statement_from: String,
+    pub statement_to: String,
+    pub inserted_count: i64,
+    pub skipped_count: i64,
+    pub active_tx_count: i64,
+    pub imported_at: String,
+}
+
+pub trait PortfolioLedgerProvider: Send + Sync {
+    fn detect_identity_mismatches(
+        &self,
+        port_conn: &Connection,
+        profile_name: &str,
+        profile_email: &str,
+        cas_name: &str,
+        cas_email: &str,
+        cas_pans: &[String],
+    ) -> Vec<CasIdentityMismatch>;
+
+    fn get_prior_units_and_cost(
+        &self,
+        port_conn: &Connection,
+        folio_no: &str,
+        isin: &str,
+        before_date: &str,
+    ) -> (f64, f64);
+
+    fn import_cas_batch(
+        &self,
+        port_conn: &mut Connection,
+        file_name: &str,
+        statement_from: &str,
+        statement_to: &str,
+        raw_pdf_bytes: &[u8],
+        transactions: &[CasLedgerTx],
+    ) -> Result<CasImportBatchStats, String>;
+
+    fn find_unreconciled_holdings(
+        &self,
+        port_conn: &Connection,
+        tolerance: f64,
+    ) -> Result<Vec<CasUnreconciledHolding>, String>;
+
+    fn list_cas_imports(
+        &self,
+        port_conn: &Connection,
+        limit: usize,
+    ) -> Result<Vec<CasImportHistoryItem>, String>;
+
+    fn undo_cas_import(
+        &self,
+        port_conn: &mut Connection,
+        import_id: i64,
+    ) -> Result<(usize, String, String), String>;
+}
+
 pub trait PortfolioMaintenanceProvider: Send + Sync {
     fn relink_schemes(
         &self,
@@ -139,6 +246,7 @@ pub struct AppState {
     pub nav_provider: Option<Arc<dyn NavProvider>>,
     pub identity_provider: Option<Arc<dyn IdentityProvider>>,
     pub cas_ingest_provider: Option<Arc<dyn CasIngestProvider>>,
+    pub portfolio_ledger_provider: Option<Arc<dyn PortfolioLedgerProvider>>,
     pub portfolio_maint_provider: Option<Arc<dyn PortfolioMaintenanceProvider>>,
     pub cams_auto_provider: Option<Arc<dyn CamsAutomationProvider>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
@@ -180,6 +288,7 @@ impl AppState {
             nav_provider: None,
             identity_provider: None,
             cas_ingest_provider: None,
+            portfolio_ledger_provider: None,
             portfolio_maint_provider: None,
             cams_auto_provider: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -187,8 +296,15 @@ impl AppState {
     }
 
     pub fn with_cas_ingest_provider(mut self, p: Arc<dyn CasIngestProvider>) -> Self { self.cas_ingest_provider = Some(p); self }
+    pub fn with_portfolio_ledger_provider(mut self, p: Arc<dyn PortfolioLedgerProvider>) -> Self { self.portfolio_ledger_provider = Some(p); self }
     pub fn with_portfolio_maint_provider(mut self, p: Arc<dyn PortfolioMaintenanceProvider>) -> Self { self.portfolio_maint_provider = Some(p); self }
     pub fn with_cams_auto_provider(mut self, p: Arc<dyn CamsAutomationProvider>) -> Self { self.cams_auto_provider = Some(p); self }
+
+    pub fn portfolio_ledger(&self) -> Result<&dyn PortfolioLedgerProvider, String> {
+        self.portfolio_ledger_provider
+            .as_deref()
+            .ok_or_else(|| "PortfolioLedgerProvider not configured on AppState".to_string())
+    }
 
     pub fn with_log_reloader(mut self, reload_fn: LogReloadFn) -> Self {
         self.log_reload_fn = Some(reload_fn);
