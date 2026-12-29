@@ -51,5 +51,18 @@ cargo build --release
 # Build release locally for Alpine musl (need to update .github/workflow/release.yml)
 cargo build --release --target x86_64-unknown-linux-musl
 
-# Gmail app password
-Gmail App password for IMAP: mnlygctmaodqqpxm
+# Cargo shell wrapper (~/.bashrc) for deterministic target/ cache pruning
+cargo() {
+  command cargo "$@"
+  local rc=$?
+  if [ $rc -eq 0 ] && [ -f Cargo.toml ] && [[ " $1 " =~ \ (test|build|check)\  ]]; then
+    local key="$1"
+    [[ " $* " == *" --release "* ]] && key="release"
+    mkdir -p target
+    local extra=()
+    [ "$1" = "test" ] && extra=(--no-run)
+    command cargo "$@" "${extra[@]}" --offline --message-format=json > "target/.last_graph_${key}.json" 2>/dev/null || true
+  fi
+  return $rc
+}
+
