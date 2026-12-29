@@ -10,6 +10,10 @@ let sliderExpanded = false;
 let sliderShrinkTimer = 0;
 let chartViewMode = localStorage.getItem('mf_chart_mode') || 'combo';
 let lastRenderedViewMode = '';
+let prevLeftMetric = 'delta_inr';
+let prevRightMetric = 'portfolio';
+let seriesKeys = { bar: 'bar_0', invested: 'inv_0', right: 'right_0', tx: 'tx_0' };
+let seriesNonce = 0;
 let cycloneZoomStack = [];
 let cachedActiveFunds = [];
 let chartPeriod = 'ALL';
@@ -203,6 +207,7 @@ export function setChartRightMetric(val) {
 
 export function toggleChartOverlay(key) {
     chartOverlays[key] = !chartOverlays[key];
+    if (key === 'tx' && chartOverlays.tx) seriesKeys.tx = `tx_${++seriesNonce}`;
     renderChartDropdowns();
     if (currentSeries.length) renderComboChart(currentSeries);
 }
@@ -419,8 +424,8 @@ function renderComboChart(series) {
         chartInstance.on('legendselectchanged', (params) => {
             if (params?.selected) {
                 visibleSeries = { ...visibleSeries, ...params.selected };
-                if (chartViewMode === 'combo' && chartOverlays.tx && currentSeries.length) {
-                    syncBubbleSeriesOption(true);
+                if (chartViewMode === 'combo' && currentSeries.length) {
+                    handleLegendSeriesToggle(params.name, Boolean(params.selected[params.name]));
                 }
             }
         });
@@ -435,27 +440,20 @@ function renderComboChart(series) {
         }), true);
         return;
     }
-    const isLeftPct = chartLeftMetric === 'delta_pct';
-    const showInvested = chartRightMetric === 'portfolio';
-    const isPct = ['xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric);
-    const isMult = chartRightMetric === 'multiple';
-    const shortDates = series.map(p => p.date);
-    const invested = series.map(p => p.invested_amount);
-    const rightData = series.map(p => ({ portfolio: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
-    const rightColor = { portfolio: '#facc15', pnl: '#34d399', xirr: '#c084fc', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
-    const dailyChg = series.map(p => {
-        if (chartLeftMetric === 'cashflow') {
-            const net = -(p.daily_cashflow || 0);
-            return { value: net, itemStyle: { color: net >= 0 ? '#38bdf8' : '#fbbf24' } };
-        }
-        const val = chartLeftMetric === 'cum_pnl' ? p.profit_loss : (isLeftPct ? p.daily_change_pct : p.daily_change);
-        return { value: val, itemStyle: { color: val >= 0 ? '#4ade80' : '#f87171' } };
-    });
-    currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
+    const leftChanged = modeChanged || prevLeftMetric !== chartLeftMetric;
+    const rightChanged = modeChanged || prevRightMetric !== chartRightMetric;
+    if (leftChanged) seriesKeys.bar = `bar_${++seriesNonce}`;
+    if (rightChanged) {
+        seriesKeys.right = `right_${++seriesNonce}`;
+        if (chartRightMetric === 'portfolio') seriesKeys.invested = `inv_${++seriesNonce}`;
+        if (chartOverlays.tx) seriesKeys.tx = `tx_${++seriesNonce}`;
+    }
+    prevLeftMetric = chartLeftMetric;
+    prevRightMetric = chartRightMetric;
     visibleSeries = { 'Invested Amount': true, 'Current Value': true, 'Period Change': true };
-    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series) : null;
+    currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
+    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series, rightChanged ? 700 : 0) : null;
     const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
-
     const fyLines = chartOverlays.fy ? series.reduce((acc, p, idx) => {
         if (idx > 0 && p.fy !== series[idx - 1].fy) acc.push({ xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } });
         return acc;
@@ -466,8 +464,8 @@ function renderComboChart(series) {
         backgroundColor: 'transparent',
         animation: true,
         animationDuration: 550,
-        animationDurationUpdate: 600,
-        animationEasingUpdate: 'cubicInOut',
+        animationDurationUpdate: 450,
+        animationEasingUpdate: 'cubicOut',
         tooltip: {
             trigger: 'axis',
             axisPointer: { type: 'cross' },
@@ -513,13 +511,7 @@ function renderComboChart(series) {
                 labelFormatter: idx => shortDates[idx] || ''
             }
         ],
-        series: [
-            { id: 'period_change', name: 'Period Change', type: 'bar', universalTransition: true, yAxisIndex: 0, data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } },
-            ...(showInvested ? [{ id: 'invested_line', name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
-            ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
-            { id: 'right_metric_line', name: 'Current Value', type: 'line', universalTransition: true, yAxisIndex: 1, data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } },
-            ...(txBubbleSpec?.data?.length ? [{ id: 'tx_volume', name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationDurationUpdate: 600, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : [])
-        ]
+        series: buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine })
     };
     if (modeChanged) chartInstance.setOption(option, true);
     else chartInstance.setOption(option, { replaceMerge: ['series'] });
@@ -589,17 +581,40 @@ function bindSliderBalloonEvents(dom) {
     dom.addEventListener('mouseleave', () => { if (!pointerActive && sliderExpanded) scheduleShrink(250); });
 }
 
+function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }) {
+    const isLeftPct = chartLeftMetric === 'delta_pct';
+    const showInvested = chartRightMetric === 'portfolio';
+    const rightData = series.map(p => ({ portfolio: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
+    const rightColor = { portfolio: '#facc15', pnl: '#34d399', xirr: '#c084fc', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
+    const dailyChg = series.map(p => {
+        if (chartLeftMetric === 'cashflow') {
+            const net = -(p.daily_cashflow || 0);
+            return { value: net, itemStyle: { color: net >= 0 ? '#38bdf8' : '#fbbf24' } };
+        }
+        const val = chartLeftMetric === 'cum_pnl' ? p.profit_loss : (isLeftPct ? p.daily_change_pct : p.daily_change);
+        return { value: val, itemStyle: { color: val >= 0 ? '#4ade80' : '#f87171' } };
+    });
+    return [
+        { id: seriesKeys.bar, name: 'Period Change', type: 'bar', universalTransition: true, yAxisIndex: 0, animationDuration: 550, animationEasing: 'cubicOut', data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } },
+        ...(showInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animationDuration: 700, animationEasing: 'linear', data: series.map(p => p.invested_amount), showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
+        ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, animationDuration: 650, animationEasing: 'linear', data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
+        { id: seriesKeys.right, name: 'Current Value', type: 'line', universalTransition: true, yAxisIndex: 1, animationDuration: 700, animationEasing: 'linear', data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } },
+        ...(txBubbleSpec?.data?.length ? [{ id: seriesKeys.tx, name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationDuration: 240, animationEasing: 'backOut', animationDelay: (idx) => txBubbleSpec.data[idx]?.appearDelay || 0, animationDurationUpdate: 550, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : []),
+    ];
+}
+
 function bubbleBullseyeColor(dir, mixed) {
-    const [core, ring] = mixed
-        ? ['rgba(254, 240, 138, 1)', 'rgba(250, 204, 21, 0.30)']
+    const [glow, ring] = mixed
+        ? ['rgba(250, 204, 21, 0.95)', 'rgba(250, 204, 21, 0.24)']
         : dir === 'buy'
-            ? ['rgba(125, 211, 252, 1)', 'rgba(56, 189, 248, 0.28)']
-            : ['rgba(249, 168, 212, 1)', 'rgba(244, 114, 182, 0.30)'];
+            ? ['rgba(56, 189, 248, 0.95)', 'rgba(56, 189, 248, 0.22)']
+            : ['rgba(244, 114, 182, 0.95)', 'rgba(244, 114, 182, 0.24)'];
     if (typeof echarts !== 'undefined' && echarts.graphic?.RadialGradient) {
         return new echarts.graphic.RadialGradient(0.5, 0.5, 0.5, [
-            { offset: 0, color: core },
-            { offset: 0.11, color: core },
-            { offset: 0.14, color: ring },
+            { offset: 0, color: '#ffffff' },
+            { offset: 0.045, color: '#ffffff' },
+            { offset: 0.075, color: glow },
+            { offset: 0.095, color: ring },
             { offset: 1, color: ring },
         ]);
     }
@@ -620,27 +635,45 @@ export function resolveBubbleAnchorSeries(series, rightMetric, vis) {
     return { yAxisIndex: 1, allHidden: true, yVals: series.map(() => 0) };
 }
 
+function handleLegendSeriesToggle(toggledName, isNowVisible) {
+    let lineSweepMs = 0;
+    if (isNowVisible) {
+        if (toggledName === 'Invested Amount') { seriesKeys.invested = `inv_${++seriesNonce}`; lineSweepMs = 700; }
+        else if (toggledName === 'Current Value') { seriesKeys.right = `right_${++seriesNonce}`; lineSweepMs = 700; }
+        else if (toggledName === 'Period Change') { seriesKeys.bar = `bar_${++seriesNonce}`; }
+        if (chartOverlays.tx && (toggledName === 'Invested Amount' || (toggledName === 'Current Value' && (chartRightMetric !== 'portfolio' || visibleSeries['Invested Amount'] === false)))) {
+            seriesKeys.tx = `tx_${++seriesNonce}`;
+        }
+    }
+    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(currentSeries, lineSweepMs) : null;
+    const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
+    const fyLines = chartOverlays.fy ? currentSeries.reduce((acc, p, idx) => (idx > 0 && p.fy !== currentSeries[idx - 1].fy ? [...acc, { xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } }] : acc), []) : [];
+    const zeroLine = ['pnl', 'xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric) ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
+    chartInstance.setOption({
+        yAxis: [{}, { min: txBubbleSpec?.allHidden ? -100 : null, max: txBubbleSpec?.allHidden ? 100 : null }],
+        series: buildComboSeriesList(currentSeries, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }),
+    }, { replaceMerge: ['series'] });
+}
+
 function syncBubbleSeriesOption(animate) {
-    const { yAxisIndex, allHidden, data } = build3dBubbleSeries(currentSeries);
+    const { yAxisIndex, allHidden, data } = build3dBubbleSeries(currentSeries, 0);
     const zLine = allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
     chartInstance.setOption({
         yAxis: [{}, { min: allHidden ? -100 : null, max: allHidden ? 100 : null }],
-        series: [{
-            name: 'Tx Volume', yAxisIndex,
-            animation: animate, animationDurationUpdate: animate ? 550 : 0, animationEasingUpdate: 'cubicOut',
-            markLine: { symbol: 'none', silent: true, data: zLine },
-            data,
-        }],
+        series: [{ id: seriesKeys.tx, name: 'Tx Volume', yAxisIndex, animation: animate, animationDurationUpdate: animate ? 550 : 0, animationEasingUpdate: 'cubicOut', markLine: { symbol: 'none', silent: true, data: zLine }, data }],
     });
 }
 
-function build3dBubbleSeries(series) {
+function build3dBubbleSeries(series, lineSweepMs = 0) {
     const { yAxisIndex, allHidden, yVals } = resolveBubbleAnchorSeries(series, chartRightMetric, visibleSeries);
     const plotW = Math.max((chartInstance?.getWidth() || 600) - 86, 160);
-    const buckets = buildVolumeBubbleBuckets(series, yVals, { sIdx: currentZoomRange[0], eIdx: currentZoomRange[1], plotWidth: plotW, mode: txBubbleMode });
+    const [sIdx, eIdx] = currentZoomRange;
+    const buckets = buildVolumeBubbleBuckets(series, yVals, { sIdx, eIdx, plotWidth: plotW, mode: txBubbleMode });
     const maxVal = buckets.reduce((m, b) => Math.max(m, b.value), 1);
+    const span = Math.max(1, eIdx - sIdx);
     const data = buckets.map((b, i) => ({
         id: `${b.kind}_${b.startDate}_${i}`,
+        appearDelay: lineSweepMs > 0 ? Math.round(Math.max(0, Math.min(1, (b.idx - sIdx) / span)) * lineSweepMs) : 0,
         value: Array.of(b.idx, b.y, b.value),
         bucket: b,
         symbolSize: Math.round(14 + Math.sqrt(b.value / maxVal) * 28),

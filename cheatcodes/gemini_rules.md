@@ -37,3 +37,8 @@
 8. **Release and Test Environment:**
    - All my releases and the docker related files in the repo are designed towards pulling the binary from github for implementation.
    - However, I also have a local test invironment where a modified version of docker related files (docker-compose.yml, Dockerfile & .env) are stored out of my repo in /home/navjot/docker-compose/mf_tracker. This setup do not use the docker related files of the repo, rather it simply copies the binary from target/release directory of my project and creates a container for my testing. Remeber to give instructions for updating these files as well whenever you touch the repo files.  
+
+9. **No Hard Coded Magic Numbers of Strings:**
+   - Do not include magic numbers and strings in the code - if you find any prompt me to change it.
+   - If required, such numbers / strings to be put into config.json (follow the 3-Tier Externalized Configuration).
+   - Such numbers and strings are acceptable for the code responsible for drawing the UI, but never for the bussiness logic.
