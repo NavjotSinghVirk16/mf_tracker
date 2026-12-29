@@ -1,7 +1,7 @@
 export const TX_SORT_METRICS = [
     { value: 'date', label: 'Sort: Date' },
-    { value: 'amount', label: 'Sort: Net Amount ₹' },
-    { value: 'gross', label: 'Sort: Gross Amount ₹' },
+    { value: 'amount', label: 'Sort: Amount ₹ (Gross)' },
+    { value: 'net', label: 'Sort: After-Tax / Net ₹' },
     { value: 'units', label: 'Sort: Units' },
     { value: 'nav', label: 'Sort: NAV ₹' },
     { value: 'fees', label: 'Sort: Stamp + STT ₹' },
@@ -26,8 +26,8 @@ export function sortTxItems(items, metric, dir) {
         if (metric === 'folio') return sign * a.folio_no.localeCompare(b.folio_no);
         if (metric === 'isin') return sign * a.isin.localeCompare(b.isin);
         const val = (t) => ({
-            amount: Math.abs(t.net_amount),
-            gross: Math.abs(t.gross_amount),
+            amount: Math.abs(t.gross_amount),
+            net: Math.abs(t.net_amount),
             units: Math.abs(t.units),
             nav: t.nav,
             fees: (t.stamp_duty || 0) + (t.stt || 0),
@@ -49,7 +49,7 @@ export function sortTxGroups(groups, metric, dir) {
         if (metric === 'folio') return sign * a.folio.localeCompare(b.folio);
         if (metric === 'isin') return sign * a.isin.localeCompare(b.isin);
         const val = (g) => ({
-            amount: g.inAmt + g.outAmt, gross: g.totalGross, units: Math.abs(g.netUnits),
+            amount: g.inAmt + g.outAmt, net: Math.max(0, g.totalGross - g.totalFees), units: Math.abs(g.netUnits),
             nav: g.items[0]?.nav || 0, fees: g.totalFees, stamp: g.totalStamp, stt: g.totalStt,
         }[metric] ?? 0);
         return sign * (val(a) - val(b));
@@ -76,7 +76,7 @@ export function buildAmcTxGroups(sortedFundGroups, metric, dir) {
     return Array.from(amcMap.values()).sort((a, b) => {
         if (['fund', 'type', 'amc', 'folio', 'isin'].includes(metric)) return sign * a.amc.localeCompare(b.amc);
         if (metric === 'date') return sign * a.latestDate.localeCompare(b.latestDate);
-        const val = (x) => ({ amount: x.inAmt + x.outAmt, gross: x.totalGross, units: Math.abs(x.netUnits), fees: x.totalFees }[metric] ?? (x.inAmt + x.outAmt));
+        const val = (x) => ({ amount: x.inAmt + x.outAmt, net: Math.max(0, x.totalGross - x.totalFees), units: Math.abs(x.netUnits), fees: x.totalFees }[metric] ?? (x.inAmt + x.outAmt));
         return sign * (val(a) - val(b));
     });
 }
