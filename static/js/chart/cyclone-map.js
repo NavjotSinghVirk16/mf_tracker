@@ -110,6 +110,10 @@ export function buildCycloneOption(series, { period, leftMetric, deltaLabel, act
     }));
     return {
         backgroundColor: 'transparent',
+        animation: true,
+        animationDuration: 600,
+        animationDurationUpdate: 600,
+        animationEasingUpdate: 'cubicInOut',
         polar: { center: ['50%', '53%'], radius: ['16%', '84%'] },
         angleAxis: { type: 'category', data: model.angles, startAngle: 90, clockwise: true, axisLine: { lineStyle: { color: '#2a2f3d' } }, axisLabel: { color: '#cbd5e1', fontSize: 10, margin: 8 } },
         radiusAxis: { type: 'category', data: model.rings, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#94a3b8', fontSize: 9, rotate: 20 } },
@@ -126,6 +130,6 @@ export function buildCycloneOption(series, { period, leftMetric, deltaLabel, act
                   ${p.data?.drill ? '<div style="color:#60a5fa;font-size:10px;margin-top:3px">Click sector to zoom in →</div>' : ''}`;
             }
         },
-        series: [{ type: 'bar', coordinateSystem: 'polar', data, barWidth: '94%', barCategoryGap: '4%' }]
+        series: [{ id: 'cyclone_polar', type: 'bar', coordinateSystem: 'polar', universalTransition: true, data, barWidth: '94%', barCategoryGap: '4%' }]
     };
 }
