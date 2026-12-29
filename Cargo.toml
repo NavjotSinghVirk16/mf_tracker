@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.5-beta.1"  # feat(browser): switch to chromium-headless-shell, add OVERWRITE_CONFIG, and trim Cargo features; chore(browser): enable browser_auto by default in config template; feat(admin): add live Settings -> Configs editor with dirty tracking, inline reasons, and runtime logs
+version = "0.4.5-beta.2"  # build(docker): strip pip, setuptools, and __pycache__ from casparser venv
 edition = "2024"
 
 [dependencies]
