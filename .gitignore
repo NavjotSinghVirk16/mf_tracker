@@ -16,7 +16,9 @@
 
 # Heavy Seed Builds
 /seed_build
-/app
+
+# VS Code Tasks
+/.vscode
 
 # Cheat codes
 cheatcodes/

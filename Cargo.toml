@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.3-beta.2"  # Smart empty-DB startup gate & dead-code cleanup
+version = "0.4.3-beta.3"  # github workflow updated to keep tags and version in sync;chore(core): gate startup readiness on empty NAV DB and clean up dead code Version bumped for partial CAS period handling capability;Implemented functionality to handle CAS covering partial period with missing transactions in the period not covered by CAS. Additional Tests included to verify functionality after each code change
 edition = "2024"
 
 [dependencies]
