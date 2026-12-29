@@ -135,18 +135,24 @@ function renderDrawerTxList() {
         const isRev = kind === 'reversal';
         const badge = isRev ? 'bg-red-500/20 text-red-300'
             : (kind === 'redemption' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300');
-        const fees = [t.stamp_duty > 0 ? `Stamp: ₹${t.stamp_duty.toFixed(2)}` : '', t.stt > 0 ? `STT: ₹${t.stt.toFixed(2)}` : ''].filter(Boolean).join(' • ');
+        const hasTax = (t.stamp_duty || 0) > 0 || (t.stt || 0) > 0;
+        const detailMeta = [
+            t.description ? `<span>${escHtml(t.description)}</span>` : '',
+            t.stamp_duty > 0 ? `<span class="text-rose-400">Stamp: ₹${t.stamp_duty.toFixed(2)}</span>` : '',
+            t.stt > 0 ? `<span class="text-rose-400">STT: ₹${t.stt.toFixed(2)}</span>` : '',
+            hasTax ? `<span class="text-slate-300">After-Tax: ${fmtINR(Math.abs(t.net_amount))}</span>` : '',
+        ].filter(Boolean).join(' • ');
         return `<div class="bg-bg border border-border rounded-xl p-2.5 space-y-1 ${isRev ? 'opacity-75 border-red-500/30' : ''}">
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5">
                     <span class="font-semibold text-slate-200">${escHtml(t.tx_date)}</span>
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${badge}">${escHtml(t.tx_type)}</span>
                 </div>
-                <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
+                <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.gross_amount))}</span>
             </div>
-            <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400">
                 <span>Units: <b class="text-slate-200">${t.units.toFixed(4)}</b> @ ₹${t.nav.toFixed(4)}</span>
-                <span>${fees || escHtml(t.description)}</span>
+                <span class="flex flex-wrap items-center gap-1.5">${detailMeta}</span>
             </div>
         </div>`;
     }).join('');
