@@ -86,6 +86,9 @@ async fn main() {
     shared_state = shared_state
         .with_identity_provider(id_prov)
         .with_cas_ingest_provider(Arc::new(mf_tracker::cas_ingest::DirectCasIngestProvider))
+        .with_portfolio_ledger_provider(Arc::new(
+            mf_tracker::portfolio::DirectPortfolioLedgerProvider,
+        ))
         .with_portfolio_maint_provider(Arc::new(
             mf_tracker::portfolio::DirectPortfolioMaintProvider,
         ))
