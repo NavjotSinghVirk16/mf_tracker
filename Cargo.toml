@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.3-beta.4"  # Code updated to use  structured fields or status codes instead of matching English prose strings;  UI enhancements for: -- improved messaging and badge on metrics impacted by partial transaction data -- Import tab now shows message as a popup and clears the file and password fields so that the user doesn't get confused whether the file was uploaded or not
+version = "0.4.3-beta.5"  # docs: add BUSINESS_FLOW.md ladder logic and upgrade README Hub-and-Spoke diagram;chore(core): deduplicate rounding helpers, use config RUST_LOG fallback, and add startup_ready test
 edition = "2024"
 
 [dependencies]
