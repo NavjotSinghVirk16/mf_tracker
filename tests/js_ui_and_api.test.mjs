@@ -243,4 +243,30 @@ test('transactions & tax-lots: display gross out-of-pocket amount and individual
     assert.ok(lotHtml.includes('STT: ₹1.00') && lotHtml.includes('9,999.00'), 'STT & net payout must appear in details');
 });
 
+test('HTML inline event handlers all exist on window in static/js/main.js', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const mainJs = fs.readFileSync('static/js/main.js', 'utf8');
+    const winBlock = mainJs.match(/Object\.assign\(window,\s*\{([\s\S]*?)\}\);/)?.[1] || '';
+    const exported = new Set(winBlock.split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean));
+
+    const htmlFiles = [
+        'static/index.html',
+        ...fs.readdirSync('static/partials').filter(f => f.endsWith('.html')).map(f => path.join('static/partials', f)),
+    ];
+    const missing = [];
+    for (const file of htmlFiles) {
+        const html = fs.readFileSync(file, 'utf8');
+        for (const m of html.matchAll(/\bon(?:click|change|input|submit|dragenter|dragover|dragleave|drop)="([^"]+)"/g)) {
+            for (const call of m[1].matchAll(/(?:^|[;\s])([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g)) {
+                const fn = call[1];
+                if (!['if', 'confirm', 'alert', 'event', 'setTimeout', 'clearTimeout'].includes(fn) && !exported.has(fn)) {
+                    missing.push(`${file}: ${fn}()`);
+                }
+            }
+        }
+    }
+    assert.deepEqual(missing, [], `Inline HTML handlers missing from Object.assign(window, ...) in main.js: ${missing.join(', ')}`);
+});
+
 test.after(() => process.exit(0));
