@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.3-beta.3"  # github workflow updated to keep tags and version in sync;chore(core): gate startup readiness on empty NAV DB and clean up dead code Version bumped for partial CAS period handling capability;Implemented functionality to handle CAS covering partial period with missing transactions in the period not covered by CAS. Additional Tests included to verify functionality after each code change
+version = "0.4.3-beta.4"  # Code updated to use  structured fields or status codes instead of matching English prose strings;  UI enhancements for: -- improved messaging and badge on metrics impacted by partial transaction data -- Import tab now shows message as a popup and clears the file and password fields so that the user doesn't get confused whether the file was uploaded or not
 edition = "2024"
 
 [dependencies]
