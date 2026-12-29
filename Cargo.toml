@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.2-beta.1"
+version = "0.4.3-beta.1"  # Partial CAS period handling implemented
 edition = "2024"
 
 [dependencies]
