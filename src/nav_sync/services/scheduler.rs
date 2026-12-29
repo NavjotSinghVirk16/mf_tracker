@@ -26,12 +26,14 @@ pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str
     (now_utc + chrono::Duration::hours(1), "scheduled_fallback", Duration::from_secs(3600))
 }
 
-pub async fn start_background_sync_worker(coordinator: SyncCoordinator) {
+pub async fn start_background_sync_worker(coordinator: SyncCoordinator, startup_ready: std::sync::Arc<std::sync::atomic::AtomicBool>) {
     info!("Starting background AMFI NAV sync worker");
     match coordinator.run_auto_sync("startup").await {
         Ok(s) => info!(message = %s.message, "Startup sync complete"),
         Err(e) => error!(error = %e, "Startup sync failed"),
     }
+    startup_ready.store(true, std::sync::atomic::Ordering::Release);
+
     loop {
         let (next_utc, label, wait_dur) = next_ist_schedule(Utc::now());
         info!(trigger = label, next_ist = %next_utc.with_timezone(&Kolkata).format("%Y-%m-%d %H:%M"), wait_minutes = wait_dur.as_secs() / 60, "Next AMFI sync scheduled");

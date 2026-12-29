@@ -5,19 +5,17 @@ use axum::{
     response::Response,
     routing::get,
 };
+use std::sync::Arc;
 use tower_http::{
     cors::{Any, CorsLayer},
     services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
-use std::sync::Arc;
 use tracing::{debug, info, trace};
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, reload, util::SubscriberInitExt};
 
 use mf_tracker::{
-    auth,
-    build_api_router,
-    cams_automation,
+    auth, build_api_router, cams_automation,
     config::AppConfig,
     nav_sync,
     state::{AppState, LogReloadFn},
@@ -62,9 +60,8 @@ async fn main() {
     let nav_conn = nav_sync::init_db(&cfg.nav_db_path).expect("Failed to initialize amfi_nav.db");
 
     // 3. Unlock (or initialize) SQLCipher-encrypted `auth.db` using admin credentials
-    let auth_conn =
-        auth::init_auth_db(&cfg.auth_db_path, &cfg.admin_user, &cfg.admin_password)
-            .expect("Failed to unlock/initialize encrypted auth.db");
+    let auth_conn = auth::init_auth_db(&cfg.auth_db_path, &cfg.admin_user, &cfg.admin_password)
+        .expect("Failed to unlock/initialize encrypted auth.db");
 
     // 4. Build shared `AppState` (includes `SyncCoordinator` with `Semaphore(1)`)
     let vault = Arc::new(mf_tracker::portfolio::SqlCipherVaultProvider {
@@ -73,29 +70,38 @@ async fn main() {
     let nav_prov = Arc::new(nav_sync::SqliteNavProvider {
         nav_db_path: cfg.nav_db_path.clone(),
     });
-    let mut shared_state = AppState::new(cfg.data_dir.clone(), cfg.nav_db_path.clone(), nav_conn, auth_conn)
-        .with_vault_provider(vault)
-        .with_nav_provider(nav_prov)
-        .with_log_reloader(log_reloader);
+    let mut shared_state = AppState::new(
+        cfg.data_dir.clone(),
+        cfg.nav_db_path.clone(),
+        nav_conn,
+        auth_conn,
+    )
+    .with_vault_provider(vault)
+    .with_nav_provider(nav_prov)
+    .with_log_reloader(log_reloader);
     let id_prov = Arc::new(auth::SqliteIdentityProvider {
         auth_db: shared_state.auth_db.clone(),
     });
     shared_state = shared_state
         .with_identity_provider(id_prov)
         .with_cas_ingest_provider(Arc::new(mf_tracker::cas_ingest::DirectCasIngestProvider))
-        .with_portfolio_maint_provider(Arc::new(mf_tracker::portfolio::DirectPortfolioMaintProvider))
+        .with_portfolio_maint_provider(Arc::new(
+            mf_tracker::portfolio::DirectPortfolioMaintProvider,
+        ))
         .with_cams_auto_provider(Arc::new(cams_automation::DirectCamsAutoProvider));
 
     // 5. Spawn background workers (AMFI NAV sync, CAMS IMAP poller, browser CAS scheduler)
     tokio::spawn(nav_sync::start_background_sync_worker(
         shared_state.sync_coordinator.clone(),
+        shared_state.startup_ready.clone(),
     ));
+
     tokio::spawn(cams_automation::start_background_poller(
         shared_state.clone(),
     ));
-    tokio::spawn(mf_tracker::browser_auto::start_background_browser_scheduler(
-        shared_state.clone(),
-    ));
+    tokio::spawn(
+        mf_tracker::browser_auto::start_background_browser_scheduler(shared_state.clone()),
+    );
 
     // 6. Configure CORS
     let cors = CorsLayer::new()
@@ -149,7 +155,10 @@ async fn main() {
         .await
         .expect("Failed to bind to port");
 
-    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .await
-        .expect("Server crashed unexpectedly");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("Server crashed unexpectedly");
 }

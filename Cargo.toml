@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.3-beta.1"  # Partial CAS period handling implemented
+version = "0.4.3-beta.2"  # Smart empty-DB startup gate & dead-code cleanup
 edition = "2024"
 
 [dependencies]

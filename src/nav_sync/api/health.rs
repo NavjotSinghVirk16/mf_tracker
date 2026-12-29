@@ -4,11 +4,12 @@ use axum::{Json, extract::State, http::StatusCode};
 
 pub async fn get_sync_health(State(state): State<AppState>, viewer: PortfolioViewer) -> Result<Json<SyncHealthReport>, (StatusCode, Json<ErrorResponse>)> {
     let (state_clone, port_db, today_ist) = (state.clone(), viewer.portfolio_db.clone(), SyncCoordinator::today_ist());
+    let eps = crate::portfolio::config::PortfolioConfig::load().active_units_epsilon;
     let report = tokio::task::spawn_blocking(move || -> Result<SyncHealthReport, String> {
         let pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
         let nconn = state_clone.open_readonly_nav()?;
-        let mut stmt = pconn.prepare("SELECT isin, MAX(scheme_code), MAX(fund_name) FROM transactions GROUP BY isin HAVING ROUND(SUM(units), 4) > 0.0001").map_err(|e| e.to_string())?;
-        let held: Vec<(String, Option<i64>, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        let mut stmt = pconn.prepare("SELECT isin, MAX(scheme_code), MAX(fund_name) FROM transactions GROUP BY isin HAVING ROUND(SUM(units), 4) > ?1").map_err(|e| e.to_string())?;
+        let held: Vec<(String, Option<i64>, String)> = stmt.query_map([eps], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
         nav_repo::get_sync_health_report(&nconn, today_ist, &held).map_err(|e| e.to_string())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Health worker panicked".into() })))?
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;

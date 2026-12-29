@@ -33,7 +33,7 @@ impl FromRequestParts<AppState> for PortfolioViewer {
         let portfolio_db = match (cached_opt, new_conn_opt) {
             (Some(c), _) => c,
             (None, Some(conn)) => state.cache_shared_db(&auth.token, owner_id.clone(), conn),
-            _ => unreachable!(),
+            (None, None) => return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Failed initializing shared vault connection".into() }))),
         };
         Ok(Self { viewer_user_id: auth.user_id, target_user_id: owner_id, is_read_only: true, scopes, portfolio_db })
     }

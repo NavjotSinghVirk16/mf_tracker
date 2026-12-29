@@ -1,5 +1,6 @@
 use super::serde_helpers::CasJsonRoot;
 use crate::cas_ingest::repository::cas_store::CasTransactionInput;
+use crate::utils::round2;
 use chrono::NaiveDate;
 use tracing::info;
 
@@ -241,11 +242,6 @@ fn normalize_date_str(raw: &str) -> Option<String> {
         }
     }
     None
-}
-
-#[inline]
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
 }
 
 #[cfg(test)]

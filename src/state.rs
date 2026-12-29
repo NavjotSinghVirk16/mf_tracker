@@ -155,9 +155,15 @@ impl AppState {
     ) -> Self {
         let nav_arc = Arc::new(Mutex::new(nav_db));
         let (nav_events_tx, _) = broadcast::channel(32);
+        let has_navs = nav_arc
+            .lock()
+            .ok()
+            .and_then(|c| c.query_row("SELECT COUNT(*) FROM nav_history LIMIT 1", [], |r| r.get::<_, i64>(0)).ok())
+            .unwrap_or(0)
+            > 0;
         let sync_coordinator =
             SyncCoordinator::new_with_events(nav_arc.clone(), nav_events_tx.clone());
-        let startup_ready = Arc::new(AtomicBool::new(true));
+        let startup_ready = Arc::new(AtomicBool::new(has_navs));
 
         let initial_filter = std::env::var("RUST_LOG")
             .unwrap_or_else(|_| "mf_tracker=trace,tower_http=debug".to_string());

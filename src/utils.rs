@@ -47,3 +47,13 @@ pub fn compute_canonical_tx_fingerprint(
     hasher.update(canonical.as_bytes());
     hex::encode(hasher.finalize())
 }
+
+#[inline]
+pub fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+#[inline]
+pub fn round4(v: f64) -> f64 {
+    (v * 10000.0).round() / 10000.0
+}
