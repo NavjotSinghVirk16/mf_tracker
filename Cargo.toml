@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.4-beta.1"  # test(cas): update CAS pipeline tests and README diagram for strict 1-to-1 portfolio DB ownership;refactor(portfolio): move CAS database queries into portfolio module so it is the sole owner of portfolio DB feat(state): add PortfolioLedgerProvider trait and typed CAS ledger DTOs
+version = "0.4.4-beta.2"  # docs(arch): update README and BUSINESS_FLOW for 7 provider traits and strict 1-to-1 DB ownership; fix(ledger): show out-of-pocket gross amount and individual tax details in transactions view; refactor(ledger): default amount sorting to gross out-of-pocket figure with net option; fix(overview): show gross amount and individual tax breakdown in fund drawer; fix(tax): display gross sale value and STT/net details in booked gains tables; test(ui): verify gross out-of-pocket amounts and individual tax breakdown; fix(ui): show gross out-of-pocket amounts first with tax details and dynamic chart bubbles; feat(ui): show gross out-of-pocket amounts first with tax details and animated chart bubbles; feat(ui): show gross out-of-pocket amounts first with tax details and full chart transitions; feat(chart): animate selective axis growth, progressive bubble reveal, and shining pinpoint dot; feat(chart): disable progressive rendering of chart elements to show animation of drawing the lines;
 edition = "2024"
 
 [dependencies]
