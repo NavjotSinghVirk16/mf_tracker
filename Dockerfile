@@ -20,8 +20,10 @@ RUN apt-get update \
         python3 \
         python3-venv \
     && python3 -m venv /opt/casparser \
-    && /opt/casparser/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/casparser/bin/pip install --no-cache-dir casparser \
+    && /opt/casparser/bin/pip uninstall -y pip setuptools wheel 2>/dev/null || true \
+    && find /opt/casparser -type d -name "__pycache__" -exec rm -rf {} + \
+    && find /opt/casparser -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete \
     && rm -rf /var/lib/apt/lists/*
 
 # Layer 2 (Optional): Cached independently so toggling INSTALL_CHROMIUM never rebuilds Layer 1 (casparser)
