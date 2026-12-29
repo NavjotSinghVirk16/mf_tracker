@@ -1,21 +1,16 @@
 use axum::{body::Body, http::{Request, StatusCode, header}};
 use http_body_util::BodyExt;
 use mf_tracker::{
-    auth, build_api_router,
-    cas_ingest::{
-        CasTransactionInput, detect_cas_identity_mismatches, find_unreconciled_holdings,
-        import_cas_transactions_named, list_cas_imports, undo_cas_import_by_id,
-    },
-    nav_sync,
-    portfolio::{SqlCipherVaultProvider, init_user_portfolio_db},
-    state::AppState,
+    auth, build_api_router, nav_sync,
+    portfolio::{DirectPortfolioLedgerProvider, SqlCipherVaultProvider, init_user_portfolio_db},
+    state::{AppState, CasLedgerTx, PortfolioLedgerProvider},
 };
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use tower::ServiceExt;
 
-fn sample_cas_tx(date: &str, units: f64, gross: f64, bal: Option<f64>) -> CasTransactionInput {
-    CasTransactionInput {
+fn sample_cas_tx(date: &str, units: f64, gross: f64, bal: Option<f64>) -> CasLedgerTx {
+    CasLedgerTx {
         folio_no: "11517224/19".into(), amc_name: "HDFC Mutual Fund".into(),
         registrar: "CAMS".into(), investor_name: "NAVJOT SINGH".into(),
         pan: "ABCDE1234F".into(), kyc_status: "OK".into(),
@@ -33,46 +28,49 @@ fn test_cas_deduplication_same_day_occurrences_and_undo() {
     let _ = std::fs::remove_dir_all(&dir);
     let key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let mut conn = init_user_portfolio_db(dir.join("p.db"), key).unwrap();
+    let ledger = DirectPortfolioLedgerProvider;
 
     let batch1 = vec![
         sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(25.0)),
         sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(50.0)),
     ];
-    let s1 = import_cas_transactions_named(&mut conn, "jan.pdf", "2026-01-01", "2026-01-31", b"pdf1", &batch1).unwrap();
+    let s1 = ledger.import_cas_batch(&mut conn, "jan.pdf", "2026-01-01", "2026-01-31", b"pdf1", &batch1).unwrap();
     assert_eq!(s1.inserted_count, 2);
     assert_eq!(s1.skipped_duplicates, 0);
 
     let mut batch2 = batch1;
     batch2.push(sample_cas_tx("2026-02-10", 30.0, 6000.0, Some(75.0)));
-    let s2 = import_cas_transactions_named(&mut conn, "feb.pdf", "2026-01-01", "2026-02-28", b"pdf2", &batch2).unwrap();
+    let s2 = ledger.import_cas_batch(&mut conn, "feb.pdf", "2026-01-01", "2026-02-28", b"pdf2", &batch2).unwrap();
     assert_eq!(s2.inserted_count, 1);
     assert_eq!(s2.skipped_duplicates, 2);
 
-    let unreconciled = find_unreconciled_holdings(&conn).unwrap();
+    let unreconciled = ledger.find_unreconciled_holdings(&conn, 0.001).unwrap();
     assert_eq!(unreconciled.len(), 1);
     assert!((unreconciled[0].calculated_units - 80.0).abs() < 1e-4);
 
-    let history = list_cas_imports(&conn).unwrap();
+    let history = ledger.list_cas_imports(&conn, 25).unwrap();
     assert_eq!(history.len(), 2);
-    let (deleted, _, _) = undo_cas_import_by_id(&mut conn, history[0].id).unwrap();
+    let (deleted, _, _) = ledger.undo_cas_import(&mut conn, history[0].id).unwrap();
     assert_eq!(deleted, 1);
-    assert!(find_unreconciled_holdings(&conn).unwrap().is_empty());
+    assert!(ledger.find_unreconciled_holdings(&conn, 0.001).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
 #[test]
 fn test_cas_identity_mismatch_guard() {
     let dir = std::env::temp_dir().join("mf_test_cas_mismatch");
     let _ = std::fs::remove_dir_all(&dir);
     let key = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     let mut conn = init_user_portfolio_db(dir.join("p.db"), key).unwrap();
+    let ledger = DirectPortfolioLedgerProvider;
 
     let batch = vec![sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(25.0))];
-    import_cas_transactions_named(&mut conn, "a.pdf", "2026-01-01", "2026-01-31", b"pdf", &batch).unwrap();
+    ledger.import_cas_batch(&mut conn, "a.pdf", "2026-01-01", "2026-01-31", b"pdf", &batch).unwrap();
 
-    let ok = detect_cas_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "NAVJOT   SINGH", "n@example.com", &["abcde1234f".into()]);
+    let ok = ledger.detect_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "NAVJOT   SINGH", "n@example.com", &["abcde1234f".into()]);
     assert!(ok.is_empty());
 
-    let bad = detect_cas_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "RAHUL SHARMA", "other@example.com", &["ZZZZZ9999Z".into()]);
+    let bad = ledger.detect_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "RAHUL SHARMA", "other@example.com", &["ZZZZZ9999Z".into()]);
     assert_eq!(bad.len(), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -108,6 +106,7 @@ async fn test_http_cas_upload_mismatch_and_undo_routes() {
     let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "RootPass123!").unwrap();
     let mut st = AppState::new(dir.clone(), nav_p.clone(), nav, auth_db)
         .with_vault_provider(std::sync::Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }))
+        .with_portfolio_ledger_provider(std::sync::Arc::new(DirectPortfolioLedgerProvider))
         .with_nav_provider(std::sync::Arc::new(nav_sync::SqliteNavProvider { nav_db_path: nav_p }));
     let id_prov = std::sync::Arc::new(auth::SqliteIdentityProvider { auth_db: st.auth_db.clone() });
     st = st.with_identity_provider(id_prov);
@@ -141,7 +140,6 @@ async fn test_http_cas_upload_mismatch_and_undo_routes() {
 #[test]
 #[allow(non_snake_case)]
 fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
-    use mf_tracker::cas_ingest::import_cas_transactions_named;
     use mf_tracker::portfolio::{NavSnapshot, calculate_dashboard};
     use mf_tracker::state::{NavProvider, NavSnapshotInfo, ResolvedSchemeInfo};
     use std::collections::{BTreeMap, HashMap};
@@ -157,10 +155,11 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     let _ = std::fs::remove_dir_all(&dir);
     let key = "2222222222222222222222222222222222222222222222222222222222222222";
     let mut conn = init_user_portfolio_db(dir.join("p.db"), key).unwrap();
+    let ledger = DirectPortfolioLedgerProvider;
 
     // 1. Seed partial-period CAS: open=40u (cost 4000), period buy=10u (cost 1500), close=50u
     let partial_rows = vec![
-        CasTransactionInput {
+        CasLedgerTx {
             folio_no: "F99".into(), amc_name: "PPFAS".into(), registrar: "CAMS".into(), investor_name: "USER".into(),
             pan: "ABCDE1234F".into(), kyc_status: "OK".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
             fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(), tx_date: "2026-03-31".into(),
@@ -172,7 +171,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     let mut fixed = partial_rows;
     fixed[1].folio_no = "F99".into();
     fixed[1].isin = "INF879O01027".into();
-    import_cas_transactions_named(&mut conn, "fy26.pdf", "2026-04-01", "2026-12-21", b"p1", &fixed).unwrap();
+    ledger.import_cas_batch(&mut conn, "fy26.pdf", "2026-04-01", "2026-12-21", b"p1", &fixed).unwrap();
 
     let txs = mf_tracker::portfolio::PortfolioTxRow {
         folio_no: "F99".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
@@ -190,7 +189,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     let mut hist_tx = sample_cas_tx("2025-06-10", 40.0, 4000.0, Some(40.0));
     hist_tx.folio_no = "F99".into();
     hist_tx.isin = "INF879O01027".into();
-    import_cas_transactions_named(&mut conn, "hist.pdf", "2025-01-01", "2026-03-31", b"p2", &[hist_tx]).unwrap();
+    ledger.import_cas_batch(&mut conn, "hist.pdf", "2025-01-01", "2026-03-31", b"p2", &[hist_tx]).unwrap();
 
     let ob_left: i64 = conn.query_row("SELECT COUNT(*) FROM transactions WHERE tx_type = 'OPENING_BALANCE'", [], |r| r.get(0)).unwrap();
     assert_eq!(ob_left, 0, "OPENING_BALANCE must be auto-deleted once real prior history is imported");
@@ -203,7 +202,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     unsafe { std::env::set_var("CASPARSER_BIN", &mock_bin); }
 
-    let out = mf_tracker::cas_ingest::process_and_import_cams_pdf(&DummyNav, &mut conn, "partial.pdf", b"pdf_part", None, "USER", "u@t.com", true).unwrap();
+    let out = mf_tracker::cas_ingest::process_and_import_cams_pdf(&DummyNav, &ledger, &mut conn, "partial.pdf", b"pdf_part", None, "USER", "u@t.com", true).unwrap();
     match out {
         mf_tracker::cas_ingest::CasImportOutcome::Imported(rep) => {
             assert_eq!(rep.summary.inserted_count, 2, "Must insert 1 real SIP + 1 OPENING_BALANCE");

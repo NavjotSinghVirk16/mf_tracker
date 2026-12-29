@@ -238,14 +238,13 @@ flowchart TB
         %% Sub-boxes (Bottom)
     PortSub["FIFO • Sec 112A Tax • XIRR • XLSX"]:::sub
     CasSub["casparser CLI • SHA-256 Dedup"]:::sub
-    PortDb[("portfolio_[[[[id]]]].db (SQLCipher)")]:::db
+    PortDb[("portfolio_<id>.db (SQLCipher)")]:::db
     CamsDb[("cams_automation.db")]:::db
     BrowserDb[("browser_auto.db")]:::db
 
     Port --- PortSub
     Port --- PortDb
     Cas --- CasSub
-    Cas --> PortDb
     Cams --- CamsDb
     Browser --- BrowserDb
 

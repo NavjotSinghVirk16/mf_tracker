@@ -1,5 +1,5 @@
 use super::serde_helpers::CasJsonRoot;
-use crate::cas_ingest::repository::cas_store::CasTransactionInput;
+use crate::state::CasLedgerTx;
 use crate::utils::round2;
 use chrono::NaiveDate;
 use tracing::info;
@@ -20,7 +20,7 @@ pub struct ParsedCasStatement {
     pub investor_email: String,
     pub parse_warnings: Vec<String>,
     pub scheme_meta: Vec<SchemeOpeningMeta>,
-    pub transactions: Vec<CasTransactionInput>,
+    pub transactions: Vec<CasLedgerTx>,
 }
 
 /// Parses `casparser` JSON output into enriched `CasTransactionInput` records, pairing
@@ -39,7 +39,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
     let statement_to = normalize_date_str(&root.statement_period.to)
         .unwrap_or_else(|| root.statement_period.to.trim().to_string());
 
-    let mut transactions: Vec<CasTransactionInput> = Vec::new();
+    let mut transactions: Vec<CasLedgerTx> = Vec::new();
     let mut scheme_meta: Vec<SchemeOpeningMeta> = Vec::new();
 
     for folio in &root.folios {
@@ -123,7 +123,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
 
                 let mapped_type = map_casparser_tx_type(&kind_upper, &desc_clean, units);
 
-                transactions.push(CasTransactionInput {
+                transactions.push(CasLedgerTx {
                     folio_no: folio_no.clone(),
                     amc_name: amc_name.clone(),
                     registrar: "CAMS/KFINTECH".to_string(),

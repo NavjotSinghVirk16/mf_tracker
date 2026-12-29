@@ -1,5 +1,5 @@
-use crate::cas_ingest::{repository::cas_store::{self, IdentityMismatch, UnreconciledHolding}, services::import_service::{self, CasImportOutcome}};
-use crate::state::{AppState, AuthenticatedUser, ErrorResponse, OwnerWriteGuard};
+use crate::cas_ingest::{config::CasIngestConfig, services::import_service::{self, CasImportOutcome}};
+use crate::state::{AppState, AuthenticatedUser, CasIdentityMismatch, CasUnreconciledHolding, ErrorResponse, OwnerWriteGuard};
 use axum::{Json, extract::{Multipart, State}, http::StatusCode};
 use serde::Serialize;
 use tracing::warn;
@@ -12,11 +12,11 @@ pub struct MissingHistoryNotice {
 
 #[derive(Serialize)]
 pub struct CasUploadResponse {
-    pub requires_confirmation: bool, pub mismatches: Vec<IdentityMismatch>,
+    pub requires_confirmation: bool, pub mismatches: Vec<CasIdentityMismatch>,
     pub total_parsed: usize, pub inserted_count: usize, pub skipped_duplicates: usize,
     pub missing_history: Vec<MissingHistoryNotice>,
     pub parse_warnings: Vec<String>,
-    pub reconciliation_warnings: Vec<UnreconciledHolding>,
+    pub reconciliation_warnings: Vec<CasUnreconciledHolding>,
 }
 
 pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, mut multipart: Multipart) -> Result<Json<CasUploadResponse>, (StatusCode, Json<ErrorResponse>)> {
@@ -35,14 +35,16 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
     }
     let bytes = pdf_bytes.ok_or_else(|| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: "Missing 'file' PDF field".into() })))?;
     let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
+    let ledger_prov = state.portfolio_ledger_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "PortfolioLedgerProvider missing".into() })))?;
     let id_prov = state.identity_provider.clone();
+    let tol = CasIngestConfig::load().reconciliation_tolerance;
     let (port_db, uid) = (auth.portfolio_db.clone(), auth.user_id.clone());
     let (rep_opt, unrec, mismatches) = tokio::task::spawn_blocking(move || -> Result<_, String> {
         let (p_name, p_email) = id_prov.as_ref().map(|p| p.get_user_contact(&uid)).unwrap_or_default();
         let mut port_conn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        match import_service::process_and_import_cams_pdf(nav_prov.as_ref(), &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch)? {
+        match import_service::process_and_import_cams_pdf(nav_prov.as_ref(), ledger_prov.as_ref(), &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch)? {
             CasImportOutcome::MismatchWarning(m) => Ok((None, Vec::new(), m)),
-            CasImportOutcome::Imported(rep) => Ok((Some(rep), cas_store::find_unreconciled_holdings(&port_conn)?, Vec::new())),
+            CasImportOutcome::Imported(rep) => Ok((Some(rep), ledger_prov.find_unreconciled_holdings(&port_conn, tol)?, Vec::new())),
         }
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "CAS worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;

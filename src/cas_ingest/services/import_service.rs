@@ -3,14 +3,13 @@ use std::collections::HashMap;
 use tracing::{debug_span, trace, warn};
 
 use crate::cas_ingest::parsers::parse_cas_pdf;
-use crate::cas_ingest::repository::cas_store::{
-    CasImportSummary, CasTransactionInput, IdentityMismatch, detect_cas_identity_mismatches,
-    import_cas_transactions_named,
+use crate::state::{
+    CasIdentityMismatch, CasImportBatchStats, CasLedgerTx, NavProvider, PortfolioLedgerProvider,
+    ResolvedSchemeInfo,
 };
-use crate::state::{NavProvider, ResolvedSchemeInfo};
 
 pub struct CasImportReport {
-    pub summary: CasImportSummary,
+    pub summary: CasImportBatchStats,
     pub statement_from: String,
     pub parse_warnings: Vec<String>,
     pub scheme_meta: Vec<crate::cas_ingest::parsers::casparser_adapter::SchemeOpeningMeta>,
@@ -18,12 +17,14 @@ pub struct CasImportReport {
 
 pub enum CasImportOutcome {
     Imported(CasImportReport),
-    MismatchWarning(Vec<IdentityMismatch>),
+    MismatchWarning(Vec<CasIdentityMismatch>),
 }
 
 pub fn process_and_import_cams_pdf(
     nav_provider: &dyn NavProvider,
+    ledger_provider: &dyn PortfolioLedgerProvider,
     portfolio_conn: &mut Connection,
+
     file_name: &str,
     pdf_bytes: &[u8],
     pdf_password: Option<&str>,
@@ -43,7 +44,7 @@ pub fn process_and_import_cams_pdf(
             let p = t.pan.trim().to_uppercase();
             if !p.is_empty() && !pans.contains(&p) { pans.push(p); }
         }
-        let mismatches = detect_cas_identity_mismatches(
+        let mismatches = ledger_provider.detect_identity_mismatches(
             portfolio_conn, profile_name, profile_email,
             &parsed_stmt.investor_name, &parsed_stmt.investor_email, &pans,
         );
@@ -53,7 +54,7 @@ pub fn process_and_import_cams_pdf(
     }
 
     let mut isin_cache: HashMap<String, Option<ResolvedSchemeInfo>> = HashMap::new();
-    let mut enriched_inputs: Vec<CasTransactionInput> =
+    let mut enriched_inputs: Vec<CasLedgerTx> =
         Vec::with_capacity(parsed_stmt.transactions.len());
 
     let mut min_date = parsed_stmt.statement_from.clone();
@@ -109,20 +110,14 @@ pub fn process_and_import_cams_pdf(
     for sm in &parsed_stmt.scheme_meta {
         let isin_up = sm.isin.trim().to_uppercase();
         if !sm.pdf_math_ok || sm.open_units <= 0.001 { continue; }
-        let prior_u: f64 = portfolio_conn.query_row(
-            "SELECT COALESCE(SUM(t.units), 0.0) FROM transactions t JOIN folios f ON f.id = t.folio_id WHERE f.folio_no = ?1 AND t.isin = ?2 AND t.tx_date < ?3 AND t.tx_type != 'OPENING_BALANCE'",
-            rusqlite::params![sm.folio_no.trim(), isin_up, min_date], |r| r.get(0),
-        ).unwrap_or(0.0);
+        let (prior_u, prior_cost) =
+            ledger_provider.get_prior_units_and_cost(portfolio_conn, &sm.folio_no, &isin_up, &min_date);
         let delta_u = sm.open_units - prior_u;
         if delta_u > 0.005 {
             let meta = isin_cache.get(&isin_up).and_then(|o| o.as_ref());
-            let prior_cost: f64 = portfolio_conn.query_row(
-                "SELECT COALESCE(SUM(CASE WHEN t.units > 0 THEN t.gross_amount ELSE -t.gross_amount END), 0.0) FROM transactions t JOIN folios f ON f.id = t.folio_id WHERE f.folio_no = ?1 AND t.isin = ?2 AND t.tx_date < ?3 AND t.tx_type != 'OPENING_BALANCE'",
-                rusqlite::params![sm.folio_no.trim(), isin_up, min_date], |r| r.get(0),
-            ).unwrap_or(0.0);
             let cost = sm.pre_period_cost.map(|pc| (pc - prior_cost).max(0.0)).unwrap_or_else(|| delta_u * sm.first_tx_nav);
             let nav = if delta_u > 0.0 { cost / delta_u } else { sm.first_tx_nav };
-            enriched_inputs.push(CasTransactionInput {
+            enriched_inputs.push(CasLedgerTx {
                 folio_no: sm.folio_no.clone(), amc_name: if sm.amc_name.is_empty() { meta.map(|m| m.amc_name.clone()).unwrap_or_default() } else { sm.amc_name.clone() },
                 registrar: "CAMS/KFINTECH".into(), investor_name: parsed_stmt.investor_name.clone(), pan: sm.pan.clone(), kyc_status: sm.kyc_status.clone(),
                 isin: isin_up, scheme_code: meta.map(|m| m.scheme_code).or(sm.scheme_code), fund_name: sm.fund_name.clone(),
@@ -133,7 +128,7 @@ pub fn process_and_import_cams_pdf(
         }
     }
 
-    let summary = import_cas_transactions_named(portfolio_conn, file_name, &min_date, &max_date, pdf_bytes, &enriched_inputs)?;
+    let summary = ledger_provider.import_cas_batch(portfolio_conn, file_name, &min_date, &max_date, pdf_bytes, &enriched_inputs)?;
     Ok(CasImportOutcome::Imported(CasImportReport { summary, statement_from: min_date, parse_warnings: parsed_stmt.parse_warnings, scheme_meta: parsed_stmt.scheme_meta }))
 }
 
@@ -157,11 +152,12 @@ impl crate::state::CasIngestProvider for DirectCasIngestProvider {
         pdf_password: Option<&str>,
     ) -> Result<crate::state::CasPdfImportStats, String> {
         let nav = state.nav()?;
+        let ledger = state.portfolio_ledger()?;
         let vault = state.vault()?;
         let id_prov = state.identity_provider.as_deref().ok_or("IdentityProvider not configured")?;
         let (p_name, p_email) = id_prov.get_user_contact(user_id);
         let mut conn = id_prov.open_user_vault(user_id, vault)?;
-        match process_and_import_cams_pdf(nav, &mut conn, file_name, pdf_bytes, pdf_password, &p_name, &p_email, true)? {
+        match process_and_import_cams_pdf(nav, ledger, &mut conn, file_name, pdf_bytes, pdf_password, &p_name, &p_email, true)? {
             CasImportOutcome::Imported(rep) => {
                 let s = rep.summary;
                 if s.inserted_count > 0 {
