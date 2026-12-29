@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Release: Smart Bump, Merge, Tag & Rotate Branch",
+      "type": "shell",
+      "command": "bash -c 'set -e; OLD_BR=$(git rev-parse --abbrev-ref HEAD); [ \"$OLD_BR\" != \"main\" ] || { echo \"ERROR: Currently on main; switch to your dev branch first.\"; exit 1; }; CUR_VER=$(grep -m1 \"^version\" Cargo.toml | cut -d\"\\\"\" -f2); LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo \"\"); NEXT_VER=$(python3 -c \"import re, sys; v = sys.argv[1]; m = re.search(r\\\"(\\d+)$\\\", v); print(v[:m.start(1)] + str(int(m.group(1)) + 1) if m else v)\" \"$CUR_VER\"); LOG_RANGE=${LAST_TAG:+$LAST_TAG..HEAD}; COMMITS_INLINE=$(git log $LOG_RANGE --no-merges --pretty=format:\"%s\" 2>/dev/null | paste -sd \"; \" -); COMMITS_MULTI=$(python3 -c \"import subprocess, sys; r = sys.argv[1]; cmd = [\\\"git\\\", \\\"log\\\"] + ([r] if r else []) + [\\\"--no-merges\\\", \\\"--pretty=format:- %s%n%b\\\"]; out = subprocess.check_output(cmd, text=True); blocks = [b.strip() for b in out.split(\\\"\\\\n- \\\") if b.strip()]; blocks = [blocks[0]] + [\\\"- \\\" + b for b in blocks[1:]] if blocks else []; print(\\\"\\\\n\\\\n\\\".join(blocks))\" \"$LOG_RANGE\" 2>/dev/null || echo \"\"); [ -n \"$COMMITS_INLINE\" ] || COMMITS_INLINE=$(git status --porcelain | awk \"{print \\$2}\" | paste -sd \", \" -); [ -n \"$COMMITS_MULTI\" ] || COMMITS_MULTI=\"- ${COMMITS_INLINE:-Release changes}\"; echo \"Current Cargo.toml: $CUR_VER | Latest Tag: ${LAST_TAG:-none}\"; echo \"------------------------------------------------------------\"; read -e -p \"1/5 New Version: \" -i \"$NEXT_VER\" NEW_VER; read -e -p \"2/5 Cargo.toml Comment: \" -i \"${COMMITS_INLINE:-Release v$NEW_VER}\" VER_NOTE; read -e -p \"3/5 Commit Title: \" -i \"chore(release): bump to v$NEW_VER\" COMMIT_TITLE; read -e -p \"4/5 Tag Title: \" -i \"Release v$NEW_VER\" TAG_TITLE; read -e -p \"5/5 Next Branch Name: \" -i \"$OLD_BR\" NEXT_BR; [ -n \"$NEW_VER\" ] && [ -n \"$VER_NOTE\" ] && [ -n \"$COMMIT_TITLE\" ] && [ -n \"$TAG_TITLE\" ] && [ -n \"$NEXT_BR\" ] || { echo \"ERROR: All 5 fields are required.\"; exit 1; }; [ \"$NEXT_BR\" != \"main\" ] || { echo \"ERROR: Next branch cannot be main.\"; exit 1; }; COMMIT_MSG=$(printf \"%s\\n\\n%s\" \"$COMMIT_TITLE\" \"$COMMITS_MULTI\"); TAG_MSG=$(printf \"%s\\n\\n%s\" \"$TAG_TITLE\" \"$COMMITS_MULTI\"); echo \"------------------------------------------------------------\"; echo \"Preview Commit & Tag Body:\"; printf \"%s\\n\" \"$COMMIT_MSG\"; echo \"------------------------------------------------------------\"; read -e -p \"Proceed with release? [Y/n]: \" -i \"Y\" OK; [[ \"$OK\" =~ ^[Yy]$ ]] || { echo \"Aborted.\"; exit 1; }; python3 -c \"import pathlib, re, sys; p = pathlib.Path(\\\"Cargo.toml\\\"); txt = p.read_text(); new_txt, n = re.subn(r\\\"(?m)^version\\\\s*=\\\\s*\\\\\\\"[^\\\\\\\"]+\\\\\\\".*$\\\", f\\\"version = \\\\\\\"{sys.argv[1]}\\\\\\\"  # {sys.argv[2]}\\\", txt, count=1); assert n == 1; p.write_text(new_txt)\" \"$NEW_VER\" \"$VER_NOTE\"; cargo check --offline --quiet || true; git add -A; git commit -m \"$COMMIT_MSG\"; git push origin \"$OLD_BR\"; git checkout main; git pull --ff-only origin main || true; git merge --no-edit \"$OLD_BR\"; git push origin main; git tag -a \"v$NEW_VER\" -m \"$TAG_MSG\"; git push origin \"v$NEW_VER\"; git branch -d \"$OLD_BR\"; git push origin --delete \"$OLD_BR\" || true; git checkout -b \"$NEXT_BR\"; git push -u origin \"$NEXT_BR\"; echo \"Done! Released v$NEW_VER and published fresh branch $NEXT_BR.\"'",
+      "presentation": {
+        "focus": true,
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Release + Prune Cargo Cache",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "Release: Smart Bump, Merge, Tag & Rotate Branch",
+        "Cargo: Prune Old Cache (Keep Latest Debug & Release)"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Cargo: Prune Old Cache (Keep Latest Debug & Release)",
+      "type": "shell",
+      "command": "echo \"Before: $(du -sh target 2>/dev/null || echo '0B')\"; if [ -d target ]; then python3 -c 'import os, re, shutil, pathlib; root = pathlib.Path(\"target\"); [shutil.rmtree(p, ignore_errors=True) for p in root.glob(\"*/incremental/*\") if p.is_dir() and p != max(p.parent.iterdir(), key=lambda x: x.stat().st_mtime)]; bins = {}; [bins.setdefault(re.sub(r\"-[0-9a-f]{16}$\", \"\", p.name), []).append(p) for p in root.glob(\"debug/deps/*\") if p.is_file() and os.access(p, os.X_OK) and re.search(r\"-[0-9a-f]{16}$\", p.name)]; [old.unlink(missing_ok=True) for items in bins.values() for old in sorted(items, key=lambda x: x.stat().st_mtime, reverse=True)[1:]]'; fi; echo \"After:  $(du -sh target 2>/dev/null || echo '0B')\"",
+      "problemMatcher": []
+    }
+  ]
+}

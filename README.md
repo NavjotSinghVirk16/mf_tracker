@@ -189,28 +189,67 @@ mf_tracker/
                         +---------------------------+
 ```
 
-```mermaid
+````mermaid
 flowchart TB
-    Main["<b>src/main.rs</b><br/>Composition Root & Background Workers"]
-    Hub["<b>HUB: src/state.rs (AppState)</b><br/>• Re-exports: AuthenticatedUser, PortfolioViewer, OwnerWriteGuard, AdminUser, ShareScopes, open_encrypted_db<br/>• Traits: Identity, Nav, Vault, CasIngest, PortfolioMaint, CamsAutomation<br/>• Shared: nav_db, auth_db, sessions, nav_events_tx"]
+    classDef hub fill:#172554,stroke:#60a5fa,stroke-width:2.5px,color:#eff6ff
+    classDef core fill:#1e1b4b,stroke:#818cf8,stroke-width:1.5px,color:#e0e7ff
+    classDef domain fill:#0f172a,stroke:#38bdf8,stroke-width:1.5px,color:#f1f5f9
+    classDef sub fill:#1e293b,stroke:#475569,stroke-width:1px,color:#cbd5e1
+    classDef db fill:#064e3b,stroke:#10b981,stroke-width:1.5px,color:#ecfdf5
 
-    Auth["<b>auth/</b><br/>SqliteIdentityProvider, Guards & Sharing"]
-    Nav["<b>nav_sync/</b><br/>SqliteNavProvider & AMFI IST Scheduler"]
-    Port["<b>portfolio/</b><br/>SqlCipherVault & DirectPortfolioMaint"]
-    Cas["<b>cas_ingest/</b><br/>DirectCasIngestProvider & Deduplication"]
-    Cams["<b>cams_automation/</b><br/>DirectCamsAutoProvider & TLS IMAP Poller"]
-    Browser["<b>browser_auto/</b><br/>CDP Portal Automation & Scheduler"]
-    Admin["<b>admin_ops/</b><br/>SQL Console, WAL & Runtime RUST_LOG"]
+    %% Top Ring: Boot & Core Domains
+    Main["<b>src/main.rs</b><br/>Composition Root"]:::core
+    Auth["<b>auth/</b><br/>IdentityProvider"]:::domain
+    Nav["<b>nav_sync/</b><br/>NavProvider"]:::domain
+    Admin["<b>admin_ops/</b><br/>SQL & RUST_LOG"]:::domain
 
-    Main -->|wires providers at boot| Hub
-    Auth <-->|IdentityProvider & Guards| Hub
-    Nav <-->|NavProvider & SSE Events| Hub
-    Port <-->|VaultProvider & PortfolioMaint| Hub
-    Cas <-->|CasIngestProvider| Hub
-    Cams <-->|CamsAutomationProvider| Hub
-    Browser <-->|reads creds & triggers inbox sync| Hub
-    Admin <-->|uses AdminUser & PortfolioMaint| Hub
-```
+    %% Sub-boxes & DBs (Top Row — sits cleanly above domains)
+    AuthDb[("auth.db (SQLCipher)")]:::db
+    AuthSub["Guards • Users • Sharing"]:::sub
+    NavSub["AMFI Fetcher • 100d Lifecycle • SSE"]:::sub
+    NavDb[("amfi_nav.db (WAL)")]:::db
+
+    AuthDb --- Auth
+    AuthSub --- Auth
+    NavSub --- Nav
+    NavDb --- Nav
+
+    %% Top Spokes -> Central Hub
+    Main -->|wires 6 traits| Hub
+    Auth <-->|guards & shares| Hub
+    Nav <-->|NAVs & events| Hub
+    Admin <-->|AdminUser| Hub
+
+    %% Center Hub
+    Hub(("<b>HUB: src/state.rs</b><br/>AppState • Sessions • 6 Traits")):::hub
+
+    %% Central Hub -> Bottom Spokes
+    Hub <-->|Vault & Maint| Port
+    Hub <-->|CasIngest| Cas
+    Hub <-->|CamsAuto| Cams
+    Hub <-->|creds & sync| Browser
+
+    %% Bottom Ring: Portfolio & Automation Domains
+    Port["<b>portfolio/</b><br/>Vault & Maint"]:::domain
+    Cas["<b>cas_ingest/</b><br/>CasIngestProvider"]:::domain
+    Cams["<b>cams_automation/</b><br/>CamsAutoProvider"]:::domain
+    Browser["<b>browser_auto/</b><br/>CDP Scheduler"]:::domain
+
+        %% Sub-boxes (Bottom)
+    PortSub["FIFO • Sec 112A Tax • XIRR • XLSX"]:::sub
+    CasSub["casparser CLI • SHA-256 Dedup"]:::sub
+    PortDb[("portfolio_[[[[id]]]].db (SQLCipher)")]:::db
+    CamsDb[("cams_automation.db")]:::db
+    BrowserDb[("browser_auto.db")]:::db
+
+    Port --- PortSub
+    Port --- PortDb
+    Cas --- CasSub
+    Cas --> PortDb
+    Cams --- CamsDb
+    Browser --- BrowserDb
+
+````
 
 ### Internal Module Subdirectory Conventions
 

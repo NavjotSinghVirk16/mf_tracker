@@ -1,0 +1,36 @@
+mf_tracker/
+├── Cargo.toml / Cargo.lock      # Rust dependencies (Axum, SQLCipher, Tokio, Rustls, xlsxwriter)
+├── Dockerfile                   # Debian Trixie slim image + Python casparser venv + release binary
+├── docker-compose.yml           # Production/local container orchestration (uses env_file: .env)
+├── entrypoint.sh                # Seeds static UI & missing config/*.json templates on boot
+├── sample.env                   # Complete documented .env template with all module overrides
+├── config/                      # Runtime JSON configs per domain module (auto-seeded on boot)
+│   ├── admin_ops.json           # SQL console row cap & default RUST_LOG filter
+│   ├── auth.json                # Session TTL, password policy, cookie name & user limits
+│   ├── cams_automation.json     # IMAP mailback poller & attachment rules
+│   ├── cas_ingest.json          # Upload size limit, casparser binary path & category keywords
+│   ├── nav_sync.json            # AMFI sweep windows, IST schedule times, retries & SQLite cache
+│   └── portfolio.json           # Sec 112A limit, LTCG holding months, XIRR & reversal keywords
+├── migrations/                  # Embedded SQL schemas compiled into binary via include_str!
+│   ├── 001_schema.sql           # Shared amfi_nav.db (schemes, WITHOUT ROWID nav_history, sync_runs)
+│   ├── 002_auth_schema.sql      # Encrypted auth.db (users, portfolio_shares, share_requests)
+│   └── 003_portfolio_schema.sql # Per-user encrypted portfolio_<user>.db (cas_imports, folios, txs)
+├── src/                         # Backend Rust source (strictly decoupled domain slices)
+│   ├── main.rs                  # Binary entrypoint: tracing init, DB unlock, background workers
+│   ├── lib.rs                   # Top-level module manifest & Axum router composer
+│   ├── config.rs                # Core env loader (DATA_DIR, PORT, ADMIN_USER/PASSWORD, loopback_url)
+│   ├── config_loader.rs         # Generic JSON loader (<CONFIG_DIR>/<module>.json + Default fallback)
+│   ├── state.rs                 # Shared kernel: AppState, session store, VaultProvider trait
+│   ├── utils.rs                 # Pure stateless helpers (SHA-256 tx fingerprint, reversal matcher)
+│   ├── auth/                    # Black-box identity, sessions, RBAC & read-only vault sharing
+│   ├── nav_sync/                # AMFI NAV fetcher, semicolon parser, 100d lifecycle & IST scheduler
+│   ├── portfolio/               # FIFO engine, Indian tax rules (111A/112A/50AA), XIRR & XLSX export
+│   ├── cas_ingest/              # CAMS/KFintech PDF subprocess adapter, identity check & deduplication
+│   ├── admin_ops/               # Admin SQL console, WAL checkpoint & hot-reload RUST_LOG switcher
+│   └── cams_automation/         # Autonomous IMAP poller forwarding CAS PDFs via loopback HTTP
+├── static/                      # Zero-build frontend (Tailwind CDN + ECharts + ES modules)
+│   ├── index.html               # App shell, auth modals, mobile/desktop navigation
+│   ├── partials/                # Lazy-loaded HTML views (overview, chart, tax, transactions, etc.)
+│   └── js/                      # Modular ES scripts (api, auth, overview, chart, tax, settings, etc.)
+└── tests/
+    └── api_security.rs          # End-to-end integration tests (RBAC, scopes, write isolation)
