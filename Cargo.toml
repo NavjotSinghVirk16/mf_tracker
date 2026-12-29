@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.3-beta.5"  # docs: add BUSINESS_FLOW.md ladder logic and upgrade README Hub-and-Spoke diagram;chore(core): deduplicate rounding helpers, use config RUST_LOG fallback, and add startup_ready test
+version = "0.4.4-beta.1"  # test(cas): update CAS pipeline tests and README diagram for strict 1-to-1 portfolio DB ownership;refactor(portfolio): move CAS database queries into portfolio module so it is the sole owner of portfolio DB feat(state): add PortfolioLedgerProvider trait and typed CAS ledger DTOs
 edition = "2024"
 
 [dependencies]
