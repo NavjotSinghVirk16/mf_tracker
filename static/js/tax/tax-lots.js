@@ -74,7 +74,7 @@ function groupLotsByFund(lots) {
         if (l.sale_date > g.latestSale) g.latestSale = l.sale_date;
         g.units += l.units_sold;
         g.cost += l.cost_of_acquisition;
-        g.proceeds += l.net_sale_consideration;
+        g.proceeds += l.net_sale_consideration + (l.stt_paid || 0);
         g.gain += l.capital_gain;
         if ((l.gain_term || '').toUpperCase() === 'LTCG') g.ltcg += l.capital_gain;
         else g.stcg += l.capital_gain;
@@ -93,10 +93,11 @@ function groupLotsByFund(lots) {
 function renderLotTable(items, showFundCol) {
     const metric = document.getElementById('taxLotSortSelect')?.value || 'date';
     const dir = taxLotSortDir === 'asc' ? 1 : -1;
+    const grossOf = (x) => (x.net_sale_consideration || 0) + (x.stt_paid || 0);
     const sorted = items.slice().sort((a, b) => {
         if (metric === 'name') return dir * a.fund_name.localeCompare(b.fund_name);
         if (metric === 'gain') return dir * (a.capital_gain - b.capital_gain);
-        if (metric === 'proceeds') return dir * (a.net_sale_consideration - b.net_sale_consideration);
+        if (metric === 'proceeds') return dir * (grossOf(a) - grossOf(b));
         if (metric === 'cost') return dir * (a.cost_of_acquisition - b.cost_of_acquisition);
         if (metric === 'days') return dir * (a.holding_days - b.holding_days);
         return dir * a.sale_date.localeCompare(b.sale_date);
@@ -109,14 +110,17 @@ function renderLotTable(items, showFundCol) {
             <tbody class="divide-y divide-border/40">${sorted.map(i => {
                 const isLtcg = (i.gain_term || '').toUpperCase() === 'LTCG';
                 const badge = isLtcg ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300';
-                const sttSub = (i.stt_paid || 0) > 0 ? `<div class="text-[10px] text-rose-400">STT: ₹${i.stt_paid.toFixed(2)}</div>` : '';
+                const sttVal = i.stt_paid || 0;
+                const saleSub = sttVal > 0
+                    ? `<div class="text-[10px]"><span class="text-rose-400">STT: ₹${sttVal.toFixed(2)}</span> • <span class="text-slate-400">Net: ${fmtINR(i.net_sale_consideration)}</span></div>`
+                    : '';
                 return `<tr>
                     ${showFundCol ? `<td class="py-1.5 pr-2"><div class="font-semibold text-slate-100">${escHtml(i.fund_name)}</div><div class="text-[10px] text-slate-400">Folio ${escHtml(i.folio)}</div></td>` : ''}
                     <td class="py-1.5 pr-2 font-mono whitespace-nowrap">${escHtml(i.purchase_date)} → <b>${escHtml(i.sale_date)}</b> <span class="text-slate-400">(${i.holding_days}d)</span></td>
                     <td class="py-1.5 px-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badge}">${escHtml(i.gain_term)}</span></td>
                     <td class="py-1.5 px-1.5 whitespace-nowrap">${i.units_sold.toFixed(3)}</td>
                     <td class="py-1.5 px-1.5 text-right whitespace-nowrap">${fmtINR(i.cost_of_acquisition)}</td>
-                    <td class="py-1.5 px-1.5 text-right whitespace-nowrap"><div>${fmtINR(i.net_sale_consideration)}</div>${sttSub}</td>
+                    <td class="py-1.5 px-1.5 text-right whitespace-nowrap"><div>${fmtINR(grossOf(i))}</div>${saleSub}</td>
                     <td class="py-1.5 pl-1.5 text-right whitespace-nowrap font-semibold ${signClass(i.capital_gain)}">${fmtINR(i.capital_gain)}</td>
                 </tr>`;
             }).join('')}</tbody>
@@ -141,7 +145,7 @@ export function renderTaxLots() {
         return true;
     });
 
-    const totSale = filtered.reduce((acc, x) => acc + (x.net_sale_consideration || 0), 0);
+    const totSale = filtered.reduce((acc, x) => acc + (x.net_sale_consideration || 0) + (x.stt_paid || 0), 0);
     const totCost = filtered.reduce((acc, x) => acc + (x.cost_of_acquisition || 0), 0);
     window.__mfFilteredSale = { totSale, totCost, minSaleDate: filtered.reduce((m, x) => (!m || x.sale_date < m ? x.sale_date : m), '') };
     const saleEl = document.getElementById('cgSaleTotal');
@@ -176,7 +180,7 @@ export function renderTaxLots() {
             </div>
             <div data-pingpong class="flex items-center gap-3 overflow-x-auto no-scrollbar whitespace-nowrap text-[11px] pt-1 border-t border-border/50">
                 <span class="text-slate-400 shrink-0">Cost: <b class="text-slate-200">${fmtINR(g.cost)}</b></span>
-                <span class="text-slate-400 shrink-0">Sale: <b class="text-blue-300">${fmtINR(g.proceeds)}</b>${totStt > 0 ? ` <span class="text-rose-400 text-[10px]">(STT ₹${totStt.toFixed(2)})</span>` : ''}</span>
+                <span class="text-slate-400 shrink-0">Sale: <b class="text-blue-300">${fmtINR(g.proceeds)}</b>${totStt > 0 ? ` <span class="text-rose-400 text-[10px]">(STT ₹${totStt.toFixed(2)} • Net ${fmtINR(g.proceeds - totStt)})</span>` : ''}</span>
                 ${g.stcg !== 0 ? `<span class="text-amber-300 shrink-0">STCG: <b>${fmtINR(g.stcg)}</b></span>` : ''}
                 ${g.ltcg !== 0 ? `<span class="text-emerald-400 shrink-0">LTCG: <b>${fmtINR(g.ltcg)}</b></span>` : ''}
             </div>
