@@ -1,4 +1,4 @@
-use crate::portfolio::{config::PortfolioConfig, ledger::repository::{scheme_linker, transactions::{self, ManualTransactionInput, TransactionRow}}};
+use crate::portfolio::{config::PortfolioConfig, ledger::repository::{scheme_linker, transactions::{self, ManualTransactionInput, TransactionRow, TxMutationError}}};
 use crate::state::{AppState, AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer};
 use axum::{Json, extract::{Path, Query, State}, http::StatusCode};
 use serde::Deserialize;
@@ -21,16 +21,24 @@ pub async fn get_transactions(viewer: PortfolioViewer, Query(q): Query<Transacti
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     Ok(Json(rows))
 }
+fn map_tx_err(e: TxMutationError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        TxMutationError::NotFound(msg) => (StatusCode::NOT_FOUND, Json(ErrorResponse { error: msg })),
+        TxMutationError::BadRequest(msg) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: msg })),
+        TxMutationError::Internal(msg) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: msg })),
+    }
+}
+
 pub async fn create_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
     let port_db = auth.portfolio_db.clone();
-    let id = tokio::task::spawn_blocking(move || -> Result<i64, String> {
-        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+    let id = tokio::task::spawn_blocking(move || -> Result<i64, TxMutationError> {
+        let mut pc = port_db.lock().map_err(|_| TxMutationError::Internal("Portfolio DB lock poisoned".into()))?;
         let new_id = transactions::create_manual_transaction(&mut pc, &p)?;
         let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref());
         Ok(new_id)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
-      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+      .map_err(map_tx_err)?;
     let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction added" }).to_string());
     Ok(Json(serde_json::json!({ "id": id, "message": "Transaction added" })))
 }
@@ -38,24 +46,24 @@ pub async fn create_transaction_handler(State(state): State<AppState>, _g: Owner
 pub async fn update_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>, Json(p): Json<ManualTransactionInput>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
     let port_db = auth.portfolio_db.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+    tokio::task::spawn_blocking(move || -> Result<(), TxMutationError> {
+        let mut pc = port_db.lock().map_err(|_| TxMutationError::Internal("Portfolio DB lock poisoned".into()))?;
         transactions::update_transaction(&mut pc, tx_id, &p)?;
         let _ = scheme_linker::backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref());
         Ok(())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
-      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+      .map_err(map_tx_err)?;
     let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction updated" }).to_string());
     Ok(Json(serde_json::json!({ "message": "Transaction updated" })))
 }
 
 pub async fn delete_transaction_handler(State(state): State<AppState>, _g: OwnerWriteGuard, auth: AuthenticatedUser, Path(tx_id): Path<i64>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let port_db = auth.portfolio_db.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let mut pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+    tokio::task::spawn_blocking(move || -> Result<(), TxMutationError> {
+        let mut pc = port_db.lock().map_err(|_| TxMutationError::Internal("Portfolio DB lock poisoned".into()))?;
         transactions::delete_transaction(&mut pc, tx_id)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
-      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+      .map_err(map_tx_err)?;
     let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Transaction deleted" }).to_string());
     Ok(Json(serde_json::json!({ "message": "Transaction deleted" })))
 }

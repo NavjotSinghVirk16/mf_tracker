@@ -148,6 +148,7 @@ pub fn calculate_portfolio_history(
         ending_absolute_gain_pct: last.absolute_gain_pct, ending_xirr: last.xirr,
         max_daily_gain: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::max)),
         max_daily_loss: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::min)),
+        is_nav_up_to_date: last.update_status == "All Fund Values Updated",
         update_status: last.update_status.clone(),
         has_partial_history,
     };

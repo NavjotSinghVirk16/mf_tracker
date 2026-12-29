@@ -39,8 +39,7 @@ export async function loadCapitalGains() {
     }
 
     const th = data.tax_harvesting;
-    const skipNote = (th.notes || []).find(n => n.startsWith('Skipped '));
-    const thBadge = skipNote ? ` ${partialInfoBadge(skipNote)}` : '';
+    const thBadge = th.has_partial_history ? ` ${partialInfoBadge(th.partial_history_note)}` : '';
     document.getElementById('thEligible').innerHTML = `${fmtINR(th.total_eligible_unrealised_ltcg)}${thBadge}`;
     document.getElementById('thHeadroomSub').textContent = `Headroom: ${fmtINR(th.remaining_exemption_headroom)}`;
     document.getElementById('thRecommended').innerHTML = `${fmtINR(th.recommended_harvest_gain)}${thBadge}`;

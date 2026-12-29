@@ -2,6 +2,21 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, trace};
 
+#[derive(Debug)]
+pub enum TxMutationError {
+    NotFound(String),
+    BadRequest(String),
+    Internal(String),
+}
+
+impl std::fmt::Display for TxMutationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound(m) | Self::BadRequest(m) | Self::Internal(m) => write!(f, "{m}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TransactionRow {
     pub id: i64, pub folio_no: String, pub amc_name: String, pub isin: String,
@@ -57,8 +72,8 @@ fn normalize_manual_amounts(inp: &ManualTransactionInput) -> Result<(f64, f64, f
     else if t == "dividend" { Ok((0.0, g_mag, (g_mag - inp.stt.abs()).max(0.0))) }
     else { Ok((u_mag, g_mag, (g_mag - inp.stamp_duty.abs()).max(0.0))) }
 }
-pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionInput) -> Result<i64, String> {
-    let (units, gross, net) = normalize_manual_amounts(inp)?;
+pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionInput) -> Result<i64, TxMutationError> {
+    let (units, gross, net) = normalize_manual_amounts(inp).map_err(TxMutationError::BadRequest)?;
     let folio_clean = inp.folio_no.trim();
     let amc_clean = if inp.amc_name.trim().is_empty() { inp.fund_name.split_whitespace().next().unwrap_or("Manual").to_string() } else { inp.amc_name.trim().to_string() };
     let occ: usize = conn.query_row(
@@ -67,38 +82,38 @@ pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionI
     ).unwrap_or(0) as usize;
     let fp = compute_fingerprint_parts(folio_clean, &inp.isin, &inp.tx_date, &inp.tx_type, units, gross, inp.stamp_duty.abs(), inp.stt.abs(), occ);
 
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| e.to_string())?;
-    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     tx.execute(
         "INSERT INTO transactions (folio_id, isin, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, tx_fingerprint) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, fp],
-    ).map_err(|e| e.to_string())?;
+    ).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     let id = tx.last_insert_rowid();
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| TxMutationError::Internal(e.to_string()))?;
     trace!(tx_id = id, "Created manual transaction");
     Ok(id)
 }
 
-pub fn update_transaction(conn: &mut Connection, tx_id: i64, inp: &ManualTransactionInput) -> Result<(), String> {
-    let (units, gross, net) = normalize_manual_amounts(inp)?;
+pub fn update_transaction(conn: &mut Connection, tx_id: i64, inp: &ManualTransactionInput) -> Result<(), TxMutationError> {
+    let (units, gross, net) = normalize_manual_amounts(inp).map_err(TxMutationError::BadRequest)?;
     let (folio_clean, amc_clean) = (inp.folio_no.trim(), inp.amc_name.trim());
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| e.to_string())?;
-    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     let rows = tx.execute(
         "UPDATE transactions SET folio_id=?1, isin=?2, scheme_code=NULL, fund_name=?3, category=?4, tx_date=?5, tx_type=?6, description=?7, units=?8, nav=?9, gross_amount=?10, stamp_duty=?11, stt=?12, net_amount=?13 WHERE id=?14",
         params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, tx_id],
-    ).map_err(|e| e.to_string())?;
-    if rows == 0 { return Err("Transaction not found".into()); }
-    tx.commit().map_err(|e| e.to_string())?;
+    ).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    if rows == 0 { return Err(TxMutationError::NotFound("Transaction not found".into())); }
+    tx.commit().map_err(|e| TxMutationError::Internal(e.to_string()))?;
     debug!(tx_id, "Updated portfolio transaction");
     Ok(())
 }
 
-pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), String> {
-    if conn.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id]).map_err(|e| e.to_string())? == 0 {
-        return Err("Transaction not found".into());
+pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), TxMutationError> {
+    if conn.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))? == 0 {
+        return Err(TxMutationError::NotFound("Transaction not found".into()));
     }
     Ok(())
 }

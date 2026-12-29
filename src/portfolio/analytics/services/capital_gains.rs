@@ -147,19 +147,21 @@ pub fn calculate_capital_gains(
             purchase_nav: round4(pnav), latest_nav: round4(lnav), cost_basis_of_suggested: round2(cb), redemption_value_of_suggested: round2(rv), estimated_ltcg_harvested: round2(gh),
         });
     }
-    let mut notes = vec![
+    let notes = vec![
         format!("Statutory Section 112A Equity LTCG exemption limit is ₹1,25,000/FY (configured limit: ₹{annual_limit:.2})."),
         "FIFO Safeguard: Only tranches held > 12 months at the front of each folio's FIFO queue are suggested; scanning stops before any <= 12-month STCG lot.".into(),
         "Reinvestment Note: In Indian mutual funds, you can immediately reinvest harvested proceeds on the same/next day (there is no wash-sale disallowance rule on LTCG harvesting in India).".into(),
     ];
-    if !skipped_incomplete_funds.is_empty() {
-        notes.push(format!("Skipped {} partial-history fund(s) (import earlier CAS to include): {}.", skipped_incomplete_funds.len(), skipped_incomplete_funds.join(", ")));
-    }
+    let has_partial_history = !skipped_incomplete_funds.is_empty();
+    let partial_history_note = has_partial_history.then(|| {
+        "Tax-harvesting suggestions are unavailable due to incomplete transaction history. Upload a CAS covering your full investment period to unlock your harvest plan.".into()
+    });
     let tax_harvesting = TaxHarvestingSummary {
         current_fy, annual_ltcg_exemption_limit: round2(annual_limit), already_realised_equity_ltcg_this_fy: round2(realised_eq_ltcg),
         remaining_exemption_headroom: round2(remaining_headroom), total_eligible_unrealised_ltcg: round2(tot_elig_ltcg),
         recommended_harvest_gain: round2(rec_gain), recommended_redemption_amount: round2(rec_redeem),
         unused_headroom_after_harvest: round2(headroom_left), candidates, notes,
+        has_partial_history, partial_history_note,
     };
 
     let lots: Vec<CapitalGainLot> = match &normalized_fy {

@@ -14,8 +14,9 @@
 # Environment variables & secrets
 .env
 
-# Heavy Seed Builds
+# Heavy Seed Builds and other binaries
 /seed_build
+/app
 
 # VS Code Tasks
 /.vscode

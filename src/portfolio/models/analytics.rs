@@ -126,6 +126,8 @@ pub struct TaxHarvestingSummary {
     pub unused_headroom_after_harvest: f64, // Remaining exemption left after executing all `candidates`
     pub candidates: Vec<TaxHarvestCandidate>,
     pub notes: Vec<String>,
+    pub has_partial_history: bool,
+    pub partial_history_note: Option<String>,
 }
 
 /// Response returned by `GET /api/capital-gains`.
@@ -210,6 +212,7 @@ pub struct PortfolioHistorySummary {
     pub max_daily_gain: f64,
     pub max_daily_loss: f64,
     pub update_status: String,
+    pub is_nav_up_to_date: bool,
     pub has_partial_history: bool,
 }
 
