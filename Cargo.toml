@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.4-beta.2"  # docs(arch): update README and BUSINESS_FLOW for 7 provider traits and strict 1-to-1 DB ownership; fix(ledger): show out-of-pocket gross amount and individual tax details in transactions view; refactor(ledger): default amount sorting to gross out-of-pocket figure with net option; fix(overview): show gross amount and individual tax breakdown in fund drawer; fix(tax): display gross sale value and STT/net details in booked gains tables; test(ui): verify gross out-of-pocket amounts and individual tax breakdown; fix(ui): show gross out-of-pocket amounts first with tax details and dynamic chart bubbles; feat(ui): show gross out-of-pocket amounts first with tax details and animated chart bubbles; feat(ui): show gross out-of-pocket amounts first with tax details and full chart transitions; feat(chart): animate selective axis growth, progressive bubble reveal, and shining pinpoint dot; feat(chart): disable progressive rendering of chart elements to show animation of drawing the lines;
+version = "0.4.5-beta.1"  # feat(browser): switch to chromium-headless-shell, add OVERWRITE_CONFIG, and trim Cargo features; chore(browser): enable browser_auto by default in config template; feat(admin): add live Settings -> Configs editor with dirty tracking, inline reasons, and runtime logs
 edition = "2024"
 
 [dependencies]
