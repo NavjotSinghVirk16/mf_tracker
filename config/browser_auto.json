@@ -4,9 +4,10 @@
   "cdp_url": "http://host.docker.internal:9222",
   "chromium_args": [
     "--disable-dev-shm-usage",
-    "--disable-blink-features=AutomationControlled"
+    "--disable-blink-features=AutomationControlled",
+    "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
   ],
-  "chromium_bin": "/usr/bin/chromium",
+  "chromium_bin": "/usr/bin/chromium-headless-shell",
   "dry_run": false,
   "email_selectors": [
     "input[formcontrolname*=\"email\" i]",

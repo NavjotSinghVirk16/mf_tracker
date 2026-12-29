@@ -29,6 +29,9 @@ if [ -d /app/default_config ] && [ -w "$TARGET_CONFIG" ]; then
         if [ ! -f "$dest" ]; then
             echo "Seeding default config file: $dest"
             cp "$f" "$dest"
+        elif [ "${OVERWRITE_CONFIG:-false}" = "true" ]; then
+            echo "OVERWRITE_CONFIG=true; updating config file: $dest"
+            cp -f "$f" "$dest"
         fi
     done
 fi

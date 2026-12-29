@@ -5,6 +5,7 @@ ENV TZ=Asia/Kolkata
 ENV DATA_DIR=/data
 ENV STATIC_DIR=/app/static
 ENV OVERWRITE_STATIC=true
+ENV OVERWRITE_CONFIG=false
 ENV PORT=8077
 ENV CASPARSER_BIN=/opt/casparser/bin/casparser
 
@@ -26,7 +27,7 @@ RUN apt-get update \
 # Layer 2 (Optional): Cached independently so toggling INSTALL_CHROMIUM never rebuilds Layer 1 (casparser)
 ARG INSTALL_CHROMIUM=false
 RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
-        apt-get update && apt-get install -y --no-install-recommends chromium \
+        apt-get update && apt-get install -y --no-install-recommends chromium-headless-shell \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 
