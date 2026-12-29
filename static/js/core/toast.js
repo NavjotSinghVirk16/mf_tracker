@@ -34,7 +34,7 @@ export function showPartialInfoPopover(btnEl, text) {
     hidePartialInfoPopover();
     if (!btnEl || !text) return;
     const pop = document.createElement('div');
-    pop.className = 'fixed z-50 max-w-xs p-2.5 rounded-xl bg-card border border-rose-500/50 shadow-2xl text-[11px] text-slate-200 leading-relaxed pointer-events-none';
+    pop.className = 'fixed z-50 max-w-xs p-3 rounded-xl bg-card border border-rose-500/60 shadow-2xl text-xs text-slate-100 leading-snug pointer-events-none';
     pop.textContent = text;
     document.body.appendChild(pop);
     const r = btnEl.getBoundingClientRect();
@@ -48,13 +48,13 @@ export function showPartialInfoPopover(btnEl, text) {
 export function partialInfoBadge(reason) {
     if (!reason) return '';
     const safe = escHtml(reason);
-    return `<button type="button" aria-label="Partial history info" data-partial-info="${safe}"
+    return `<button type="button" aria-label="Partial history warning" data-partial-info="${safe}"
         onmouseenter="showPartialInfoPopover(this, this.dataset.partialInfo)"
         onmouseleave="hidePartialInfoPopover()"
         onpointerdown="event.stopPropagation(); clearTimeout(window.__mfHoldT); window.__mfHoldT = setTimeout(() => showPartialInfoPopover(this, this.dataset.partialInfo), 350)"
         onpointerup="clearTimeout(window.__mfHoldT)"
         onclick="event.stopPropagation(); showPartialInfoPopover(this, this.dataset.partialInfo)"
-        class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/60 hover:bg-rose-500/30 text-[10px] font-bold leading-none shrink-0 cursor-pointer select-none">i</button>`;
+        class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/60 hover:bg-rose-500/30 text-[11px] font-extrabold leading-none shrink-0 cursor-pointer select-none">!</button>`;
 }
 
 if (typeof document !== 'undefined') {

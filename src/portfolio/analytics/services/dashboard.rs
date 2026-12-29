@@ -92,9 +92,9 @@ pub fn calculate_dashboard(
         let rem_cost: f64 = acc.fifo_lots.iter().map(|l| l.cost).sum();
         let unrec_gap = acc.latest_cas_bal.is_some_and(|cb| (cb - raw_units).abs() > 0.005);
         let partial_note = if unrec_gap {
-            Some("Missing intermediate CAS history (unrecorded redemption in skipped period). Import missing CAS statements for exact cost, P&L, and XIRR.".into())
+            Some("Missing intermediate CAS transactions. Import missing statements for exact cost, P&L & XIRR.".into())
         } else if acc.has_opening_baseline {
-            Some("Uses CAS opening balance baseline — Current Value & Cost are accurate, while XIRR & pre-statement Realised Gains are approximate until earlier CAS statements are imported.".into())
+            Some("Partial CAS history: Value & Cost are exact; XIRR & earlier gains need prior statements.".into())
         } else { None };
         let has_partial = partial_note.is_some();
         if has_partial { any_partial = true; }

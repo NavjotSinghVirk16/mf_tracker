@@ -109,7 +109,7 @@ export async function loadDashboard() {
     document.getElementById('kpiRealised').textContent = `Realised: ${fmtINR(dashboardData.overall_realised_gain)}`;
 
     const xirrEl = document.getElementById('kpiXirr');
-    const pMsg = 'One or more holdings rely on a CAS opening balance baseline without exact pre-statement purchase dates. Current Value & Invested Cost are exact; XIRR & pre-statement Realised Gains are approximate until earlier CAS statements are imported.';
+    const pMsg = 'Partial CAS history: Value & Cost are exact; XIRR & earlier gains need prior statements.';
     const pBadge = dashboardData.has_partial_history ? ` ${partialInfoBadge(pMsg)}` : '';
     totEl.innerHTML = `${fmtINR(dashboardData.overall_gain)}${pBadge}`;
     xirrEl.innerHTML = `${dashboardData.overall_xirr.toFixed(2)}%${pBadge}`;

@@ -153,7 +153,7 @@ pub fn calculate_capital_gains(
         "Reinvestment Note: In Indian mutual funds, you can immediately reinvest harvested proceeds on the same/next day (there is no wash-sale disallowance rule on LTCG harvesting in India).".into(),
     ];
     if !skipped_incomplete_funds.is_empty() {
-        notes.push(format!("Skipped {} fund(s) with partial CAS history from actionable harvest suggestions until full transaction dates are imported: {}.", skipped_incomplete_funds.len(), skipped_incomplete_funds.join(", ")));
+        notes.push(format!("Skipped {} partial-history fund(s) (import earlier CAS to include): {}.", skipped_incomplete_funds.len(), skipped_incomplete_funds.join(", ")));
     }
     let tax_harvesting = TaxHarvestingSummary {
         current_fy, annual_ltcg_exemption_limit: round2(annual_limit), already_realised_equity_ltcg_this_fy: round2(realised_eq_ltcg),

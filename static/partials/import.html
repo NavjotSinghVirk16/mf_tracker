@@ -146,6 +146,19 @@
     <div id="casHistoryList" class="text-xs"></div>
 </div>
 
+<div id="casNoticeModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-card border border-border rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between gap-2">
+            <h3 id="casNoticeTitle" class="text-base font-bold text-amber-300">CAS Upload Notice</h3>
+            <button type="button" onclick="closeCasNoticeModal()" class="text-slate-400 hover:text-white text-xs px-2 py-1">✕</button>
+        </div>
+        <div id="casNoticeBody" class="space-y-2 text-xs text-slate-200 max-h-72 overflow-y-auto"></div>
+        <div class="flex justify-end pt-1">
+            <button type="button" onclick="closeCasNoticeModal()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">OK</button>
+        </div>
+    </div>
+</div>
+
 <div id="casMismatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-card border border-amber-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
         <div>

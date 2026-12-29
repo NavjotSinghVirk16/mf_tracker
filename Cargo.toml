@@ -62,3 +62,6 @@ chromiumoxide = { version = "0.7", default-features = false, features = ["tokio-
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+
+[profile.dev.package."*"]
+debug = false

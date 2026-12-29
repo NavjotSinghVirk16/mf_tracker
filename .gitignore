@@ -19,6 +19,7 @@
 
 # VS Code Tasks
 /.vscode
+/.cargo
 
 # Cheat codes
 cheatcodes/

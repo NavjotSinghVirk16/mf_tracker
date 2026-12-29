@@ -198,7 +198,7 @@ test('CRITICAL INVARIANT: import history filter and red circular info badge', as
     assert.ok(listEl.innerHTML.includes('empty_scan.pdf'), 'Unchecking toggle must reveal all scans');
 
     const badge = partialInfoBadge('Missing prior CAS');
-    assert.ok(badge.includes('bg-rose-500/20') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
+    assert.ok(badge.includes('bg-rose-500/20') && badge.includes('>!<') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
 });
 
 test.after(() => process.exit(0));

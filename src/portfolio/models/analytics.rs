@@ -210,6 +210,7 @@ pub struct PortfolioHistorySummary {
     pub max_daily_gain: f64,
     pub max_daily_loss: f64,
     pub update_status: String,
+    pub has_partial_history: bool,
 }
 
 /// Complete payload returned by `GET /api/portfolio-history`.

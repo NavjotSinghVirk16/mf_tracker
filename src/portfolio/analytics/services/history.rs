@@ -27,21 +27,23 @@ pub fn calculate_portfolio_history(
 
     #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
     struct HKey { folio: String, isin: String }
-    struct HMeta { folio: String, isin: String, scheme_code: Option<i64>, fund_name: String, category: String, total_units: f64, last_tx_nav: f64 }
+    struct HMeta { folio: String, isin: String, scheme_code: Option<i64>, fund_name: String, category: String, total_units: f64, last_tx_nav: f64, latest_cas_bal: Option<f64>, has_ob: bool }
     let mut all_holdings: BTreeMap<HKey, HMeta> = BTreeMap::new();
     for tx in transactions {
         if NaiveDate::parse_from_str(tx.tx_date.trim(), "%Y-%m-%d").is_err() { continue; }
         let key = HKey { folio: tx.folio_no.trim().to_string(), isin: tx.isin.trim().to_uppercase() };
         let m = all_holdings.entry(key.clone()).or_insert_with(|| HMeta {
             folio: key.folio, isin: key.isin, scheme_code: tx.scheme_code, fund_name: tx.fund_name.trim().to_string(),
-            category: if tx.category.trim().is_empty() { "Other".into() } else { tx.category.trim().to_string() }, total_units: 0.0, last_tx_nav: tx.nav,
+            category: if tx.category.trim().is_empty() { "Other".into() } else { tx.category.trim().to_string() }, total_units: 0.0, last_tx_nav: tx.nav, latest_cas_bal: tx.balance_units, has_ob: false,
         });
         if !tx.fund_name.trim().is_empty() { m.fund_name = tx.fund_name.trim().to_string(); }
         if m.scheme_code.is_none() { m.scheme_code = tx.scheme_code; }
         m.total_units += tx.units;
         if tx.nav > 0.0 { m.last_tx_nav = tx.nav; }
+        if tx.balance_units.is_some() { m.latest_cas_bal = tx.balance_units; }
+        if tx.tx_type == "OPENING_BALANCE" { m.has_ob = true; }
     }
-    let (mut available_funds, mut selected_keys) = (Vec::new(), BTreeSet::new());
+    let (mut available_funds, mut selected_keys, mut has_partial_history) = (Vec::new(), BTreeSet::new(), false);
     for (key, m) in &all_holdings {
         let clean_u = if m.total_units.abs() < eps { 0.0 } else { m.total_units };
         let is_active = clean_u > eps;
@@ -53,7 +55,10 @@ pub fn calculate_portfolio_history(
             folio: m.folio.clone(), isin: m.isin.clone(), scheme_code: m.scheme_code, fund_name: m.fund_name.clone(),
             category: m.category.clone(), is_active, current_units: round4(clean_u), current_value: if is_active && lnav > 0.0 { round2(clean_u * lnav) } else { 0.0 },
         });
-        if isin_filter.as_ref().is_none_or(|i| i.contains(&m.isin)) { selected_keys.insert(key.clone()); }
+        if isin_filter.as_ref().is_none_or(|i| i.contains(&m.isin)) {
+            if m.has_ob || m.latest_cas_bal.is_some_and(|cb| (cb - m.total_units).abs() > 0.005) { has_partial_history = true; }
+            selected_keys.insert(key.clone());
+        }
     }
     available_funds.sort_by(|a, b| b.is_active.cmp(&a.is_active).then_with(|| b.current_value.partial_cmp(&a.current_value).unwrap_or(std::cmp::Ordering::Equal)).then_with(|| a.fund_name.cmp(&b.fund_name)));
     if selected_keys.is_empty() { return Err("No funds matched the selected chart filters".into()); }
@@ -144,6 +149,7 @@ pub fn calculate_portfolio_history(
         max_daily_gain: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::max)),
         max_daily_loss: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::min)),
         update_status: last.update_status.clone(),
+        has_partial_history,
     };
     Ok(PortfolioHistoryResponse { applied_interval, summary, available_funds, series })
 }

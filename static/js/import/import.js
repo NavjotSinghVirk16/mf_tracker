@@ -64,6 +64,31 @@ export async function exportExcel() {
     }
 }
 
+let pendingCasFile = null;
+let pendingCasPwd = '';
+
+export function closeCasNoticeModal() {
+    document.getElementById('casNoticeModal')?.classList.add('hidden');
+}
+
+function openCasNoticeModal(title, html, isError = false) {
+    const tEl = document.getElementById('casNoticeTitle');
+    const bEl = document.getElementById('casNoticeBody');
+    if (tEl) {
+        tEl.textContent = title;
+        tEl.className = `text-base font-bold ${isError ? 'text-rose-400' : 'text-amber-300'}`;
+    }
+    if (bEl) bEl.innerHTML = html;
+    document.getElementById('casNoticeModal')?.classList.remove('hidden');
+}
+
+function clearCasUploadInputs() {
+    const fileInput = document.getElementById('casFileInput');
+    const pwdInput = document.getElementById('casPdfPass');
+    if (fileInput) fileInput.value = '';
+    if (pwdInput) pwdInput.value = '';
+}
+
 export async function handleCasUpload(e, confirmMismatch = false) {
     if (e) e.preventDefault();
     if (isReadOnlyView()) {
@@ -73,22 +98,28 @@ export async function handleCasUpload(e, confirmMismatch = false) {
     const btn = document.getElementById('casUploadBtn');
     const resBox = document.getElementById('casUploadResult');
     const fileInput = document.getElementById('casFileInput');
-    if (!fileInput.files.length) return;
+    const pwdInput = document.getElementById('casPdfPass');
+    const file = confirmMismatch ? pendingCasFile : fileInput?.files?.[0];
+    const pwd = confirmMismatch ? pendingCasPwd : (pwdInput?.value.trim() || '');
+    if (!file) return;
 
     const formData = new FormData();
-    formData.append('file', fileInput.files[0]);
-    const pwd = document.getElementById('casPdfPass').value.trim();
+    formData.append('file', file);
     if (pwd) formData.append('password', pwd);
     if (confirmMismatch) formData.append('confirm_mismatch', 'true');
 
     setButtonBusy(btn, true, 'Parsing & Importing CAS...', 'Upload & Reconcile CAS');
     showBoxSpinner(resBox, 'Decrypting PDF, parsing transactions, and reconciling units... Please wait.');
 
+    let awaitingConfirm = false;
     try {
         const res = await apiFetch('/api/cas/upload', { method: 'POST', body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'CAS upload failed');
         if (data.requires_confirmation) {
+            awaitingConfirm = true;
+            pendingCasFile = file;
+            pendingCasPwd = pwd;
             resBox.classList.add('hidden');
             document.getElementById('casMismatchList').innerHTML = (data.mismatches || []).map(m =>
                 `<div class="bg-bg border border-border rounded-xl p-2.5">
@@ -102,38 +133,42 @@ export async function handleCasUpload(e, confirmMismatch = false) {
         }
 
         const histHtml = (data.missing_history || []).length > 0
-            ? `<div class="mt-2 pt-2 border-t border-sky-700/40 text-sky-200 space-y-1">
-                <div class="font-semibold">Partial CAS History Detected (${data.missing_history.length} fund(s)):</div>
-                <div class="text-[11px] text-sky-300/90">Opening balance baseline applied so Value & Cost stay accurate; XIRR & Tax Harvesting for these funds await earlier CAS statements.</div>
-                ${data.missing_history.map(m => `<div>• ${escHtml(m.fund_name)} (${escHtml(m.folio_no)}): Opening <b>${m.opening_units.toFixed(3)}u</b> before ${escHtml(m.statement_from)}${m.is_gap_redemption ? ' <span class="text-amber-300 font-semibold">(unrecorded redemption in gap)</span>' : ''}</div>`).join('')}
+            ? `<div class="rounded-xl bg-sky-950/40 border border-sky-700/40 p-3 text-sky-200 space-y-1">
+                <div class="font-semibold">Partial CAS History (${data.missing_history.length} fund(s)):</div>
+                <div class="text-slate-300">Value &amp; Cost are exact; XIRR &amp; Tax Harvesting await earlier statements.</div>
+                ${data.missing_history.map(m => `<div>• ${escHtml(m.fund_name)} (${escHtml(m.folio_no)}): Opening <b>${m.opening_units.toFixed(3)}u</b>${m.is_gap_redemption ? ' <span class="text-amber-300 font-semibold">(unrecorded redemption in gap)</span>' : ''}</div>`).join('')}
                </div>`
             : '';
         const warnHtml = (data.reconciliation_warnings || []).length > 0
-            ? `<div class="mt-2 pt-2 border-t border-amber-700/40 text-amber-300 space-y-1">
-                <div class="font-semibold">Parse / Unit Discrepancies (${data.reconciliation_warnings.length}):</div>
+            ? `<div class="rounded-xl bg-amber-950/40 border border-amber-700/40 p-3 text-amber-200 space-y-1">
+                <div class="font-semibold">Unit Discrepancies (${data.reconciliation_warnings.length}):</div>
                 ${data.reconciliation_warnings.map(w => `<div>• ${escHtml(w.fund_name)} (${escHtml(w.folio_no)}): Calc <b>${w.calculated_units}</b> vs CAS <b>${w.cas_printed_balance}</b></div>`).join('')}
                </div>`
             : '';
         resBox.className = 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        resBox.innerHTML = `<div><b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).</div>${histHtml}${warnHtml}`;
+        resBox.innerHTML = `<b>CAS Imported:</b> ${data.inserted_count} new transaction(s) added (${data.total_parsed} parsed, ${data.skipped_duplicates} duplicates skipped).`;
+        if (histHtml || warnHtml) openCasNoticeModal('CAS Import Notices', `${histHtml}${warnHtml}`, false);
         await loadCasImportHistory();
         await loadDashboard();
     } catch (err) {
-        resBox.className = 'rounded-xl p-3.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
-        resBox.textContent = err.message;
+        resBox.classList.add('hidden');
+        openCasNoticeModal('CAS Upload Failed', `<div class="rounded-xl bg-red-950/40 border border-red-700/50 p-3 text-red-200">${escHtml(err.message)}</div>`, true);
     } finally {
+        if (!awaitingConfirm) {
+            pendingCasFile = null;
+            pendingCasPwd = '';
+            clearCasUploadInputs();
+        }
         setButtonBusy(btn, false, '', 'Upload & Reconcile CAS');
     }
 }
 
 export function rejectCasMismatch() {
     document.getElementById('casMismatchModal')?.classList.add('hidden');
-    const resBox = document.getElementById('casUploadResult');
-    if (resBox) {
-        resBox.className = 'rounded-xl p-3.5 text-xs border bg-amber-950/40 border-amber-700/50 text-amber-200';
-        resBox.textContent = 'CAS import rejected due to identity mismatch. No transactions were added.';
-        resBox.classList.remove('hidden');
-    }
+    pendingCasFile = null;
+    pendingCasPwd = '';
+    clearCasUploadInputs();
+    openCasNoticeModal('Import Cancelled', '<div class="text-slate-300">CAS import cancelled due to identity mismatch. No transactions were added.</div>', false);
 }
 
 export async function confirmCasMismatch() {
