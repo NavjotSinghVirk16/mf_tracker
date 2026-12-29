@@ -201,4 +201,44 @@ test('CRITICAL INVARIANT: import history filter and red circular info badge', as
     assert.ok(badge.includes('bg-rose-500/20') && badge.includes('>!<') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
 });
 
+test('transactions & tax-lots: display gross out-of-pocket amount and individual tax details', async () => {
+    const els = new Map([
+        ['txExplorerList', { innerHTML: '' }],
+        ['txSummaryGrid', { innerHTML: '' }],
+        ['taxLotsList', { innerHTML: '' }],
+    ]);
+    globalThis.document = {
+        getElementById: (id) => els.get(id) || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    };
+    globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [{
+            id: 1, folio_no: '123', amc_name: 'PPFAS', isin: 'INF879O01027',
+            fund_name: 'Parag Parikh Flexi Cap', category: 'Equity', tx_date: '2026-01-10',
+            tx_type: 'SIP', description: 'Monthly SIP', units: 50, nav: 100,
+            gross_amount: 5000, stamp_duty: 0.25, stt: 0, net_amount: 4999.75,
+        }],
+    });
+
+    const { loadTransactionsExplorer } = await import('../static/js/ledger/index.js');
+    await loadTransactionsExplorer();
+    const txHtml = els.get('txExplorerList').innerHTML;
+    assert.ok(txHtml.includes('5,000.00'), 'Gross out-of-pocket amount must be headline figure');
+    assert.ok(txHtml.includes('Stamp: ₹0.25') && txHtml.includes('4,999.75'), 'Tax & after-tax net must appear in details');
+
+    const { setTaxLotsData } = await import('../static/js/tax/index.js');
+    setTaxLotsData([{
+        financial_year: '2025-26', folio: '123', isin: 'INF879O01027', fund_name: 'Parag Parikh Flexi Cap',
+        category: 'Equity', purchase_date: '2024-01-01', sale_date: '2026-02-01', holding_days: 762,
+        gain_term: 'LTCG', units_sold: 50, purchase_nav: 80, sale_nav: 200,
+        cost_of_acquisition: 4000, net_sale_consideration: 9999, stt_paid: 1, capital_gain: 5999,
+    }]);
+    const lotHtml = els.get('taxLotsList').innerHTML;
+    assert.ok(lotHtml.includes('10,000.00'), 'Gross sale value must be headline figure');
+    assert.ok(lotHtml.includes('STT: ₹1.00') && lotHtml.includes('9,999.00'), 'STT & net payout must appear in details');
+});
+
 test.after(() => process.exit(0));
