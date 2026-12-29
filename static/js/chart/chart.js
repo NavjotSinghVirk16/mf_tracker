@@ -442,27 +442,29 @@ function renderComboChart(series) {
     }
     const leftChanged = modeChanged || prevLeftMetric !== chartLeftMetric;
     const rightChanged = modeChanged || prevRightMetric !== chartRightMetric;
-    if (leftChanged) seriesKeys.bar = `bar_${++seriesNonce}`;
-    if (rightChanged) {
-        seriesKeys.right = `right_${++seriesNonce}`;
-        if (chartRightMetric === 'portfolio') seriesKeys.invested = `inv_${++seriesNonce}`;
-        if (chartOverlays.tx) seriesKeys.tx = `tx_${++seriesNonce}`;
-    }
+    const txTurnedOn = chartOverlays.tx && !seriesKeys.txActive;
+    seriesKeys.txActive = chartOverlays.tx;
     prevLeftMetric = chartLeftMetric;
     prevRightMetric = chartRightMetric;
     visibleSeries = { 'Invested Amount': true, 'Current Value': true, 'Period Change': true };
     currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
-    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series, rightChanged ? 700 : 0) : null;
+    const sweepMs = rightChanged ? 500 : (txTurnedOn ? 350 : 0);
+    const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series, sweepMs) : null;
     const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
     const fyLines = chartOverlays.fy ? series.reduce((acc, p, idx) => {
         if (idx > 0 && p.fy !== series[idx - 1].fy) acc.push({ xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } });
         return acc;
     }, []) : [];
     const zeroLine = ['pnl', 'xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric) ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
+    const isLeftPct = chartLeftMetric === 'delta_pct';
+    const isPct = ['xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric);
+    const isMult = chartRightMetric === 'multiple';
+    const shortDates = series.map(p => p.date);
 
     const option = {
         backgroundColor: 'transparent',
         animation: true,
+        animationThreshold: 10000000,
         animationDuration: 550,
         animationDurationUpdate: 450,
         animationEasingUpdate: 'cubicOut',
@@ -511,10 +513,19 @@ function renderComboChart(series) {
                 labelFormatter: idx => shortDates[idx] || ''
             }
         ],
-        series: buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine })
+        series: buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine, emptyBar: leftChanged && !modeChanged, emptyRight: rightChanged && !modeChanged, emptyTx: (rightChanged || txTurnedOn) && !modeChanged })
     };
-    if (modeChanged) chartInstance.setOption(option, true);
-    else chartInstance.setOption(option, { replaceMerge: ['series'] });
+    if (modeChanged) {
+        chartInstance.setOption(option, true);
+    } else if (leftChanged || rightChanged || txTurnedOn) {
+        chartInstance.setOption(option, { replaceMerge: ['series'] });
+        requestAnimationFrame(() => {
+            if (!chartInstance || chartViewMode !== 'combo') return;
+            chartInstance.setOption({ series: buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }) }, { replaceMerge: ['series'] });
+        });
+    } else {
+        chartInstance.setOption(option, { replaceMerge: ['series'] });
+    }
     mfLog.debug('Chart', `ECharts setOption completed in ${(performance.now() - tRender).toFixed(1)}ms`);
 }
 
@@ -581,7 +592,7 @@ function bindSliderBalloonEvents(dom) {
     dom.addEventListener('mouseleave', () => { if (!pointerActive && sliderExpanded) scheduleShrink(250); });
 }
 
-function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }) {
+function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine, emptyBar = false, emptyRight = false, emptyTx = false, emptyInvested = false }) {
     const isLeftPct = chartLeftMetric === 'delta_pct';
     const showInvested = chartRightMetric === 'portfolio';
     const rightData = series.map(p => ({ portfolio: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
@@ -595,11 +606,11 @@ function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZ
         return { value: val, itemStyle: { color: val >= 0 ? '#4ade80' : '#f87171' } };
     });
     return [
-        { id: seriesKeys.bar, name: 'Period Change', type: 'bar', universalTransition: true, yAxisIndex: 0, animationDuration: 550, animationEasing: 'cubicOut', data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } },
-        ...(showInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animationDuration: 700, animationEasing: 'linear', data: series.map(p => p.invested_amount), showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
-        ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, animationDuration: 650, animationEasing: 'linear', data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
-        { id: seriesKeys.right, name: 'Current Value', type: 'line', universalTransition: true, yAxisIndex: 1, animationDuration: 700, animationEasing: 'linear', data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } },
-        ...(txBubbleSpec?.data?.length ? [{ id: seriesKeys.tx, name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationDuration: 240, animationEasing: 'backOut', animationDelay: (idx) => txBubbleSpec.data[idx]?.appearDelay || 0, animationDurationUpdate: 550, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : []),
+        ...(emptyBar ? [] : [{ id: seriesKeys.bar, name: 'Period Change', type: 'bar', yAxisIndex: 0, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 900, animationEasing: 'cubicOut', data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } }]),
+        ...(showInvested && !emptyRight && !emptyInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: series.map(p => p.invested_amount), showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
+        ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 700, animationEasing: 'linear', data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
+        ...(emptyRight ? [] : [{ id: seriesKeys.right, name: 'Current Value', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } }]),
+        ...(!emptyTx && txBubbleSpec?.data?.length ? [{ id: seriesKeys.tx, name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationThreshold: 10000000, animationDuration: 300, animationEasing: 'backOut', animationDelay: (idx) => txBubbleSpec.data[idx]?.appearDelay || 0, animationDurationUpdate: 600, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : []),
     ];
 }
 
@@ -636,23 +647,25 @@ export function resolveBubbleAnchorSeries(series, rightMetric, vis) {
 }
 
 function handleLegendSeriesToggle(toggledName, isNowVisible) {
-    let lineSweepMs = 0;
-    if (isNowVisible) {
-        if (toggledName === 'Invested Amount') { seriesKeys.invested = `inv_${++seriesNonce}`; lineSweepMs = 700; }
-        else if (toggledName === 'Current Value') { seriesKeys.right = `right_${++seriesNonce}`; lineSweepMs = 700; }
-        else if (toggledName === 'Period Change') { seriesKeys.bar = `bar_${++seriesNonce}`; }
-        if (chartOverlays.tx && (toggledName === 'Invested Amount' || (toggledName === 'Current Value' && (chartRightMetric !== 'portfolio' || visibleSeries['Invested Amount'] === false)))) {
-            seriesKeys.tx = `tx_${++seriesNonce}`;
-        }
-    }
+    const emptyInvested = isNowVisible && toggledName === 'Invested Amount';
+    const emptyRight = isNowVisible && toggledName === 'Current Value';
+    const emptyBar = isNowVisible && toggledName === 'Period Change';
+    const emptyTx = isNowVisible && chartOverlays.tx && (toggledName === 'Invested Amount' || (toggledName === 'Current Value' && (chartRightMetric !== 'portfolio' || visibleSeries['Invested Amount'] === false)));
+    const lineSweepMs = (emptyInvested || emptyRight) ? 770 : 0;
     const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(currentSeries, lineSweepMs) : null;
     const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
     const fyLines = chartOverlays.fy ? currentSeries.reduce((acc, p, idx) => (idx > 0 && p.fy !== currentSeries[idx - 1].fy ? [...acc, { xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } }] : acc), []) : [];
     const zeroLine = ['pnl', 'xirr', 'abs_pct', 'drawdown'].includes(chartRightMetric) ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
-    chartInstance.setOption({
-        yAxis: [{}, { min: txBubbleSpec?.allHidden ? -100 : null, max: txBubbleSpec?.allHidden ? 100 : null }],
-        series: buildComboSeriesList(currentSeries, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }),
-    }, { replaceMerge: ['series'] });
+    const yAxis = [{}, { min: txBubbleSpec?.allHidden ? -100 : null, max: txBubbleSpec?.allHidden ? 100 : null }];
+    if (emptyInvested || emptyRight || emptyBar || emptyTx) {
+        chartInstance.setOption({ yAxis, series: buildComboSeriesList(currentSeries, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine, emptyBar, emptyRight, emptyTx, emptyInvested }) }, { replaceMerge: ['series'] });
+        requestAnimationFrame(() => {
+            if (!chartInstance || chartViewMode !== 'combo') return;
+            chartInstance.setOption({ yAxis, series: buildComboSeriesList(currentSeries, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }) }, { replaceMerge: ['series'] });
+        });
+    } else {
+        chartInstance.setOption({ yAxis, series: buildComboSeriesList(currentSeries, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine }) }, { replaceMerge: ['series'] });
+    }
 }
 
 function syncBubbleSeriesOption(animate) {
@@ -660,7 +673,7 @@ function syncBubbleSeriesOption(animate) {
     const zLine = allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
     chartInstance.setOption({
         yAxis: [{}, { min: allHidden ? -100 : null, max: allHidden ? 100 : null }],
-        series: [{ id: seriesKeys.tx, name: 'Tx Volume', yAxisIndex, animation: animate, animationDurationUpdate: animate ? 550 : 0, animationEasingUpdate: 'cubicOut', markLine: { symbol: 'none', silent: true, data: zLine }, data }],
+        series: [{ id: seriesKeys.tx, name: 'Tx Volume', yAxisIndex, animation: animate, animationThreshold: 100000, animationDurationUpdate: animate ? 600 : 0, animationEasingUpdate: 'cubicOut', markLine: { symbol: 'none', silent: true, data: zLine }, data }],
     });
 }
 
