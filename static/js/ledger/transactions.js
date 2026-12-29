@@ -118,7 +118,7 @@ export function renderTransactionsExplorer() {
     filtered.forEach(t => {
         const k = classifyTx(t);
         if (k === 'purchase') bought += Math.abs(t.gross_amount);
-        else if (k === 'redemption') sold += Math.abs(t.net_amount);
+        else if (k === 'redemption') sold += Math.abs(t.gross_amount);
         fees += (t.stamp_duty || 0) + (t.stt || 0);
     });
 
@@ -137,7 +137,13 @@ export function renderTransactionsExplorer() {
         const kind = classifyTx(t);
         const isRev = kind === 'reversal';
         const badge = isRev ? 'bg-red-500/20 text-red-300' : (kind === 'redemption' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300');
-        const feeTxt = [t.stamp_duty > 0 ? `Stamp ₹${t.stamp_duty.toFixed(2)}` : '', t.stt > 0 ? `STT ₹${t.stt.toFixed(2)}` : ''].filter(Boolean).join(' • ');
+        const hasTax = (t.stamp_duty || 0) > 0 || (t.stt || 0) > 0;
+        const detailMeta = [
+            t.description ? `<span>${escHtml(t.description)}</span>` : '',
+            t.stamp_duty > 0 ? `<span class="text-rose-400">Stamp: ₹${t.stamp_duty.toFixed(2)}</span>` : '',
+            t.stt > 0 ? `<span class="text-rose-400">STT: ₹${t.stt.toFixed(2)}</span>` : '',
+            hasTax ? `<span class="text-slate-300">After-Tax: ${fmtINR(Math.abs(t.net_amount))}</span>` : '',
+        ].filter(Boolean).join(' • ');
         const titleHtml = compact
             ? `<div class="text-[11px] text-slate-300 font-semibold">${escHtml(t.tx_date)}</div>`
             : `<div class="font-semibold text-slate-100 leading-snug">${escHtml(t.fund_name)}</div><div class="text-[11px] text-slate-400">${escHtml(t.tx_date)} • Folio ${escHtml(t.folio_no)} • ${escHtml(t.isin)}</div>`;
@@ -146,14 +152,14 @@ export function renderTransactionsExplorer() {
                 <div class="min-w-0">${titleHtml}</div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badge}">${escHtml(t.tx_type)}</span>
-                    <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.net_amount))}</span>
+                    <span class="font-bold ${kind === 'redemption' ? 'text-amber-300' : 'text-slate-100'}">${fmtINR(Math.abs(t.gross_amount))}</span>
                     ${ro ? '' : `<button type="button" onclick="openTxModal(${t.id})" title="Edit" class="px-1.5 py-0.5 rounded bg-bg hover:bg-cardHover border border-border text-[10px] text-slate-300">✎</button>
                     <button type="button" onclick="deleteTxEntry(${t.id})" title="Delete" class="px-1.5 py-0.5 rounded bg-bg hover:bg-red-950/50 border border-border text-[10px] text-red-400">✕</button>`}
                 </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-border/50">
                 <span>Units: <b class="text-slate-200">${t.units.toFixed(4)}</b> @ ₹${t.nav.toFixed(4)}</span>
-                <span class="truncate max-w-full">${feeTxt || escHtml(t.description)}</span>
+                <span class="flex flex-wrap items-center gap-1.5">${detailMeta}</span>
             </div>
         </div>`;
     };
@@ -178,8 +184,8 @@ export function renderTransactionsExplorer() {
         g.items.push(t);
         if (t.tx_date > g.latestDate) g.latestDate = t.tx_date;
         const k = classifyTx(t);
-        if (k === 'purchase') g.inAmt += Math.abs(t.net_amount);
-        else if (k === 'redemption') g.outAmt += Math.abs(t.net_amount);
+        if (k === 'purchase') g.inAmt += Math.abs(t.gross_amount);
+        else if (k === 'redemption') g.outAmt += Math.abs(t.gross_amount);
         if (k !== 'reversal') g.netUnits += t.units;
         g.totalGross += Math.abs(t.gross_amount);
         g.totalStamp += t.stamp_duty || 0;
