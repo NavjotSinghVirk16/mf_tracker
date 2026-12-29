@@ -3,12 +3,22 @@ use crate::cas_ingest::repository::cas_store::CasTransactionInput;
 use chrono::NaiveDate;
 use tracing::info;
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SchemeOpeningMeta {
+    pub folio_no: String, pub amc_name: String, pub pan: String, pub kyc_status: String,
+    pub isin: String, pub scheme_code: Option<i64>, pub fund_name: String, pub category: String,
+    pub open_units: f64, pub close_units: f64, pub pre_period_cost: Option<f64>,
+    pub first_tx_nav: f64, pub pdf_math_ok: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedCasStatement {
     pub statement_from: String,
     pub statement_to: String,
     pub investor_name: String,
     pub investor_email: String,
+    pub parse_warnings: Vec<String>,
+    pub scheme_meta: Vec<SchemeOpeningMeta>,
     pub transactions: Vec<CasTransactionInput>,
 }
 
@@ -29,6 +39,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
         .unwrap_or_else(|| root.statement_period.to.trim().to_string());
 
     let mut transactions: Vec<CasTransactionInput> = Vec::new();
+    let mut scheme_meta: Vec<SchemeOpeningMeta> = Vec::new();
 
     for folio in &root.folios {
         let folio_no = folio.folio.trim().to_string();
@@ -134,6 +145,21 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
                     balance_units: tx.balance,
                 });
             }
+
+            let slice = &transactions[scheme_start_idx..];
+            let open_u = scheme.open.unwrap_or(0.0);
+            let close_u = scheme.close.unwrap_or(0.0);
+            let period_net: f64 = slice.iter().map(|t| t.units).sum();
+            let close_ok = scheme.close_calculated.map_or(true, |cc| (cc - close_u).abs() <= 0.002);
+            let pdf_math_ok = close_ok && ((open_u + period_net) - close_u).abs() <= 0.002;
+            let period_buy_cost: f64 = slice.iter().filter(|t| t.units > 0.0 && t.tx_type != "Reversal").map(|t| t.gross_amount.abs()).sum();
+            let pre_cost = scheme.valuation.cost.map(|vc| (vc - period_buy_cost).max(0.0));
+            let first_nav = slice.iter().find(|t| t.nav > 0.0).map(|t| t.nav).unwrap_or(0.0);
+            scheme_meta.push(SchemeOpeningMeta {
+                folio_no: folio_no.clone(), amc_name: amc_name.clone(), pan: pan.clone(), kyc_status: kyc_status.clone(),
+                isin: isin.clone(), scheme_code: amfi_code, fund_name: fund_name.clone(), category: category.clone(),
+                open_units: open_u, close_units: close_u, pre_period_cost: pre_cost, first_tx_nav: first_nav, pdf_math_ok,
+            });
         }
     }
 
@@ -154,6 +180,8 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
         statement_to,
         investor_name,
         investor_email,
+        parse_warnings: root.parse_warnings,
+        scheme_meta,
         transactions,
     })
 }

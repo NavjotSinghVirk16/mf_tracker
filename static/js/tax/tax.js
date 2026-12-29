@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge } from '../core/index.js';
 import { setTaxLotsData } from './tax-lots.js';
 
 export function switchTaxPane(pane) {
@@ -39,9 +39,11 @@ export async function loadCapitalGains() {
     }
 
     const th = data.tax_harvesting;
-    document.getElementById('thEligible').textContent = fmtINR(th.total_eligible_unrealised_ltcg);
+    const skipNote = (th.notes || []).find(n => n.startsWith('Skipped '));
+    const thBadge = skipNote ? ` ${partialInfoBadge(skipNote)}` : '';
+    document.getElementById('thEligible').innerHTML = `${fmtINR(th.total_eligible_unrealised_ltcg)}${thBadge}`;
     document.getElementById('thHeadroomSub').textContent = `Headroom: ${fmtINR(th.remaining_exemption_headroom)}`;
-    document.getElementById('thRecommended').textContent = fmtINR(th.recommended_harvest_gain);
+    document.getElementById('thRecommended').innerHTML = `${fmtINR(th.recommended_harvest_gain)}${thBadge}`;
     document.getElementById('thRedeemSub').textContent = `Redeem: ${fmtINR(th.recommended_redemption_amount)}`;
     document.getElementById('harvestCountBadge').textContent = `(${th.candidates.length})`;
     document.getElementById('realisedCountBadge').textContent = `(${(data.lots || []).length})`;

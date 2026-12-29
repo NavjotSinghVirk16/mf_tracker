@@ -26,6 +26,8 @@ pub struct FundSummary {
     pub xirr: f64,              // Annualized return percentage across full cash-flow history
     pub todays_gain: f64,       // active_units * (Latest NAV - Yesterday NAV)
     pub todays_change_pct_of_total: f64, // (todays_gain / Total Portfolio Value) * 100
+    pub has_partial_history: bool,
+    pub partial_history_note: Option<String>,
 }
 
 #[derive(Serialize, Debug)]
@@ -39,6 +41,7 @@ pub struct DashboardResponse {
     pub overall_gain: f64, // overall_unrealised_gain + overall_realised_gain
     pub overall_xirr: f64,
     pub overall_todays_gain: f64,
+    pub has_partial_history: bool,
 }
 
 /// Indian Income Tax classification for a matched FIFO redemption lot.

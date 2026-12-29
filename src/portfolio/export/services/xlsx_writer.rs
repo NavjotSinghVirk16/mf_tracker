@@ -426,6 +426,7 @@ mod tests {
             stamp_duty: 0.25,
             stt: 0.0,
             net_amount: 4999.75,
+            balance_units: None,
         }];
         let mut hists = HashMap::new();
         let mut navs = BTreeMap::new();

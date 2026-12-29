@@ -2,12 +2,20 @@ use crate::cas_ingest::{repository::cas_store::{self, IdentityMismatch, Unreconc
 use crate::state::{AppState, AuthenticatedUser, ErrorResponse, OwnerWriteGuard};
 use axum::{Json, extract::{Multipart, State}, http::StatusCode};
 use serde::Serialize;
-use tracing::{info, warn};
+use tracing::warn;
+
+#[derive(Serialize)]
+pub struct MissingHistoryNotice {
+    pub folio_no: String, pub isin: String, pub fund_name: String,
+    pub statement_from: String, pub opening_units: f64, pub is_gap_redemption: bool,
+}
 
 #[derive(Serialize)]
 pub struct CasUploadResponse {
     pub requires_confirmation: bool, pub mismatches: Vec<IdentityMismatch>,
     pub total_parsed: usize, pub inserted_count: usize, pub skipped_duplicates: usize,
+    pub missing_history: Vec<MissingHistoryNotice>,
+    pub parse_warnings: Vec<String>,
     pub reconciliation_warnings: Vec<UnreconciledHolding>,
 }
 
@@ -29,28 +37,35 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
     let nav_prov = state.nav_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "NavProvider missing".into() })))?;
     let id_prov = state.identity_provider.clone();
     let (port_db, uid) = (auth.portfolio_db.clone(), auth.user_id.clone());
-    let (summary_opt, warnings, mismatches) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let (rep_opt, unrec, mismatches) = tokio::task::spawn_blocking(move || -> Result<_, String> {
         let (p_name, p_email) = id_prov.as_ref().map(|p| p.get_user_contact(&uid)).unwrap_or_default();
         let mut port_conn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
         match import_service::process_and_import_cams_pdf(nav_prov.as_ref(), &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch)? {
             CasImportOutcome::MismatchWarning(m) => Ok((None, Vec::new(), m)),
-            CasImportOutcome::Imported(s) => Ok((Some(s), cas_store::find_unreconciled_holdings(&port_conn)?, Vec::new())),
+            CasImportOutcome::Imported(rep) => Ok((Some(rep), cas_store::find_unreconciled_holdings(&port_conn)?, Vec::new())),
         }
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "CAS worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
 
-    let Some(summary) = summary_opt else {
-        return Ok(Json(CasUploadResponse { requires_confirmation: true, mismatches, total_parsed: 0, inserted_count: 0, skipped_duplicates: 0, reconciliation_warnings: Vec::new() }));
+    let Some(rep) = rep_opt else {
+        return Ok(Json(CasUploadResponse { requires_confirmation: true, mismatches, total_parsed: 0, inserted_count: 0, skipped_duplicates: 0, missing_history: Vec::new(), parse_warnings: Vec::new(), reconciliation_warnings: Vec::new() }));
     };
-    if !warnings.is_empty() { warn!(user_id = %auth.user_id, count = warnings.len(), "CAS reconciliation warnings"); }
-    info!(user_id = %auth.user_id, inserted = summary.inserted_count, "CAS import finished");
-    if summary.inserted_count > 0 {
-        let ev = serde_json::json!({
-            "kind": "cas_imported",
-            "user_id": auth.user_id,
-            "message": format!("CAS imported: {} new transaction(s) added", summary.inserted_count)
-        });
-        let _ = state.nav_events_tx.send(ev.to_string());
+    let mut missing_history: Vec<MissingHistoryNotice> = rep.scheme_meta.iter()
+        .filter(|s| s.pdf_math_ok && s.open_units > 0.001)
+        .map(|s| MissingHistoryNotice { folio_no: s.folio_no.clone(), isin: s.isin.clone(), fund_name: s.fund_name.clone(), statement_from: rep.statement_from.clone(), opening_units: s.open_units, is_gap_redemption: false })
+        .collect();
+    let mut true_warnings = Vec::new();
+    for w in unrec {
+        if let Some(m) = missing_history.iter_mut().find(|x| x.folio_no.trim() == w.folio_no.trim() && x.isin == w.isin) {
+            m.is_gap_redemption = true;
+        } else {
+            true_warnings.push(w);
+        }
     }
-    Ok(Json(CasUploadResponse { requires_confirmation: false, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, reconciliation_warnings: warnings }))
+    let summary = rep.summary;
+    if !true_warnings.is_empty() { warn!(user_id = %auth.user_id, count = true_warnings.len(), "CAS reconciliation warnings"); }
+    if summary.inserted_count > 0 {
+        let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "cas_imported", "user_id": auth.user_id, "message": format!("CAS imported: {} new transaction(s) added", summary.inserted_count) }).to_string());
+    }
+    Ok(Json(CasUploadResponse { requires_confirmation: false, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, missing_history, parse_warnings: rep.parse_warnings, reconciliation_warnings: true_warnings }))
 }

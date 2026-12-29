@@ -101,14 +101,21 @@ export async function handleCasUpload(e, confirmMismatch = false) {
             return;
         }
 
+        const histHtml = (data.missing_history || []).length > 0
+            ? `<div class="mt-2 pt-2 border-t border-sky-700/40 text-sky-200 space-y-1">
+                <div class="font-semibold">Partial CAS History Detected (${data.missing_history.length} fund(s)):</div>
+                <div class="text-[11px] text-sky-300/90">Opening balance baseline applied so Value & Cost stay accurate; XIRR & Tax Harvesting for these funds await earlier CAS statements.</div>
+                ${data.missing_history.map(m => `<div>• ${escHtml(m.fund_name)} (${escHtml(m.folio_no)}): Opening <b>${m.opening_units.toFixed(3)}u</b> before ${escHtml(m.statement_from)}${m.is_gap_redemption ? ' <span class="text-amber-300 font-semibold">(unrecorded redemption in gap)</span>' : ''}</div>`).join('')}
+               </div>`
+            : '';
         const warnHtml = (data.reconciliation_warnings || []).length > 0
             ? `<div class="mt-2 pt-2 border-t border-amber-700/40 text-amber-300 space-y-1">
-                <div class="font-semibold">Unit Reconciliation Warnings (${data.reconciliation_warnings.length}):</div>
+                <div class="font-semibold">Parse / Unit Discrepancies (${data.reconciliation_warnings.length}):</div>
                 ${data.reconciliation_warnings.map(w => `<div>• ${escHtml(w.fund_name)} (${escHtml(w.folio_no)}): Calc <b>${w.calculated_units}</b> vs CAS <b>${w.cas_printed_balance}</b></div>`).join('')}
                </div>`
             : '';
         resBox.className = 'rounded-xl p-3.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        resBox.innerHTML = `<div><b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).</div>${warnHtml}`;
+        resBox.innerHTML = `<div><b>Import Complete:</b> Parsed ${data.total_parsed} rows (${data.inserted_count} new, ${data.skipped_duplicates} duplicates skipped).</div>${histHtml}${warnHtml}`;
         await loadCasImportHistory();
         await loadDashboard();
     } catch (err) {

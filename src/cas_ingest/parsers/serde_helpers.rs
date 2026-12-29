@@ -47,6 +47,7 @@ pub(super) struct CasJsonRoot {
     #[serde(default)] pub statement_period: StatementPeriodJson,
     #[serde(default)] pub investor_info: InvestorInfoJson,
     #[serde(default)] pub folios: Vec<FolioJson>,
+    #[serde(default)] pub parse_warnings: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -71,12 +72,21 @@ pub(super) struct FolioJson {
     #[serde(default)] pub schemes: Vec<SchemeJson>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct ValuationJson {
+    #[serde(default, deserialize_with = "de_opt_f64")] pub cost: Option<f64>,
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct SchemeJson {
     #[serde(default, deserialize_with = "de_string_or_null")] pub scheme: String,
     #[serde(default, deserialize_with = "de_string_or_null")] pub isin: String,
     #[serde(default, deserialize_with = "de_string_or_null")] pub amfi: String,
     #[serde(rename = "type", default, deserialize_with = "de_string_or_null")] pub scheme_type: String,
+    #[serde(default, deserialize_with = "de_opt_f64")] pub open: Option<f64>,
+    #[serde(default, deserialize_with = "de_opt_f64")] pub close: Option<f64>,
+    #[serde(default, deserialize_with = "de_opt_f64")] pub close_calculated: Option<f64>,
+    #[serde(default)] pub valuation: ValuationJson,
     #[serde(default)] pub transactions: Vec<TxJson>,
 }
 

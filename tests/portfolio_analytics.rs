@@ -13,7 +13,7 @@ fn make_tx(
         folio_no: folio.into(), isin: isin.into(), scheme_code: Some(122639),
         fund_name: fund.into(), category: cat.into(), tx_date: date.into(),
         tx_type: tx_type.into(), description: desc.into(), units, nav,
-        gross_amount: gross, stamp_duty: stamp, stt, net_amount: net,
+        gross_amount: gross, stamp_duty: stamp, stt, net_amount: net, balance_units: None,
     }
 }
 
@@ -114,4 +114,76 @@ fn test_portfolio_history_daily_weekly_monthly_and_filters() {
         ..Default::default()
     }).unwrap();
     assert_eq!(ten_yr.summary.start_date, "2026-01-05");
+}
+
+// ============================================================================
+// CRITICAL BUSINESS LOGIC INVARIANT — DO NOT WEAKEN OR MODIFY ASSERTIONS
+// 1. Same-day Purchase MUST sort before same-day Redemption in SQLite FIFO load.
+// 2. Tax-Harvesting MUST skip incomplete funds (OPENING_BALANCE or unit gap)
+//    while still recommending intact LTCG-eligible equity funds.
+// ============================================================================
+#[test]
+#[allow(non_snake_case)]
+fn CRITICAL_INVARIANT_same_day_fifo_ordering_and_harvest_safety() {
+    use mf_tracker::portfolio::{
+        ManualTransactionInput, create_manual_transaction, init_user_portfolio_db,
+    };
+
+    // 1. Verify SQLite FIFO ordering puts same-day Buy (units > 0) before same-day Sell (units < 0)
+    let dir = std::env::temp_dir().join("mf_critical_sameday_fifo");
+    let _ = std::fs::remove_dir_all(&dir);
+    let key = "3333333333333333333333333333333333333333333333333333333333333333";
+    let mut conn = init_user_portfolio_db(dir.join("p.db"), key).unwrap();
+
+    // Insert Sell FIRST in DB on 2026-01-10, then Buy SECOND on the exact same date
+    create_manual_transaction(&mut conn, &ManualTransactionInput {
+        folio_no: "F1".into(), amc_name: "PPFAS".into(), isin: "INF879O01027".into(),
+        fund_name: "Parag Parikh".into(), category: "Equity".into(), tx_date: "2026-01-10".into(),
+        tx_type: "Redemption".into(), description: "Same-day Sell".into(), units: 40.0, nav: 100.0,
+        gross_amount: 4000.0, stamp_duty: 0.0, stt: 0.0,
+    }).unwrap();
+    create_manual_transaction(&mut conn, &ManualTransactionInput {
+        folio_no: "F1".into(), amc_name: "PPFAS".into(), isin: "INF879O01027".into(),
+        fund_name: "Parag Parikh".into(), category: "Equity".into(), tx_date: "2026-01-10".into(),
+        tx_type: "Purchase".into(), description: "Same-day Buy".into(), units: 100.0, nav: 100.0,
+        gross_amount: 10000.0, stamp_duty: 0.0, stt: 0.0,
+    }).unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT t.units FROM transactions t ORDER BY t.tx_date ASC, CASE WHEN t.units > 0 THEN 0 WHEN t.units = 0 THEN 1 ELSE 2 END ASC, t.id ASC"
+    ).unwrap();
+    let ordered_units: Vec<f64> = stmt.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(ordered_units, vec![100.0, -40.0], "Same-day buy MUST precede same-day sell");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. Verify Tax-Harvesting skips OPENING_BALANCE & unit-gap funds, but harvests intact funds
+    let mut partial_ob = make_tx("F1", "INF111111111", "Partial OB Fund", "Equity", "2022-01-01", "OPENING_BALANCE", "OB", 100.0, 100.0, 10000.0, 0.0, 0.0, 10000.0);
+    partial_ob.balance_units = Some(100.0);
+
+    let mut gap_fund = make_tx("F2", "INF222222222", "Gap Redemption Fund", "Equity", "2022-01-01", "Purchase", "Buy", 100.0, 100.0, 10000.0, 0.0, 0.0, 10000.0);
+    gap_fund.balance_units = Some(60.0); // 40u unrecorded redemption gap!
+
+    let mut intact_fund = make_tx("F3", "INF333333333", "Intact Equity Fund", "Equity", "2022-01-01", "Purchase", "Buy", 50.0, 100.0, 5000.0, 0.0, 0.0, 5000.0);
+    intact_fund.balance_units = Some(50.0);
+
+    let mut navs = HashMap::new();
+    navs.insert("INF111111111".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
+    navs.insert("INF222222222".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
+    navs.insert("INF333333333".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
+
+    let cg = calculate_capital_gains(&[partial_ob, gap_fund, intact_fund], &HashMap::new(), &navs, None, Some(125_000.0));
+    assert_eq!(cg.tax_harvesting.candidates.len(), 1, "ONLY intact fund may be suggested for tax harvesting");
+    assert_eq!(cg.tax_harvesting.candidates[0].isin, "INF333333333");
+
+    // 3. Verify Pre-Apr 2023 Debt & Hybrid (> 24 months post July 23, 2024 reform = LTCG)
+    let legacy_debt_buy = make_tx("F4", "INF444444444", "Legacy Debt", "Debt", "2022-01-10", "Purchase", "Buy", 100.0, 100.0, 10000.0, 0.0, 0.0, 10000.0);
+    let legacy_debt_sell = make_tx("F4", "INF444444444", "Legacy Debt", "Debt", "2024-08-15", "Redemption", "Sell >24m post-reform", -100.0, 120.0, -12000.0, 0.0, 0.0, -12000.0);
+    let hybrid_buy = make_tx("F5", "INF555555555", "Balanced Hybrid", "Hybrid", "2023-06-01", "Purchase", "Buy", 100.0, 100.0, 10000.0, 0.0, 0.0, 10000.0);
+    let hybrid_sell = make_tx("F5", "INF555555555", "Balanced Hybrid", "Hybrid", "2025-07-01", "Redemption", "Sell >24m Hybrid", -100.0, 130.0, -13000.0, 0.0, 0.0, -13000.0);
+    let all_tax_txs = [legacy_debt_buy, legacy_debt_sell, hybrid_buy, hybrid_sell];
+    let cg_tax = calculate_capital_gains(&all_tax_txs, &HashMap::new(), &HashMap::new(), Some("2024-25"), None);
+    assert_eq!(cg_tax.lots.len(), 1);
+    assert_eq!(cg_tax.lots[0].gain_term, GainTerm::LTCG, "Pre-Apr 2023 Debt sold >24m after Jul 23, 2024 must be LTCG");
+    let cg_hyb = calculate_capital_gains(&all_tax_txs, &HashMap::new(), &HashMap::new(), Some("2025-26"), None);
+    assert_eq!(cg_hyb.lots[0].gain_term, GainTerm::LTCG, "Hybrid fund held >24m must be LTCG");
 }

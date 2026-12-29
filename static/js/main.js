@@ -15,7 +15,7 @@ import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, ha
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge } from './import/index.js';
 import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminFeatureFlags, toggleCamsFeatureFlag, toggleRegistrationFeatureFlag, toggleBrowserFeatureFlag } from './admin/index.js';
-import { initPingPongScroller } from './core/index.js';
+import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } from './core/index.js';
 
 const loadedPartials = new Set();
 
@@ -99,7 +99,7 @@ export async function switchSettingsSubtab(sub) {
 }
 
 Object.assign(window, {
-    mfLog, resetAppUiOnLogout, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter,
+    mfLog, resetAppUiOnLogout, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter, showPartialInfoPopover, hidePartialInfoPopover,
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
     switchTab, switchSettingsSubtab, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,

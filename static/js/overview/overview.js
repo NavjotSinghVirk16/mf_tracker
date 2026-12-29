@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
@@ -109,8 +109,11 @@ export async function loadDashboard() {
     document.getElementById('kpiRealised').textContent = `Realised: ${fmtINR(dashboardData.overall_realised_gain)}`;
 
     const xirrEl = document.getElementById('kpiXirr');
-    xirrEl.textContent = `${dashboardData.overall_xirr.toFixed(2)}%`;
-    xirrEl.className = `text-lg sm:text-xl font-bold mt-1 ${signClass(dashboardData.overall_xirr)}`;
+    const pMsg = 'One or more holdings rely on a CAS opening balance baseline without exact pre-statement purchase dates. Current Value & Invested Cost are exact; XIRR & pre-statement Realised Gains are approximate until earlier CAS statements are imported.';
+    const pBadge = dashboardData.has_partial_history ? ` ${partialInfoBadge(pMsg)}` : '';
+    totEl.innerHTML = `${fmtINR(dashboardData.overall_gain)}${pBadge}`;
+    xirrEl.innerHTML = `${dashboardData.overall_xirr.toFixed(2)}%${pBadge}`;
+    xirrEl.className = `text-lg sm:text-xl font-bold mt-1 flex items-center gap-1.5 ${signClass(dashboardData.overall_xirr)}`;
 
     initOverviewControls();
     renderAllocation(dashboardData.funds, dashboardData.overall_current_value);
@@ -174,6 +177,7 @@ function renderFundCard(f, nested) {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${minBtn}
+          ${f.has_partial_history ? partialInfoBadge(f.partial_history_note) : ''}
           <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
         </div>
       </div>

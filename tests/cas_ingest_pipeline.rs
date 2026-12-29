@@ -89,8 +89,11 @@ fn build_multipart_pdf(boundary: &str, file_name: &str, pdf_bytes: &[u8], confir
     out
 }
 
+static CAS_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tokio::test]
 async fn test_http_cas_upload_mismatch_and_undo_routes() {
+    let _guard = CAS_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join("mf_test_cas_http");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -127,6 +130,89 @@ async fn test_http_cas_upload_mismatch_and_undo_routes() {
 
     let del_res = app.clone().oneshot(Request::builder().method("DELETE").uri(format!("/api/cas/imports/{imp_id}")).header(header::AUTHORIZATION, format!("Bearer {tok}")).body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(del_res.status(), StatusCode::OK);
+    unsafe { std::env::remove_var("CASPARSER_BIN"); }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ============================================================================
+// CRITICAL BUSINESS LOGIC INVARIANT — DO NOT WEAKEN OR MODIFY ASSERTIONS
+// Guards partial-CAS OPENING_BALANCE synthesis, gap delta math, and auto-purge.
+// ============================================================================
+#[test]
+#[allow(non_snake_case)]
+fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
+    use mf_tracker::cas_ingest::import_cas_transactions_named;
+    use mf_tracker::portfolio::{NavSnapshot, calculate_dashboard};
+    use mf_tracker::state::{NavProvider, NavSnapshotInfo, ResolvedSchemeInfo};
+    use std::collections::{BTreeMap, HashMap};
+
+    struct DummyNav;
+    impl NavProvider for DummyNav {
+        fn resolve_scheme_by_isin(&self, _: &str) -> Result<Option<ResolvedSchemeInfo>, String> { Ok(None) }
+        fn get_nav_snapshots(&self, _: &[i64], _: &[String]) -> Result<(HashMap<i64, NavSnapshotInfo>, HashMap<String, NavSnapshotInfo>), String> { Ok((HashMap::new(), HashMap::new())) }
+        fn get_full_nav_histories(&self, _: &[(String, Option<i64>)]) -> Result<HashMap<String, BTreeMap<chrono::NaiveDate, f64>>, String> { Ok(HashMap::new()) }
+    }
+
+    let dir = std::env::temp_dir().join("mf_critical_partial_cas");
+    let _ = std::fs::remove_dir_all(&dir);
+    let key = "2222222222222222222222222222222222222222222222222222222222222222";
+    let mut conn = init_user_portfolio_db(dir.join("p.db"), key).unwrap();
+
+    // 1. Seed partial-period CAS: open=40u (cost 4000), period buy=10u (cost 1500), close=50u
+    let partial_rows = vec![
+        CasTransactionInput {
+            folio_no: "F99".into(), amc_name: "PPFAS".into(), registrar: "CAMS".into(), investor_name: "USER".into(),
+            pan: "ABCDE1234F".into(), kyc_status: "OK".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
+            fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(), tx_date: "2026-03-31".into(),
+            tx_type: "OPENING_BALANCE".into(), description: "Opening".into(), units: 40.0, nav: 100.0,
+            gross_amount: 4000.0, stamp_duty: 0.0, stt: 0.0, net_amount: 4000.0, balance_units: Some(40.0),
+        },
+        sample_cas_tx("2026-04-15", 10.0, 1500.0, Some(50.0)),
+    ];
+    let mut fixed = partial_rows;
+    fixed[1].folio_no = "F99".into();
+    fixed[1].isin = "INF879O01027".into();
+    import_cas_transactions_named(&mut conn, "fy26.pdf", "2026-04-01", "2026-12-21", b"p1", &fixed).unwrap();
+
+    let txs = mf_tracker::portfolio::PortfolioTxRow {
+        folio_no: "F99".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
+        fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(), tx_date: "2026-03-31".into(),
+        tx_type: "OPENING_BALANCE".into(), description: "Opening".into(), units: 40.0, nav: 100.0,
+        gross_amount: 4000.0, stamp_duty: 0.0, stt: 0.0, net_amount: 4000.0, balance_units: Some(40.0),
+    };
+    let mut snaps = HashMap::new();
+    snaps.insert("INF879O01027".into(), NavSnapshot { latest_nav: 160.0, prev_nav: 158.0 });
+    let d1 = calculate_dashboard(&[txs], &HashMap::new(), &snaps);
+    assert!(d1.has_partial_history, "Partial CAS with OPENING_BALANCE must flag has_partial_history");
+    assert!((d1.overall_current_value - 6400.0).abs() < 1e-2);
+
+    // 2. Importing real historical transactions on/before 2026-03-31 must auto-purge OPENING_BALANCE
+    let mut hist_tx = sample_cas_tx("2025-06-10", 40.0, 4000.0, Some(40.0));
+    hist_tx.folio_no = "F99".into();
+    hist_tx.isin = "INF879O01027".into();
+    import_cas_transactions_named(&mut conn, "hist.pdf", "2025-01-01", "2026-03-31", b"p2", &[hist_tx]).unwrap();
+
+    let ob_left: i64 = conn.query_row("SELECT COUNT(*) FROM transactions WHERE tx_type = 'OPENING_BALANCE'", [], |r| r.get(0)).unwrap();
+    assert_eq!(ob_left, 0, "OPENING_BALANCE must be auto-deleted once real prior history is imported");
+
+    // 3. End-to-end casparser JSON -> process_and_import_cams_pdf with open/close/valuation.cost
+    let _guard = CAS_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mock_bin = dir.join("mock_partial_casparser.sh");
+    let partial_json = r#"{"statement_period":{"from":"01-Apr-2026","to":"21-Dec-2026"},"investor_info":{"name":"USER","email":"u@t.com"},"folios":[{"folio":"F88","amc":"PPFAS","PAN":"ABCDE1234F","KYC":"OK","PANKYC":"OK","schemes":[{"scheme":"Parag Parikh Flexi Cap","isin":"INF879O01027","amfi":"122639","type":"EQUITY","open":"40.0","close":"50.0","close_calculated":"50.0","valuation":{"cost":"5500.0"},"transactions":[{"date":"2026-04-15","description":"SIP","amount":1500.0,"units":10.0,"nav":150.0,"balance":50.0,"type":"PURCHASE_SIP"}]}]}]}"#;
+    std::fs::write(&mock_bin, format!("#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"-o\" ] && out=\"$2\"; shift; done\ncat << 'EOF' > \"$out\"\n{partial_json}\nEOF\n")).unwrap();
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    unsafe { std::env::set_var("CASPARSER_BIN", &mock_bin); }
+
+    let out = mf_tracker::cas_ingest::process_and_import_cams_pdf(&DummyNav, &mut conn, "partial.pdf", b"pdf_part", None, "USER", "u@t.com", true).unwrap();
+    match out {
+        mf_tracker::cas_ingest::CasImportOutcome::Imported(rep) => {
+            assert_eq!(rep.summary.inserted_count, 2, "Must insert 1 real SIP + 1 OPENING_BALANCE");
+            assert_eq!(rep.scheme_meta.len(), 1);
+            assert!(rep.scheme_meta[0].pdf_math_ok);
+            assert!((rep.scheme_meta[0].pre_period_cost.unwrap() - 4000.0).abs() < 1e-2, "Pre-period cost must be valuation.cost (5500) - period buy (1500) = 4000");
+        }
+        _ => panic!("Expected Imported outcome"),
+    }
     unsafe { std::env::remove_var("CASPARSER_BIN"); }
     let _ = std::fs::remove_dir_all(&dir);
 }

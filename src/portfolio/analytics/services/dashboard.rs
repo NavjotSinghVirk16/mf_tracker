@@ -13,14 +13,15 @@ pub fn calculate_dashboard(
         return DashboardResponse {
             funds: Vec::new(), exited_funds: Vec::new(), overall_invested: 0.0,
             overall_current_value: 0.0, overall_unrealised_gain: 0.0, overall_realised_gain: 0.0,
-            overall_gain: 0.0, overall_xirr: 0.0, overall_todays_gain: 0.0,
+            overall_gain: 0.0, overall_xirr: 0.0, overall_todays_gain: 0.0, has_partial_history: false,
         };
     }
 
     struct HoldingAcc {
         folio: String, isin: String, scheme_code: Option<i64>, fund_name: String,
         category: Category, fifo_lots: VecDeque<FifoLot>, total_cost_sold: f64,
-        realised_gain: f64, last_tx_nav: f64, cashflows: Vec<Payment>,
+        realised_gain: f64, last_tx_nav: f64, latest_cas_bal: Option<f64>,
+        has_opening_baseline: bool, cashflows: Vec<Payment>,
     }
 
     let mut holdings_map: HashMap<(String, String), HoldingAcc> = HashMap::new();
@@ -34,15 +35,18 @@ pub fn calculate_dashboard(
             folio: tx.folio_no.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
             fund_name: tx.fund_name.clone(), category: parse_category(&tx.category),
             fifo_lots: VecDeque::new(), total_cost_sold: 0.0, realised_gain: 0.0,
-            last_tx_nav: tx.nav, cashflows: Vec::new(),
+            last_tx_nav: tx.nav, latest_cas_bal: tx.balance_units,
+            has_opening_baseline: tx.tx_type == "OPENING_BALANCE", cashflows: Vec::new(),
         });
         if entry.scheme_code.is_none() && tx.scheme_code.is_some() { entry.scheme_code = tx.scheme_code; }
         if !tx.fund_name.is_empty() { entry.fund_name = tx.fund_name.clone(); }
         if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; }
+        if tx.balance_units.is_some() { entry.latest_cas_bal = tx.balance_units; }
+        if tx.tx_type == "OPENING_BALANCE" { entry.has_opening_baseline = true; }
 
         let signed_cf = if tx.units > 0.0 {
             let gross = tx.gross_amount.abs();
-            entry.fifo_lots.push_back(FifoLot { purchase_date: fallback_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross });
+            entry.fifo_lots.push_back(FifoLot { purchase_date: fallback_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE" });
             -gross
         } else if is_reversal_candidate(tx, fallback_date, &entry.fifo_lots) {
             let (_, cc, md) = apply_reversal_to_fifo(&mut entry.fifo_lots, tx);
@@ -82,9 +86,18 @@ pub fn calculate_dashboard(
     let (mut active_funds, mut exited_funds) = (Vec::new(), Vec::new());
     let (mut tot_val, mut tot_inv, mut tot_unr, mut tot_real, mut tot_1d) = (0.0, 0.0, 0.0, 0.0, 0.0);
 
+    let mut any_partial = false;
     for (_, mut acc) in holdings_map {
         let raw_units: f64 = acc.fifo_lots.iter().map(|l| l.units).sum();
         let rem_cost: f64 = acc.fifo_lots.iter().map(|l| l.cost).sum();
+        let unrec_gap = acc.latest_cas_bal.is_some_and(|cb| (cb - raw_units).abs() > 0.005);
+        let partial_note = if unrec_gap {
+            Some("Missing intermediate CAS history (unrecorded redemption in skipped period). Import missing CAS statements for exact cost, P&L, and XIRR.".into())
+        } else if acc.has_opening_baseline {
+            Some("Uses CAS opening balance baseline — Current Value & Cost are accurate, while XIRR & pre-statement Realised Gains are approximate until earlier CAS statements are imported.".into())
+        } else { None };
+        let has_partial = partial_note.is_some();
+        if has_partial { any_partial = true; }
         tot_real += acc.realised_gain;
         if raw_units > eps {
             let snap = acc.scheme_code.and_then(|c| nav_by_code.get(&c).copied())
@@ -104,6 +117,7 @@ pub fn calculate_dashboard(
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
                 absolute_gain_pct: if inv > 0.0 { round2((abs_g / inv) * 100.0) } else { 0.0 },
                 xirr: round2(xirr), todays_gain: round2(d1), todays_change_pct_of_total: 0.0,
+                has_partial_history: has_partial, partial_history_note: partial_note,
             });
         } else {
             let xirr = if !acc.cashflows.is_empty() { compute_xirr_pct(&acc.cashflows) } else { 0.0 };
@@ -113,6 +127,7 @@ pub fn calculate_dashboard(
                 active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
                 absolute_gain_pct: round2(pct), xirr: round2(xirr), todays_gain: 0.0, todays_change_pct_of_total: 0.0,
+                has_partial_history: has_partial, partial_history_note: partial_note,
             });
         }
     }
@@ -131,6 +146,7 @@ pub fn calculate_dashboard(
         funds: active_funds, exited_funds, overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
         overall_unrealised_gain: round2(tot_unr), overall_realised_gain: round2(tot_real),
         overall_gain: round2(tot_unr + tot_real), overall_xirr: round2(overall_xirr), overall_todays_gain: round2(tot_1d),
+        has_partial_history: any_partial,
     }
 }
 

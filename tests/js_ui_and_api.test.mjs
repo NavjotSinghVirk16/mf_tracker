@@ -166,4 +166,39 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     assert.ok(els.get('camsAutoStatusBox').textContent.includes('saved password'));
 });
 
+// ============================================================================
+// CRITICAL BUSINESS LOGIC INVARIANT — DO NOT WEAKEN OR MODIFY ASSERTIONS
+// Guards CAS import "Only with Transactions" filter & red circular info badge.
+// ============================================================================
+test('CRITICAL INVARIANT: import history filter and red circular info badge', async () => {
+    const listEl = { innerHTML: '' };
+    const toggleEl = { checked: true };
+    globalThis.document = {
+        getElementById: (id) => (id === 'casHistoryList' ? listEl : (id === 'casChangesOnlyToggle' ? toggleEl : null)),
+        addEventListener: () => {},
+    };
+    globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+            { id: 1, file_name: 'empty_scan.pdf', statement_from: '2026-12-01', statement_to: '2026-12-28', inserted_count: 0, skipped_count: 10, active_tx_count: 0, imported_at: '2026-12-28 10:00:00' },
+            { id: 2, file_name: 'legacy_full.pdf', statement_from: '2015-01-01', statement_to: '2026-03-31', inserted_count: 0, skipped_count: 0, active_tx_count: 1173, imported_at: '2026-04-01 10:00:00' },
+        ],
+    });
+
+    const { loadCasImportHistory, renderCasImportHistory } = await import('../static/js/import/index.js');
+    const { partialInfoBadge } = await import('../static/js/core/index.js');
+
+    await loadCasImportHistory();
+    assert.ok(!listEl.innerHTML.includes('empty_scan.pdf'), 'Zero-transaction scan must be hidden when toggle is checked');
+    assert.ok(listEl.innerHTML.includes('legacy_full.pdf'), 'Historical batch with active_tx_count > 0 must remain visible');
+
+    toggleEl.checked = false;
+    renderCasImportHistory();
+    assert.ok(listEl.innerHTML.includes('empty_scan.pdf'), 'Unchecking toggle must reveal all scans');
+
+    const badge = partialInfoBadge('Missing prior CAS');
+    assert.ok(badge.includes('bg-rose-500/20') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
+});
+
 test.after(() => process.exit(0));

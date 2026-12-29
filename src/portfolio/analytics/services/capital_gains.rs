@@ -36,7 +36,7 @@ fn classify_indian_capital_gain(cfg: &PortfolioConfig, category: &Category, purc
 }
 struct ActiveQueueMeta {
     folio: String, isin: String, scheme_code: Option<i64>, fund_name: String,
-    category: Category, last_tx_nav: f64, lots: VecDeque<FifoLot>,
+    category: Category, last_tx_nav: f64, latest_cas_bal: Option<f64>, lots: VecDeque<FifoLot>,
 }
 
 pub fn calculate_capital_gains(
@@ -60,14 +60,15 @@ pub fn calculate_capital_gains(
         let category = parse_category(&tx.category);
         let entry = queues.entry((tx.folio_no.clone(), isin_clean.clone())).or_insert_with(|| ActiveQueueMeta {
             folio: tx.folio_no.clone(), isin: isin_clean.clone(), scheme_code: tx.scheme_code,
-            fund_name: tx.fund_name.clone(), category: category.clone(), last_tx_nav: tx.nav, lots: VecDeque::new(),
+            fund_name: tx.fund_name.clone(), category: category.clone(), last_tx_nav: tx.nav, latest_cas_bal: tx.balance_units, lots: VecDeque::new(),
         });
         if entry.scheme_code.is_none() { entry.scheme_code = tx.scheme_code; }
         if !tx.fund_name.is_empty() { entry.fund_name = tx.fund_name.clone(); }
         if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; }
+        if tx.balance_units.is_some() { entry.latest_cas_bal = tx.balance_units; }
         if tx.units > 0.0 {
             let gross = tx.gross_amount.abs();
-            entry.lots.push_back(FifoLot { purchase_date: tx_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross });
+            entry.lots.push_back(FifoLot { purchase_date: tx_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE" });
         } else if is_reversal_candidate(tx, tx_date, &entry.lots) {
             apply_reversal_to_fifo(&mut entry.lots, tx);
         } else if tx.units < 0.0 {
@@ -107,8 +108,16 @@ pub fn calculate_capital_gains(
 
     let mut eligible = Vec::new();
     let mut tot_elig_ltcg = 0.0;
+    let mut skipped_incomplete_funds: Vec<String> = Vec::new();
     for (_, q) in queues {
-        if !matches!(q.category, Category::Equity) || q.lots.iter().map(|l| l.units).sum::<f64>() <= cfg.active_units_epsilon { continue; }
+        let tot_u: f64 = q.lots.iter().map(|l| l.units).sum();
+        if !matches!(q.category, Category::Equity) || tot_u <= cfg.active_units_epsilon { continue; }
+        let has_missing_txs = q.lots.iter().any(|l| l.is_synthetic)
+            || q.latest_cas_bal.is_some_and(|cb| (cb - tot_u).abs() > 0.005);
+        if has_missing_txs {
+            skipped_incomplete_funds.push(q.fund_name.clone());
+            continue;
+        }
         let latest_nav = q.scheme_code.and_then(|c| nav_by_code.get(&c).map(|s| s.latest_nav)).or_else(|| nav_by_isin.get(&q.isin).map(|s| s.latest_nav)).unwrap_or(q.last_tx_nav);
         if latest_nav <= 0.0 { continue; }
         for lot in &q.lots {
@@ -138,11 +147,14 @@ pub fn calculate_capital_gains(
             purchase_nav: round4(pnav), latest_nav: round4(lnav), cost_basis_of_suggested: round2(cb), redemption_value_of_suggested: round2(rv), estimated_ltcg_harvested: round2(gh),
         });
     }
-    let notes = vec![
+    let mut notes = vec![
         format!("Statutory Section 112A Equity LTCG exemption limit is ₹1,25,000/FY (configured limit: ₹{annual_limit:.2})."),
         "FIFO Safeguard: Only tranches held > 12 months at the front of each folio's FIFO queue are suggested; scanning stops before any <= 12-month STCG lot.".into(),
         "Reinvestment Note: In Indian mutual funds, you can immediately reinvest harvested proceeds on the same/next day (there is no wash-sale disallowance rule on LTCG harvesting in India).".into(),
     ];
+    if !skipped_incomplete_funds.is_empty() {
+        notes.push(format!("Skipped {} fund(s) with partial CAS history from actionable harvest suggestions until full transaction dates are imported: {}.", skipped_incomplete_funds.len(), skipped_incomplete_funds.join(", ")));
+    }
     let tax_harvesting = TaxHarvestingSummary {
         current_fy, annual_ltcg_exemption_limit: round2(annual_limit), already_realised_equity_ltcg_this_fy: round2(realised_eq_ltcg),
         remaining_exemption_headroom: round2(remaining_headroom), total_eligible_unrealised_ltcg: round2(tot_elig_ltcg),

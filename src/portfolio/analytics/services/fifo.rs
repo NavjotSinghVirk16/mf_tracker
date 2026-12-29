@@ -9,6 +9,7 @@ pub struct PortfolioTxRow {
     pub fund_name: String, pub category: String, pub tx_date: String,
     pub tx_type: String, pub description: String, pub units: f64,
     pub nav: f64, pub gross_amount: f64, pub stamp_duty: f64, pub stt: f64, pub net_amount: f64,
+    pub balance_units: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -17,11 +18,12 @@ pub struct FifoLot {
     pub purchase_nav: f64,
     pub units: f64,
     pub cost: f64,
+    pub is_synthetic: bool,
 }
 
 pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<PortfolioTxRow>, String> {
     let mut stmt = conn.prepare(
-        "SELECT f.folio_no, t.isin, t.scheme_code, t.fund_name, t.category, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.stamp_duty, t.stt, t.net_amount
+        "SELECT f.folio_no, t.isin, t.scheme_code, t.fund_name, t.category, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.stamp_duty, t.stt, t.net_amount, t.balance_units
          FROM transactions t JOIN folios f ON f.id = t.folio_id
          ORDER BY t.tx_date ASC, CASE WHEN t.units > 0 THEN 0 WHEN t.units = 0 THEN 1 ELSE 2 END ASC, t.id ASC"
     ).map_err(|e| format!("Failed preparing portfolio query: {e}"))?;
@@ -30,7 +32,7 @@ pub fn load_all_portfolio_transactions(conn: &Connection) -> Result<Vec<Portfoli
             folio_no: r.get(0)?, isin: r.get(1)?, scheme_code: r.get(2)?, fund_name: r.get(3)?,
             category: r.get(4)?, tx_date: r.get(5)?, tx_type: r.get(6)?, description: r.get(7)?,
             units: r.get(8)?, nav: r.get(9)?, gross_amount: r.get(10)?, stamp_duty: r.get(11)?,
-            stt: r.get(12)?, net_amount: r.get(13)?,
+            stt: r.get(12)?, net_amount: r.get(13)?, balance_units: r.get(14)?,
         })
     }).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())

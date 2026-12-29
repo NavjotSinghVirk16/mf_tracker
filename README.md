@@ -201,26 +201,6 @@ flowchart TB
     Cams["<b>cams_automation/</b><br/>DirectCamsAutoProvider & TLS IMAP Poller"]
     Browser["<b>browser_auto/</b><br/>CDP Portal Automation & Scheduler"]
     Admin["<b>admin_ops/</b><br/>SQL Console, WAL & Runtime RUST_LOG"]
-```
-
----
-
-### 4. `README.md` (Block 2 of 2 — Close ````mermaid` Fence)
-**FIND:**
-```txt
-    Browser -->|reads creds & triggers inbox sync| Hub
-    Admin -->|uses AdminUser & PortfolioMaint| Hub
-
-
-### Internal Module Subdirectory Conventions
-```
-**REPLACE (remembering to replace `<` with `<` and `>` with `>` after copying):**
-```txt
-    Browser -->|reads creds & triggers inbox sync| Hub
-    Admin -->|uses AdminUser & PortfolioMaint| Hub
-```
-
-### Internal Module Subdirectory Conventions
 
     Main -->|wires providers at boot| Hub
     Auth <-->|IdentityProvider & Guards| Hub
@@ -230,7 +210,7 @@ flowchart TB
     Cams <-->|CamsAutomationProvider| Hub
     Browser <-->|reads creds & triggers inbox sync| Hub
     Admin <-->|uses AdminUser & PortfolioMaint| Hub
-
+```
 
 ### Internal Module Subdirectory Conventions
 

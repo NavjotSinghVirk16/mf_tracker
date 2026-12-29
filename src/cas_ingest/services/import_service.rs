@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 use std::collections::HashMap;
-use tracing::{debug, debug_span, trace, warn};
+use tracing::{debug_span, trace, warn};
 
 use crate::cas_ingest::parsers::parse_cas_pdf;
 use crate::cas_ingest::repository::cas_store::{
@@ -9,9 +9,15 @@ use crate::cas_ingest::repository::cas_store::{
 };
 use crate::state::{NavProvider, ResolvedSchemeInfo};
 
+pub struct CasImportReport {
+    pub summary: CasImportSummary,
+    pub statement_from: String,
+    pub parse_warnings: Vec<String>,
+    pub scheme_meta: Vec<crate::cas_ingest::parsers::casparser_adapter::SchemeOpeningMeta>,
+}
 
 pub enum CasImportOutcome {
-    Imported(CasImportSummary),
+    Imported(CasImportReport),
     MismatchWarning(Vec<IdentityMismatch>),
 }
 
@@ -97,22 +103,38 @@ pub fn process_and_import_cams_pdf(
         enriched_inputs.push(tx);
     }
 
-    debug!(
-        %min_date,
-        %max_date,
-        distinct_isins = isin_cache.len(),
-        enriched_txs = enriched_inputs.len(),
-        "Completed CAS scheme enrichment; persisting to portfolio DB"
-    );
-    let summary = import_cas_transactions_named(
-        portfolio_conn,
-        file_name,
-        &min_date,
-        &max_date,
-        pdf_bytes,
-        &enriched_inputs,
-    )?;
-    Ok(CasImportOutcome::Imported(summary))
+    let prev_day = chrono::NaiveDate::parse_from_str(&min_date, "%Y-%m-%d")
+        .map(|d| (d - chrono::Duration::days(1)).format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|_| min_date.clone());
+    for sm in &parsed_stmt.scheme_meta {
+        let isin_up = sm.isin.trim().to_uppercase();
+        if !sm.pdf_math_ok || sm.open_units <= 0.001 { continue; }
+        let prior_u: f64 = portfolio_conn.query_row(
+            "SELECT COALESCE(SUM(t.units), 0.0) FROM transactions t JOIN folios f ON f.id = t.folio_id WHERE f.folio_no = ?1 AND t.isin = ?2 AND t.tx_date < ?3 AND t.tx_type != 'OPENING_BALANCE'",
+            rusqlite::params![sm.folio_no.trim(), isin_up, min_date], |r| r.get(0),
+        ).unwrap_or(0.0);
+        let delta_u = sm.open_units - prior_u;
+        if delta_u > 0.005 {
+            let meta = isin_cache.get(&isin_up).and_then(|o| o.as_ref());
+            let prior_cost: f64 = portfolio_conn.query_row(
+                "SELECT COALESCE(SUM(CASE WHEN t.units > 0 THEN t.gross_amount ELSE -t.gross_amount END), 0.0) FROM transactions t JOIN folios f ON f.id = t.folio_id WHERE f.folio_no = ?1 AND t.isin = ?2 AND t.tx_date < ?3 AND t.tx_type != 'OPENING_BALANCE'",
+                rusqlite::params![sm.folio_no.trim(), isin_up, min_date], |r| r.get(0),
+            ).unwrap_or(0.0);
+            let cost = sm.pre_period_cost.map(|pc| (pc - prior_cost).max(0.0)).unwrap_or_else(|| delta_u * sm.first_tx_nav);
+            let nav = if delta_u > 0.0 { cost / delta_u } else { sm.first_tx_nav };
+            enriched_inputs.push(CasTransactionInput {
+                folio_no: sm.folio_no.clone(), amc_name: if sm.amc_name.is_empty() { meta.map(|m| m.amc_name.clone()).unwrap_or_default() } else { sm.amc_name.clone() },
+                registrar: "CAMS/KFINTECH".into(), investor_name: parsed_stmt.investor_name.clone(), pan: sm.pan.clone(), kyc_status: sm.kyc_status.clone(),
+                isin: isin_up, scheme_code: meta.map(|m| m.scheme_code).or(sm.scheme_code), fund_name: sm.fund_name.clone(),
+                category: meta.map(|m| m.category.clone()).filter(|c| c != "Other").unwrap_or_else(|| sm.category.clone()),
+                tx_date: prev_day.clone(), tx_type: "OPENING_BALANCE".into(),
+                description: format!("CAS Opening Balance prior to {min_date}"), units: delta_u, nav, gross_amount: cost, stamp_duty: 0.0, stt: 0.0, net_amount: cost, balance_units: Some(sm.open_units),
+            });
+        }
+    }
+
+    let summary = import_cas_transactions_named(portfolio_conn, file_name, &min_date, &max_date, pdf_bytes, &enriched_inputs)?;
+    Ok(CasImportOutcome::Imported(CasImportReport { summary, statement_from: min_date, parse_warnings: parsed_stmt.parse_warnings, scheme_meta: parsed_stmt.scheme_meta }))
 }
 
 fn infer_amc_from_fund_name(fund_name: &str) -> String {
@@ -140,7 +162,8 @@ impl crate::state::CasIngestProvider for DirectCasIngestProvider {
         let (p_name, p_email) = id_prov.get_user_contact(user_id);
         let mut conn = id_prov.open_user_vault(user_id, vault)?;
         match process_and_import_cams_pdf(nav, &mut conn, file_name, pdf_bytes, pdf_password, &p_name, &p_email, true)? {
-            CasImportOutcome::Imported(s) => {
+            CasImportOutcome::Imported(rep) => {
+                let s = rep.summary;
                 if s.inserted_count > 0 {
                     let _ = state.nav_events_tx.send(serde_json::json!({
                         "kind": "cas_imported", "user_id": user_id,
