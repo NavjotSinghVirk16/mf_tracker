@@ -56,11 +56,11 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     assert.equal(cyc1D.cells.length, 2);
 
     const bPts = [{ invested_amount: 100, current_value: 150, profit_loss: 50, xirr: 18, absolute_gain_pct: 50, wealthMultiple: 1.5, drawdownPct: -2 }];
-    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [100] });
-    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [150] });
-    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'pnl', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, yVals: [50] });
-    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': true }), { yAxisIndex: 0, yVals: [0] });
-    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': false }), { yAxisIndex: 1, yVals: [0] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, allHidden: false, yVals: [100] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, allHidden: false, yVals: [150] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'pnl', { 'Invested Amount': true, 'Current Value': true, 'Period Change': true }), { yAxisIndex: 1, allHidden: false, yVals: [50] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': true }), { yAxisIndex: 0, allHidden: false, yVals: [0] });
+    assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': false }), { yAxisIndex: 1, allHidden: true, yVals: [0] });
 
     const win = computeWindowSummary(series, {}, 0, 2, false);
     assert.equal(win.invested, 5000);

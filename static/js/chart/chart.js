@@ -404,8 +404,7 @@ function renderComboChart(series) {
                 currentZoomRange = Array.of(sIdx, eIdx);
                 updateSummaryFromRange(sIdx, eIdx);
                 if (chartViewMode === 'combo' && chartOverlays.tx) {
-                    const { yAxisIndex, data } = build3dBubbleSeries(currentSeries);
-                    chartInstance.setOption({ series: [{ name: 'Tx Volume', yAxisIndex, data }] });
+                    syncBubbleSeriesOption(false);
                 }
             });
         });
@@ -420,8 +419,7 @@ function renderComboChart(series) {
             if (params?.selected) {
                 visibleSeries = { ...visibleSeries, ...params.selected };
                 if (chartViewMode === 'combo' && chartOverlays.tx && currentSeries.length) {
-                    const { yAxisIndex, data } = build3dBubbleSeries(currentSeries);
-                    chartInstance.setOption({ series: [{ name: 'Tx Volume', yAxisIndex, data }] });
+                    syncBubbleSeriesOption(true);
                 }
             }
         });
@@ -453,6 +451,7 @@ function renderComboChart(series) {
     currentZoomRange = Array.of(0, Math.max(0, series.length - 1));
     visibleSeries = { 'Invested Amount': true, 'Current Value': true, 'Period Change': true };
     const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(series) : null;
+    const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
 
     const fyLines = chartOverlays.fy ? series.reduce((acc, p, idx) => {
         if (idx > 0 && p.fy !== series[idx - 1].fy) acc.push({ xAxis: idx, name: `FY ${p.fy}`, label: { formatter: `FY ${p.fy}`, color: '#94a3b8', fontSize: 9 } });
@@ -512,7 +511,7 @@ function renderComboChart(series) {
             ...(showInvested ? [{ name: 'Invested Amount', type: 'line', yAxisIndex: 1, data: invested, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
             ...(showInvested && chartOverlays.hurdle ? [{ name: 'Hurdle', type: 'line', yAxisIndex: 1, data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
             { name: 'Current Value', type: 'line', yAxisIndex: 1, data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, ...(zeroLine.length ? { markLine: { symbol: 'none', silent: true, data: zeroLine } } : {}) },
-            ...(txBubbleSpec?.data?.length ? [{ name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: false, progressive: 0, data: txBubbleSpec.data }] : [])
+            ...(txBubbleSpec?.data?.length ? [{ name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationDurationUpdate: 550, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : [])
         ]
     }, true);
     mfLog.debug('Chart', `ECharts setOption completed in ${(performance.now() - tRender).toFixed(1)}ms`);
@@ -583,15 +582,15 @@ function bindSliderBalloonEvents(dom) {
 
 function bubbleBullseyeColor(dir, mixed) {
     const [core, ring] = mixed
-        ? ['rgba(217, 119, 6, 0.95)', 'rgba(250, 204, 21, 0.32)']
+        ? ['rgba(254, 240, 138, 1)', 'rgba(250, 204, 21, 0.30)']
         : dir === 'buy'
-            ? ['rgba(2, 132, 199, 0.95)', 'rgba(56, 189, 248, 0.30)']
-            : ['rgba(219, 39, 119, 0.95)', 'rgba(244, 114, 182, 0.32)'];
+            ? ['rgba(125, 211, 252, 1)', 'rgba(56, 189, 248, 0.28)']
+            : ['rgba(249, 168, 212, 1)', 'rgba(244, 114, 182, 0.30)'];
     if (typeof echarts !== 'undefined' && echarts.graphic?.RadialGradient) {
         return new echarts.graphic.RadialGradient(0.5, 0.5, 0.5, [
             { offset: 0, color: core },
-            { offset: 0.22, color: core },
-            { offset: 0.26, color: ring },
+            { offset: 0.11, color: core },
+            { offset: 0.14, color: ring },
             { offset: 1, color: ring },
         ]);
     }
@@ -601,28 +600,43 @@ function bubbleBullseyeColor(dir, mixed) {
 export function resolveBubbleAnchorSeries(series, rightMetric, vis) {
     const rightVal = (p) => ({ pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[rightMetric] ?? p.current_value);
     if (rightMetric === 'portfolio' && vis['Invested Amount'] !== false) {
-        return { yAxisIndex: 1, yVals: series.map(p => p.invested_amount) };
+        return { yAxisIndex: 1, allHidden: false, yVals: series.map(p => p.invested_amount) };
     }
     if (vis['Current Value'] !== false) {
-        return { yAxisIndex: 1, yVals: series.map(rightVal) };
+        return { yAxisIndex: 1, allHidden: false, yVals: series.map(rightVal) };
     }
     if (vis['Period Change'] !== false) {
-        return { yAxisIndex: 0, yVals: series.map(() => 0) };
+        return { yAxisIndex: 0, allHidden: false, yVals: series.map(() => 0) };
     }
-    return { yAxisIndex: 1, yVals: series.map(() => 0) };
+    return { yAxisIndex: 1, allHidden: true, yVals: series.map(() => 0) };
+}
+
+function syncBubbleSeriesOption(animate) {
+    const { yAxisIndex, allHidden, data } = build3dBubbleSeries(currentSeries);
+    const zLine = allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];
+    chartInstance.setOption({
+        yAxis: [{}, { min: allHidden ? -100 : null, max: allHidden ? 100 : null }],
+        series: [{
+            name: 'Tx Volume', yAxisIndex,
+            animation: animate, animationDurationUpdate: animate ? 550 : 0, animationEasingUpdate: 'cubicOut',
+            markLine: { symbol: 'none', silent: true, data: zLine },
+            data,
+        }],
+    });
 }
 
 function build3dBubbleSeries(series) {
-    const { yAxisIndex, yVals } = resolveBubbleAnchorSeries(series, chartRightMetric, visibleSeries);
+    const { yAxisIndex, allHidden, yVals } = resolveBubbleAnchorSeries(series, chartRightMetric, visibleSeries);
     const plotW = Math.max((chartInstance?.getWidth() || 600) - 86, 160);
     const buckets = buildVolumeBubbleBuckets(series, yVals, { sIdx: currentZoomRange[0], eIdx: currentZoomRange[1], plotWidth: plotW, mode: txBubbleMode });
     const maxVal = buckets.reduce((m, b) => Math.max(m, b.value), 1);
     const data = buckets.map(b => ({
+        id: `${b.kind}_${b.startDate}`,
         value: Array.of(b.idx, b.y, b.value),
         bucket: b,
         symbolSize: Math.round(14 + Math.sqrt(b.value / maxVal) * 28),
         itemStyle: { color: bubbleBullseyeColor(b.dir, b.mixed), borderWidth: 0 }
     }));
-    return { yAxisIndex, data };
+    return { yAxisIndex, allHidden, data };
 }
 
