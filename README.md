@@ -189,17 +189,38 @@ mf_tracker/
                         +---------------------------+
 ```
 
+```mermaid
 flowchart TB
-    Main["<b>src/main.rs</b>/<br/>Composition Root & Background Workers"]
-    Hub["<b>HUB: src/state.rs (AppState)</b>/<br/>• Re-exports: AuthenticatedUser, PortfolioViewer, OwnerWriteGuard, AdminUser, ShareScopes<br/>• Traits: Identity, Nav, Vault, CasIngest, PortfolioMaint, CamsAutomation<br/>• Shared: nav_db, auth_db, sessions, nav_events_tx"]
+    Main["<b>src/main.rs</b><br/>Composition Root & Background Workers"]
+    Hub["<b>HUB: src/state.rs (AppState)</b><br/>• Re-exports: AuthenticatedUser, PortfolioViewer, OwnerWriteGuard, AdminUser, ShareScopes, open_encrypted_db<br/>• Traits: Identity, Nav, Vault, CasIngest, PortfolioMaint, CamsAutomation<br/>• Shared: nav_db, auth_db, sessions, nav_events_tx"]
 
-    Auth["<b>auth/</b>/<br/>SqliteIdentityProvider, Guards & Sharing"]
-    Nav["<b>nav_sync/</b>/<br/>SqliteNavProvider & AMFI IST Scheduler"]
-    Port["<b>portfolio/</b>/<br/>SqlCipherVault & DirectPortfolioMaint"]
-    Cas["<b>cas_ingest/</b>/<br/>DirectCasIngestProvider & Deduplication"]
-    Cams["<b>cams_automation/</b>/<br/>DirectCamsAutoProvider & TLS IMAP Poller"]
-    Browser["<b>browser_auto/</b>/<br/>CDP Portal Automation & Scheduler"]
-    Admin["<b>admin_ops/</b>/<br/>SQL Console, WAL & Runtime RUST_LOG"]
+    Auth["<b>auth/</b><br/>SqliteIdentityProvider, Guards & Sharing"]
+    Nav["<b>nav_sync/</b><br/>SqliteNavProvider & AMFI IST Scheduler"]
+    Port["<b>portfolio/</b><br/>SqlCipherVault & DirectPortfolioMaint"]
+    Cas["<b>cas_ingest/</b><br/>DirectCasIngestProvider & Deduplication"]
+    Cams["<b>cams_automation/</b><br/>DirectCamsAutoProvider & TLS IMAP Poller"]
+    Browser["<b>browser_auto/</b><br/>CDP Portal Automation & Scheduler"]
+    Admin["<b>admin_ops/</b><br/>SQL Console, WAL & Runtime RUST_LOG"]
+```
+
+---
+
+### 4. `README.md` (Block 2 of 2 — Close ````mermaid` Fence)
+**FIND:**
+```txt
+    Browser -->|reads creds & triggers inbox sync| Hub
+    Admin -->|uses AdminUser & PortfolioMaint| Hub
+
+
+### Internal Module Subdirectory Conventions
+```
+**REPLACE (remembering to replace `<` with `<` and `>` with `>` after copying):**
+```txt
+    Browser -->|reads creds & triggers inbox sync| Hub
+    Admin -->|uses AdminUser & PortfolioMaint| Hub
+```
+
+### Internal Module Subdirectory Conventions
 
     Main -->|wires providers at boot| Hub
     Auth <-->|IdentityProvider & Guards| Hub

@@ -130,12 +130,18 @@
     </div>
 </div>
 <div id="casHistoryWrap" class="w-full bg-card border border-border rounded-2xl p-5 space-y-3 shadow-lg">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
             <h3 class="text-sm font-bold">Imported CAS Statements</h3>
             <p class="text-[11px] text-slate-400">Audit log of all imported statements with one-click batch rollback</p>
         </div>
-        <button type="button" onclick="loadCasImportHistory()" class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium text-blue-400">Refresh</button>
+        <div class="flex items-center gap-2">
+            <label class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs text-slate-200 cursor-pointer select-none">
+                <span class="relative inline-flex items-center"><input id="casChangesOnlyToggle" type="checkbox" checked onchange="renderCasImportHistory()" class="sr-only peer" /><span class="w-7 h-4 bg-slate-700 peer-checked:bg-blue-600 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-3"></span></span>
+                <span>Only with Transactions</span>
+            </label>
+            <button type="button" onclick="loadCasImportHistory()" class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium text-blue-400">Refresh</button>
+        </div>
     </div>
     <div id="casHistoryList" class="text-xs"></div>
 </div>

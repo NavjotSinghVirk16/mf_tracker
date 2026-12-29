@@ -134,24 +134,37 @@ export async function confirmCasMismatch() {
     await handleCasUpload(null, true);
 }
 
+let cachedCasImports = [];
+
 export async function loadCasImportHistory() {
     const listEl = document.getElementById('casHistoryList');
     if (!listEl || isReadOnlyView()) return;
     const res = await apiFetch('/api/cas/imports');
     if (!res.ok) return;
-    const items = await res.json();
+    cachedCasImports = await res.json();
     const pipeVaultMeta = document.getElementById('pipeVaultMeta');
     const pipeVaultBadge = document.getElementById('pipeVaultBadge');
     if (pipeVaultMeta) {
-        pipeVaultMeta.textContent = items.length > 0
-            ? `Last: ${formatUtcToLocal(items[0].imported_at)}`
+        pipeVaultMeta.textContent = cachedCasImports.length > 0
+            ? `Last: ${formatUtcToLocal(cachedCasImports[0].imported_at)}`
             : 'No statements imported yet';
     }
     if (pipeVaultBadge) {
-        pipeVaultBadge.textContent = `${items.length} batch${items.length === 1 ? '' : 'es'}`;
+        pipeVaultBadge.textContent = `${cachedCasImports.length} batch${cachedCasImports.length === 1 ? '' : 'es'}`;
     }
+    renderCasImportHistory();
+}
+
+export function renderCasImportHistory() {
+    const listEl = document.getElementById('casHistoryList');
+    if (!listEl) return;
+    const onlyChanges = Boolean(document.getElementById('casChangesOnlyToggle')?.checked);
+    const items = onlyChanges
+        ? cachedCasImports.filter(c => (c.inserted_count || 0) > 0 || (c.active_tx_count || 0) > 0)
+        : cachedCasImports;
     if (items.length === 0) {
-        listEl.innerHTML = `<div class="rounded-xl bg-bg border border-border p-4 text-center text-slate-500">No CAS statements imported yet.</div>`;
+        const msg = cachedCasImports.length === 0 ? 'No CAS statements imported yet.' : 'No CAS imports resulted in new database transactions.';
+        listEl.innerHTML = `<div class="rounded-xl bg-bg border border-border p-4 text-center text-slate-500">${msg}</div>`;
         return;
     }
     listEl.innerHTML = `<div data-pingpong="reset" class="w-full max-w-full overflow-x-auto no-scrollbar border border-border rounded-xl">

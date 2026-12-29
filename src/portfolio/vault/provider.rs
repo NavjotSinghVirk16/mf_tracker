@@ -1,4 +1,4 @@
-use crate::auth::open_encrypted_db;
+use crate::state::open_encrypted_db;
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
