@@ -129,7 +129,7 @@ mf_tracker/
 │   ├── lib.rs          # Top-level module manifest & Axum router composer
 │   ├── config.rs       # Core env loader (DATA_DIR, STATIC_DIR, PORT, ADMIN_USER, ADMIN_PASSWORD)
 │   ├── config_loader.rs# Generic 3-tier JSON configuration loader
-│   ├── state.rs        # Hub-and-Spoke kernel (AppState, sessions, auth guard re-exports, 6 provider traits)
+│   ├── state.rs        # Hub-and-Spoke kernel (AppState, sessions, auth guard re-exports, 7 provider traits)
 │   ├── utils.rs        # Pure stateless helpers (canonical SHA-256 tx fingerprint, reversal check)
 │   ├── auth/           # Black-box identity (SqliteIdentityProvider), Argon2id/SQLCipher, guards, users & sharing
 │   ├── nav_sync/       # AMFI NAV fetcher, parser, SqliteNavProvider, schema/audit/repo & IST scheduler

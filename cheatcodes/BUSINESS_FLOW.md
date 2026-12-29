@@ -1,8 +1,8 @@
-# MF Tracker — Business Flow & Ladder Logic (v0.4.3-beta.4)
+# MF Tracker — Business Flow & Ladder Logic (v0.4.4-beta.1)
 
 ## 1. Hub-and-Spoke Architecture & Config Precedence
 - SPA Frontend (static/) talks via JSON + SSE (/api/events) to Axum (src/main.rs).
-- Central Kernel (src/state.rs) holds AppState and 6 dependency-inversion traits.
+- Central Kernel (src/state.rs) holds AppState and 7 dependency-inversion traits (strict 1-to-1 DB ownership).
 - The 7 domain modules never import each other directly; they only call state.rs traits.
 - Config Precedence Ladder (src/config_loader.rs, highest wins):
   1. .env Environment Variables (e.g., PORTFOLIO_SEC_112A_LIMIT, NAV_STALE_DAYS)
@@ -20,7 +20,7 @@
 
   |     |-- YES (Normal Restart): startup_ready = true  --> UI opens immediately
   |     |-- NO  (Brand-New DB):     startup_ready = false --> UI holds on #startupHoldingOverlay
-  |-- Rung 6: Wire all 6 Hub trait providers into AppState
+  |-- Rung 6: Wire all 7 Hub trait providers into AppState
   |-- Rung 7: Spawn 3 background workers (nav_sync, cams_automation, browser_auto)
 
   |-- Rung 8: Bind HTTP server on 0.0.0.0:PORT and serve /api/* + static SPA
@@ -54,16 +54,14 @@
   |-- Rung 1: Write PDF to TempCasWorkspace in /tmp (auto-deleted via Drop trait)
   |-- Rung 2: Run Python casparser CLI -> deserialize JSON via tolerant serde_helpers
   |-- Rung 3: Pair statutory charges on same date & scheme:
-
   |     |-- STAMP_DUTY_TAX -> parent.stamp_duty += fee; gross_amount = net + stamp_duty
   |     |-- STT_TAX        -> parent.stt += fee; net_amount = gross - stt
   |-- Rung 4: Drop non-financial rows (MISC, UNKNOWN, Zero Balance SIP / ZSIP)
   |-- Rung 5: Identity Mismatch Guard (compares Name, Email, PAN against vault; pauses for UI confirm)
   |-- Rung 6: Resolve ISIN against amfi_nav.db to attach scheme_code & category
   |-- Rung 7: Partial CAS Opening Balance: synthesizes OPENING_BALANCE on (statement_from - 1d)
-  |-- Rung 8: Atomic SQLite Transaction:
-
-  |     |-- SHA-256 fingerprint (folio|isin|date|type|units|gross|stamp|stt#occ) -> INSERT OR IGNORE
+  |-- Rung 8: Delegate to PortfolioLedgerProvider (src/portfolio/ — sole owner of portfolio_<id>.db):
+  |     |-- Atomic SQLite tx: SHA-256 fingerprint -> INSERT OR IGNORE
   |     |-- Auto-purges synthetic OPENING_BALANCE once real prior history covers that balance
   |-- Broadcasts SSE {"kind": "cas_imported", ...}
 
@@ -137,7 +135,7 @@ flowchart TD
     IdChk -- Unconfirmed --> MismatchModal[Return requires_confirmation = true]
     IdChk -- OK / Confirmed --> OpenBal{Partial CAS open_units > 0?}
     OpenBal -- Yes --> SynthOB[Synthesize OPENING_BALANCE on from - 1d]
-    OpenBal -- No  --> TxCommit[SHA-256 Fingerprint INSERT OR IGNORE]
+    OpenBal -- No  --> TxCommit[PortfolioLedgerProvider: Atomic INSERT OR IGNORE]
     SynthOB --> TxCommit
     TxCommit --> AutoPurge[Auto-Purge OPENING_BALANCE if Prior History Covers]
     AutoPurge --> SseCas[Broadcast SSE cas_imported]
