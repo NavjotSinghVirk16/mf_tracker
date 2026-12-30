@@ -19,5 +19,8 @@
 /app
 
 
-# Project context
+# Project context, worklows & Cheatcodes
 project_context.txt
+.cargo/
+.vscode/
+cheatcodes/
