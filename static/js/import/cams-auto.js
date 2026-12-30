@@ -6,6 +6,16 @@ import { setButtonBusy, showBoxSpinner } from '../core/index.js';
 let pollCountdownTimer = null;
 let pollTargetMs = null;
 let hasSavedCasPdfPassword = false;
+let portalBackendAvailable = false;
+
+export function onAutoGenToggleChange(checked) {
+    const daysEl = document.getElementById('camsReqIntervalDays');
+    if (daysEl && !daysEl.disabled) {
+        if (checked && (parseInt(daysEl.value, 10) || 0) <= 0) daysEl.value = 7;
+        if (!checked) daysEl.value = 0;
+    }
+    syncCamsAutoBadge();
+}
 
 const IMAP_PROVIDERS = {
     gmail: { host: 'imap.gmail.com', port: 993, domains: ['gmail.com', 'googlemail.com'], url: 'https://myaccount.google.com/apppasswords', linkText: 'Google App Password ↗', note: 'Enable 2-Step Verification and generate a 16-character Google App Password.' },
@@ -109,12 +119,20 @@ function startPollCountdown(autoEnabled, serverAllowed, nextInSecs, intervalSecs
 
 export function syncCamsAutoBadge() {
     const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
-    const badge = document.getElementById('camsAutoBadgeText');
-    const pipeBadge = document.getElementById('pipePollBadge');
-    if (badge) {
-        badge.textContent = on ? 'Auto: ON' : 'Auto: OFF';
-        badge.className = on ? 'text-[11px] font-bold text-emerald-400' : 'text-[11px] text-slate-300';
+    const reqDays = Math.max(0, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || 0);
+    const autoGenChk = document.getElementById('camsAutoGenToggle');
+    if (autoGenChk && portalBackendAvailable) autoGenChk.checked = reqDays > 0;
+    const pollPill = document.getElementById('camsPollStatusPill');
+    if (pollPill) {
+        pollPill.textContent = on ? 'Poll: ON' : 'Poll: OFF';
+        pollPill.className = on ? 'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold' : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold';
     }
+    const portalPill = document.getElementById('camsPortalStatusPill');
+    if (portalPill) {
+        portalPill.textContent = !portalBackendAvailable ? 'Portal: N/A' : (reqDays > 0 ? `Portal: ${reqDays}d` : 'Portal: OFF');
+        portalPill.className = !portalBackendAvailable ? 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-border text-[10px] font-semibold' : (reqDays > 0 ? 'px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold' : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold');
+    }
+    const pipeBadge = document.getElementById('pipePollBadge');
     if (pipeBadge) {
         pipeBadge.textContent = on ? 'Auto: ON' : 'Auto: OFF';
         pipeBadge.className = on
@@ -149,19 +167,21 @@ export async function loadCamsAutoSettings() {
     const dbEmail = (me.email || '').trim();
 
     const autoAllowed = Boolean(d.server_auto_enabled);
-    const reqEnabled = Boolean(browserSt.enabled);
-    document.getElementById('btnToggleCamsDrawer')?.classList.toggle('hidden', !autoAllowed);
+    portalBackendAvailable = Boolean(browserSt.enabled);
+    const reqEnabled = portalBackendAvailable;
     document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !reqEnabled);
-    document.getElementById('camsAutoReqIntervalWrap')?.classList.toggle('hidden', !reqEnabled);
+    document.getElementById('camsPortalUnavailTag')?.classList.toggle('hidden', reqEnabled);
     document.getElementById('pipeStepRequestCard')?.classList.toggle('hidden', !reqEnabled);
     const stripEl = document.getElementById('camsPipelineStrip');
     if (stripEl) {
         stripEl.classList.toggle('md:grid-cols-3', reqEnabled);
         stripEl.classList.toggle('md:grid-cols-2', !reqEnabled);
     }
-    const ivDays = bSched.interval_days ?? 0;
+    const ivDays = reqEnabled ? (bSched.interval_days ?? 0) : 0;
     const reqDaysEl = document.getElementById('camsReqIntervalDays');
-    if (reqDaysEl) reqDaysEl.value = ivDays;
+    if (reqDaysEl) { reqDaysEl.value = ivDays; reqDaysEl.disabled = !reqEnabled; }
+    const autoGenChk = document.getElementById('camsAutoGenToggle');
+    if (autoGenChk) { autoGenChk.disabled = !reqEnabled; autoGenChk.checked = reqEnabled && ivDays > 0; }
     const pipeReqMeta = document.getElementById('pipeReqMeta');
     const pipeReqBadge = document.getElementById('pipeReqBadge');
     if (pipeReqMeta) {
@@ -172,19 +192,23 @@ export async function loadCamsAutoSettings() {
     if (pipeReqBadge) {
         pipeReqBadge.textContent = ivDays > 0 ? 'Scheduled' : 'Manual';
     }
-    if (!autoAllowed) {
-        document.getElementById('camsAutomationDrawer')?.classList.add('hidden');
-        document.getElementById('camsAutoEnabled').checked = false;
-    } else {
-        document.getElementById('camsAutoEnabled').checked = Boolean(d.enabled);
-    }
-    syncCamsAutoBadge();
+    const autoScanChk = document.getElementById('camsAutoEnabled');
+    if (autoScanChk) { autoScanChk.disabled = !autoAllowed; autoScanChk.checked = autoAllowed && Boolean(d.enabled); }
     const hostVal = d.imap_host || '';
+    const userVal = d.imap_username || dbEmail;
     const matchedKey = Object.entries(IMAP_PROVIDERS).find(([, v]) => v.host && v.host.toLowerCase() === hostVal.toLowerCase())?.[0] || (hostVal ? 'custom' : 'gmail');
     document.getElementById('camsImapHost').value = hostVal;
     document.getElementById('camsImapPort').value = d.imap_port || '';
-    document.getElementById('camsImapUser').value = d.imap_username || dbEmail;
+    document.getElementById('camsImapUser').value = userVal;
+    const sumTag = document.getElementById('camsImapSummaryTag');
+    if (sumTag) sumTag.textContent = userVal ? `(${userVal})` : '(Not configured)';
+    if (!d.imap_username) {
+        document.getElementById('camsAutomationDrawer')?.classList.remove('hidden');
+        const chev = document.getElementById('camsDrawerChevron');
+        if (chev) chev.textContent = '▲';
+    }
     syncProviderUi(matchedKey);
+    syncCamsAutoBadge();
     document.getElementById('camsImapMailbox').value = d.imap_mailbox || '';
     document.getElementById('camsUnseenOnly').checked = d.unseen_only !== false;
     document.getElementById('camsMaxEmails').value = d.max_emails_to_fetch || 1;
@@ -227,7 +251,7 @@ async function persistCamsSettingsFromForm() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await res.text() || 'Failed saving CAMS settings');
-    if (!document.getElementById('camsAutoReqIntervalWrap')?.classList.contains('hidden')) {
+    if (portalBackendAvailable) {
         const bRes = await apiFetch('/api/browser/schedule', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ interval_days: reqDays }),
