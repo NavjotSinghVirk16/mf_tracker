@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.6-beta.1"  # feat(cas,ui): track CAS investor metadata, add IMAP provider presets, and refine configs layout; fix(tests,config): isolate test CONFIG_DIR per thread and enable browser_auto default; feat(import-ui): reorganize CAMS automation into 3 logical groups and equalize desktop upload card height; feat(browser-auto,import-ui): persist Auto-Request state and gate on Auto-Scan & IMAP setup; feat(ledger-ui): default Transactions tab to MTD with condensed mobile-scrollable period bar
+version = "1.0.0"  # First stable v1.0.0 production release
 edition = "2024"
 
 [dependencies]
