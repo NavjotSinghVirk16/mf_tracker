@@ -153,3 +153,24 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     unsafe { std::env::remove_var("DATA_DIR"); }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_extract_pdf_attachment_from_multipart_email() {
+    let raw_eml = concat!(
+        "From: donotreply@camsonline.com\r\n",
+        "Subject: Consolidated Account Statement\r\n",
+        "MIME-Version: 1.0\r\n",
+        "Content-Type: multipart/mixed; boundary=\"BOUNDARY123\"\r\n\r\n",
+        "--BOUNDARY123\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
+        "Dear Investor, please find your CAS attached.\r\n",
+        "--BOUNDARY123\r\nContent-Type: application/pdf; name=\"CAMS_CAS_Dec2026.pdf\"\r\n",
+        "Content-Disposition: attachment; filename=\"CAMS_CAS_Dec2026.pdf\"\r\n",
+        "Content-Transfer-Encoding: base64\r\n\r\n",
+        "JVBERi0xLjQKJSBkdW1teSBwZGYK\r\n--BOUNDARY123--\r\n"
+    );
+    let parsed = mailparse::parse_mail(raw_eml.as_bytes()).expect("Failed parsing sample EML");
+    let (fname, bytes) = mf_tracker::cams_automation::extract_pdf_attachment(&parsed, "cams_cas.pdf")
+        .expect("Failed extracting PDF attachment");
+    assert_eq!(fname, "CAMS_CAS_Dec2026.pdf");
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+}

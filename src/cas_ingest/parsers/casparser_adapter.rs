@@ -6,10 +6,19 @@ use tracing::info;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SchemeOpeningMeta {
-    pub folio_no: String, pub amc_name: String, pub pan: String, pub kyc_status: String,
-    pub isin: String, pub scheme_code: Option<i64>, pub fund_name: String, pub category: String,
-    pub open_units: f64, pub close_units: f64, pub pre_period_cost: Option<f64>,
-    pub first_tx_nav: f64, pub pdf_math_ok: bool,
+    pub folio_no: String,
+    pub amc_name: String,
+    pub pan: String,
+    pub kyc_status: String,
+    pub isin: String,
+    pub scheme_code: Option<i64>,
+    pub fund_name: String,
+    pub category: String,
+    pub open_units: f64,
+    pub close_units: f64,
+    pub pre_period_cost: Option<f64>,
+    pub first_tx_nav: f64,
+    pub pdf_math_ok: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -151,15 +160,38 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
             let open_u = scheme.open.unwrap_or(0.0);
             let close_u = scheme.close.unwrap_or(0.0);
             let period_net: f64 = slice.iter().map(|t| t.units).sum();
-            let close_ok = scheme.close_calculated.map_or(true, |cc| (cc - close_u).abs() <= 0.002);
+            let close_ok = scheme
+                .close_calculated
+                .map_or(true, |cc| (cc - close_u).abs() <= 0.002);
             let pdf_math_ok = close_ok && ((open_u + period_net) - close_u).abs() <= 0.002;
-            let period_buy_cost: f64 = slice.iter().filter(|t| t.units > 0.0 && t.tx_type != "Reversal").map(|t| t.gross_amount.abs()).sum();
-            let pre_cost = scheme.valuation.cost.map(|vc| (vc - period_buy_cost).max(0.0));
-            let first_nav = slice.iter().find(|t| t.nav > 0.0).map(|t| t.nav).unwrap_or(0.0);
+            let period_buy_cost: f64 = slice
+                .iter()
+                .filter(|t| t.units > 0.0 && t.tx_type != "Reversal")
+                .map(|t| t.gross_amount.abs())
+                .sum();
+            let pre_cost = scheme
+                .valuation
+                .cost
+                .map(|vc| (vc - period_buy_cost).max(0.0));
+            let first_nav = slice
+                .iter()
+                .find(|t| t.nav > 0.0)
+                .map(|t| t.nav)
+                .unwrap_or(0.0);
             scheme_meta.push(SchemeOpeningMeta {
-                folio_no: folio_no.clone(), amc_name: amc_name.clone(), pan: pan.clone(), kyc_status: kyc_status.clone(),
-                isin: isin.clone(), scheme_code: amfi_code, fund_name: fund_name.clone(), category: category.clone(),
-                open_units: open_u, close_units: close_u, pre_period_cost: pre_cost, first_tx_nav: first_nav, pdf_math_ok,
+                folio_no: folio_no.clone(),
+                amc_name: amc_name.clone(),
+                pan: pan.clone(),
+                kyc_status: kyc_status.clone(),
+                isin: isin.clone(),
+                scheme_code: amfi_code,
+                fund_name: fund_name.clone(),
+                category: category.clone(),
+                open_units: open_u,
+                close_units: close_u,
+                pre_period_cost: pre_cost,
+                first_tx_nav: first_nav,
+                pdf_math_ok,
             });
         }
     }
@@ -218,7 +250,10 @@ fn map_casparser_tx_type(kind: &str, description: &str, units: f64) -> &'static 
 fn normalize_scheme_category(raw_type: &str, fund_name: &str) -> String {
     let cfg = crate::cas_ingest::config::CasIngestConfig::load();
     let combined = format!("{} {}", raw_type, fund_name).to_lowercase();
-    let matches_any = |kws: &[String]| kws.iter().any(|k| !k.trim().is_empty() && combined.contains(&k.trim().to_lowercase()));
+    let matches_any = |kws: &[String]| {
+        kws.iter()
+            .any(|k| !k.trim().is_empty() && combined.contains(&k.trim().to_lowercase()))
+    };
     if matches_any(&cfg.equity_keywords) {
         "Equity".to_string()
     } else if matches_any(&cfg.debt_keywords) {
@@ -242,96 +277,4 @@ fn normalize_date_str(raw: &str) -> Option<String> {
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_casparser_json_with_string_and_float_fields() {
-        let sample_json = r#"{
-            "statement_period": { "from": "01-Apr-2024", "to": "20-Dec-2026" },
-            "investor_info": { "name": "NAVJOT SINGH", "email": null, "mobile": null },
-            "folios": [
-                {
-                    "folio": "11517224 / 19",
-                    "amc": "HDFC Mutual Fund",
-                    "PAN": "ABCDE1234F",
-                    "KYC": "OK",
-                    "PANKYC": "OK",
-                    "schemes": [
-                        {
-                            "scheme": "HDFC Mid-Cap Opportunities Fund - Direct Plan - Growth Option",
-                            "isin": "INF179K01XQ0",
-                            "amfi": "118989",
-                            "type": "EQUITY",
-                            "transactions": [
-                                {
-                                    "date": "2024-11-18",
-                                    "description": "Systematic Investment (18)",
-                                    "amount": "4999.75",
-                                    "units": "25.1234",
-                                    "nav": "199.0077",
-                                    "balance": "25.1234",
-                                    "type": "PURCHASE_SIP",
-                                    "dividend_rate": null
-                                },
-                                {
-                                    "date": "2024-11-18",
-                                    "description": "*** Stamp Duty ***",
-                                    "amount": "0.25",
-                                    "units": null,
-                                    "nav": null,
-                                    "balance": null,
-                                    "type": "STAMP_DUTY_TAX",
-                                    "dividend_rate": null
-                                }
-                            ]
-                        }
-                    ]
-                }
-            ]
-        }"#;
-
-        let parsed = parse_casparser_json(sample_json).expect("Failed parsing casparser JSON");
-        assert_eq!(parsed.statement_from, "2024-04-01");
-        assert_eq!(parsed.statement_to, "2026-12-20");
-        assert_eq!(parsed.investor_name, "NAVJOT SINGH");
-        assert_eq!(parsed.transactions.len(), 1);
-
-        let tx = &parsed.transactions[0];
-        assert_eq!(tx.folio_no, "11517224 / 19");
-        assert_eq!(tx.scheme_code, Some(118989));
-        assert_eq!(tx.tx_type, "SIP");
-        assert!((tx.gross_amount - 5000.00).abs() < 1e-6);
-        assert!((tx.stamp_duty - 0.25).abs() < 1e-6);
-        assert!((tx.net_amount - 4999.75).abs() < 1e-6);
-    }
-
-    #[test]
-    fn test_casparser_stt_pairing_reversals_and_zsip_filtering() {
-        let json = r#"{
-            "statement_period": { "from": "01/01/2026", "to": "31/03/2026" },
-            "investor_info": { "name": "TEST USER" },
-            "folios": [{
-                "folio": "778899", "amc": "SBI Mutual Fund", "PAN": "AAAAA0000A", "KYC": "OK", "PANKYC": "OK",
-                "schemes": [{
-                    "scheme": "SBI Small Cap Fund - Direct Growth", "isin": "INF200K01T51", "amfi": "125497", "type": "EQUITY",
-                    "transactions": [
-                        { "date": "10-Jan-2026", "description": "Zero Balance SIP", "amount": 0, "units": 0, "nav": 0, "type": "MISC" },
-                        { "date": "15-Jan-2026", "description": "SIP Purchase", "amount": 5000.0, "units": 25.0, "nav": 200.0, "type": "PURCHASE_SIP" },
-                        { "date": "18-Jan-2026", "description": "Payment not received - NACH return", "amount": -5000.0, "units": -25.0, "nav": 200.0, "type": "REDEMPTION" },
-                        { "date": "20-Feb-2026", "description": "Redemption", "amount": -10000.0, "units": -45.0, "nav": 222.2222, "type": "REDEMPTION" },
-                        { "date": "20-Feb-2026", "description": "STT Paid", "amount": 1.0, "units": null, "nav": null, "type": "STT_TAX" }
-                    ]
-                }]
-            }]
-        }"#;
-        let parsed = parse_casparser_json(json).unwrap();
-        assert_eq!(parsed.transactions.len(), 3);
-        assert_eq!(parsed.transactions[1].tx_type, "Reversal");
-        assert!((parsed.transactions[2].stt - 1.0).abs() < 1e-6);
-        assert!((parsed.transactions[2].net_amount - (-9999.0)).abs() < 1e-6);
-    }
 }

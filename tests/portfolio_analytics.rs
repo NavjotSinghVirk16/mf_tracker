@@ -187,3 +187,16 @@ fn CRITICAL_INVARIANT_same_day_fifo_ordering_and_harvest_safety() {
     let cg_hyb = calculate_capital_gains(&all_tax_txs, &HashMap::new(), &HashMap::new(), Some("2025-26"), None);
     assert_eq!(cg_hyb.lots[0].gain_term, GainTerm::LTCG, "Hybrid fund held >24m must be LTCG");
 }
+
+#[test]
+fn test_generate_portfolio_xlsx_produces_valid_workbook() {
+    let txs = vec![make_tx("12345/67", "INF879O01027", "Parag Parikh Flexi Cap", "Equity", "2026-12-01", "SIP", "SIP", 50.0, 100.0, 5000.0, 0.25, 0.0, 4999.75)];
+    let mut hists = HashMap::new();
+    let mut navs = BTreeMap::new();
+    navs.insert(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), 100.0);
+    navs.insert(NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), 105.0);
+    hists.insert("INF879O01027".to_string(), navs);
+    let bytes = mf_tracker::portfolio::generate_portfolio_xlsx(&txs, &hists, Some("2026-12-01"), Some("2026-12-15")).unwrap();
+    assert!(bytes.len() > 2000);
+    assert_eq!(&bytes[0..2], b"PK");
+}

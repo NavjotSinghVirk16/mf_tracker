@@ -215,3 +215,30 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     unsafe { std::env::remove_var("CASPARSER_BIN"); }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_parse_casparser_json_with_string_and_float_fields() {
+    let sample_json = r#"{"statement_period":{"from":"01-Apr-2024","to":"20-Dec-2026"},"investor_info":{"name":"NAVJOT SINGH","email":null,"mobile":null},"folios":[{"folio":"11517224 / 19","amc":"HDFC Mutual Fund","PAN":"ABCDE1234F","KYC":"OK","PANKYC":"OK","schemes":[{"scheme":"HDFC Mid-Cap Opportunities Fund - Direct Plan - Growth Option","isin":"INF179K01XQ0","amfi":"118989","type":"EQUITY","transactions":[{"date":"2024-11-18","description":"Systematic Investment (18)","amount":"4999.75","units":"25.1234","nav":"199.0077","balance":"25.1234","type":"PURCHASE_SIP","dividend_rate":null},{"date":"2024-11-18","description":"*** Stamp Duty ***","amount":"0.25","units":null,"nav":null,"balance":null,"type":"STAMP_DUTY_TAX","dividend_rate":null}]}]}]}"#;
+    let parsed = mf_tracker::cas_ingest::parse_casparser_json(sample_json).expect("Failed parsing casparser JSON");
+    assert_eq!(parsed.statement_from, "2024-04-01");
+    assert_eq!(parsed.statement_to, "2026-12-20");
+    assert_eq!(parsed.investor_name, "NAVJOT SINGH");
+    assert_eq!(parsed.transactions.len(), 1);
+    let tx = &parsed.transactions[0];
+    assert_eq!(tx.folio_no, "11517224 / 19");
+    assert_eq!(tx.scheme_code, Some(118989));
+    assert_eq!(tx.tx_type, "SIP");
+    assert!((tx.gross_amount - 5000.00).abs() < 1e-6);
+    assert!((tx.stamp_duty - 0.25).abs() < 1e-6);
+    assert!((tx.net_amount - 4999.75).abs() < 1e-6);
+}
+
+#[test]
+fn test_casparser_stt_pairing_reversals_and_zsip_filtering() {
+    let json = r#"{"statement_period":{"from":"01/01/2026","to":"31/03/2026"},"investor_info":{"name":"TEST USER"},"folios":[{"folio":"778899","amc":"SBI Mutual Fund","PAN":"AAAAA0000A","KYC":"OK","PANKYC":"OK","schemes":[{"scheme":"SBI Small Cap Fund - Direct Growth","isin":"INF200K01T51","amfi":"125497","type":"EQUITY","transactions":[{"date":"10-Jan-2026","description":"Zero Balance SIP","amount":0,"units":0,"nav":0,"type":"MISC"},{"date":"15-Jan-2026","description":"SIP Purchase","amount":5000.0,"units":25.0,"nav":200.0,"type":"PURCHASE_SIP"},{"date":"18-Jan-2026","description":"Payment not received - NACH return","amount":-5000.0,"units":-25.0,"nav":200.0,"type":"REDEMPTION"},{"date":"20-Feb-2026","description":"Redemption","amount":-10000.0,"units":-45.0,"nav":222.2222,"type":"REDEMPTION"},{"date":"20-Feb-2026","description":"STT Paid","amount":1.0,"units":null,"nav":null,"type":"STT_TAX"}]}]}]}"#;
+    let parsed = mf_tracker::cas_ingest::parse_casparser_json(json).unwrap();
+    assert_eq!(parsed.transactions.len(), 3);
+    assert_eq!(parsed.transactions[1].tx_type, "Reversal");
+    assert!((parsed.transactions[2].stt - 1.0).abs() < 1e-6);
+    assert!((parsed.transactions[2].net_amount - (-9999.0)).abs() < 1e-6);
+}

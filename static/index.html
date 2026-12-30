@@ -9,9 +9,10 @@
     <meta name="apple-mobile-web-app-title" content="MF Tracker" />
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/resources/icon-192.png" />
     <title>MF Tracker — Encrypted Portfolio & Tax Analytics</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='bold' fill='white' text-anchor='middle'%3EMF%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="/resources/icon-any.svg" />
+    <link rel="alternate icon" type="image/png" href="/resources/icon-192.png" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
     <script>
@@ -147,9 +148,8 @@
     <header class="hidden md:block sticky top-0 z-30 bg-card/95 backdrop-blur border-b border-border px-3 lg:px-6 xl:px-8 py-1.5">
         <div class="w-full flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-                <div
-                    class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white text-sm">
-                    MF</div>
+                <img src="/resources/icon-any.svg" alt="MF Tracker"
+                    class="w-8 h-8 rounded-lg shrink-0 object-contain" />
                 <div>
                     <h1 class="text-sm sm:text-base font-bold leading-tight">MF Tracker</h1>
                     <p id="headerStatus" class="text-[11px] text-emerald-400 hidden">Encrypted Vault Unlocked</p>

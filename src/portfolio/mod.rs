@@ -11,6 +11,7 @@ pub use analytics::services::dashboard::calculate_dashboard;
 pub use analytics::services::fifo::PortfolioTxRow;
 pub use analytics::services::history::calculate_portfolio_history;
 pub use analytics::services::nav_lookup::NavSnapshot;
+pub use export::services::xlsx_writer::generate_portfolio_xlsx;
 pub use ledger::backfill_missing_scheme_codes;
 pub use ledger::repository::cas_ledger::DirectPortfolioLedgerProvider;
 pub use ledger::repository::scheme_linker::DirectPortfolioMaintProvider;

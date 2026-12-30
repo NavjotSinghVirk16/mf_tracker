@@ -101,3 +101,21 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_app_state_sessions_and_startup_ready_flag() {
+    let empty_nav = nav_sync::init_db(":memory:").unwrap();
+    let st = AppState::new("/tmp/mf_st_1".into(), "/tmp/mf_st_1/n.db".into(), empty_nav, rusqlite::Connection::open_in_memory().unwrap());
+    assert!(!st.is_startup_ready());
+    assert!(Arc::ptr_eq(&st.nav_db, &st.sync_coordinator.nav_db));
+    let tok = st.create_session("navjot".into(), rusqlite::Connection::open_in_memory().unwrap());
+    assert_eq!(tok.len(), 64);
+    assert_eq!(st.get_session(&tok).unwrap().0, "navjot");
+    st.remove_session(&tok);
+    assert!(st.get_session(&tok).is_none());
+
+    let mut seeded = nav_sync::init_db(":memory:").unwrap();
+    nav_sync::upsert_nav_batch(&mut seeded, &[(122639, "INF879O01027".into(), String::new(), "PPFAS".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())], &[(122639, "2026-12-20".into(), 96.44, None, None)]).unwrap();
+    let st2 = AppState::new("/tmp/mf_st_2".into(), "/tmp/mf_st_2/n.db".into(), seeded, rusqlite::Connection::open_in_memory().unwrap());
+    assert!(st2.is_startup_ready());
+}
