@@ -135,6 +135,9 @@ pub struct CasUnreconciledHolding {
 pub struct CasImportHistoryItem {
     pub id: i64,
     pub file_name: String,
+    pub investor_name: String,
+    pub investor_email: String,
+    pub investor_pan: String,
     pub statement_from: String,
     pub statement_to: String,
     pub inserted_count: i64,
@@ -166,6 +169,8 @@ pub trait PortfolioLedgerProvider: Send + Sync {
         &self,
         port_conn: &mut Connection,
         file_name: &str,
+        investor_name: &str,
+        investor_email: &str,
         statement_from: &str,
         statement_to: &str,
         raw_pdf_bytes: &[u8],

@@ -197,6 +197,11 @@ export async function loadCasImportHistory() {
     renderCasImportHistory();
 }
 
+function truncateFileName20(rawName) {
+    const s = String(rawName || '');
+    return s.length > 20 ? `${s.slice(0, 17)}...` : s;
+}
+
 export function renderCasImportHistory() {
     const listEl = document.getElementById('casHistoryList');
     if (!listEl) return;
@@ -213,25 +218,32 @@ export function renderCasImportHistory() {
         <table class="w-full text-left text-xs whitespace-nowrap">
             <thead class="bg-bg text-slate-400 border-b border-border">
                 <tr>
-                    <th class="px-3.5 py-2.5">Statement File</th>
+                    <th class="px-3.5 py-2.5">Investor</th>
                     <th class="px-3.5 py-2.5">Period Covered</th>
-                    <th class="px-3.5 py-2.5">Linked Txns</th>
                     <th class="px-3.5 py-2.5">Imported</th>
+                    <th class="px-3.5 py-2.5">Statement File</th>
+                    <th class="px-3.5 py-2.5">Linked Txns</th>
                     <th class="px-3.5 py-2.5 text-right">Action</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-border/60">${items.map(c => `<tr>
-                <td class="px-3.5 py-2.5 font-semibold text-slate-200">${escHtml(c.file_name || `CAS Import #${c.id}`)}</td>
+            <tbody class="divide-y divide-border/60">${items.map(c => {
+                const fullFile = c.file_name || `CAS Import #${c.id}`;
+                const shortFile = truncateFileName20(fullFile);
+                const subMeta = [c.investor_pan, c.investor_email].filter(Boolean).join(' • ');
+                return `<tr>
+                <td class="px-3.5 py-2.5"><div class="font-semibold text-slate-100">${escHtml(c.investor_name || 'Unknown Investor')}</div>${subMeta ? `<div class="text-[10px] text-slate-400 font-mono">${escHtml(subMeta)}</div>` : ''}</td>
                 <td class="px-3.5 py-2.5 font-mono text-[11px] text-slate-300">${escHtml(c.statement_from)} → ${escHtml(c.statement_to)}</td>
-                <td class="px-3.5 py-2.5"><b>${c.active_tx_count}</b> linked <span class="text-slate-500">(${c.skipped_count} dup)</span></td>
                 <td class="px-3.5 py-2.5 text-slate-400">${escHtml(formatUtcToLocal(c.imported_at))}</td>
+                <td class="px-3.5 py-2.5 font-mono text-[11px] text-slate-300" title="${escHtml(fullFile)}">${escHtml(shortFile)}</td>
+                <td class="px-3.5 py-2.5"><b>${c.active_tx_count}</b> linked <span class="text-slate-500">(${c.skipped_count} dup)</span></td>
                 <td class="px-3.5 py-2.5 text-right">
-                    <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(c.file_name || `Import #${c.id}`)}')"
+                    <button type="button" onclick="undoSpecificCasImport(${c.id}, '${escHtml(fullFile)}')"
                         class="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium">
                         Undo Import
                     </button>
                 </td>
-            </tr>`).join('')}</tbody>
+            </tr>`;
+            }).join('')}</tbody>
         </table>
     </div>`;
 }

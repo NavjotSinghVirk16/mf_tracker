@@ -117,6 +117,8 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         &self,
         port_conn: &mut Connection,
         file_name: &str,
+        investor_name: &str,
+        investor_email: &str,
         statement_from: &str,
         statement_to: &str,
         raw_pdf_bytes: &[u8],
@@ -125,12 +127,16 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         let mut fh = Sha256::new();
         fh.update(raw_pdf_bytes);
         let file_hash = hex::encode(fh.finalize());
+        let inv_name = if investor_name.trim().is_empty() {
+            transactions.iter().map(|t| t.investor_name.trim()).find(|s| !s.is_empty()).unwrap_or("")
+        } else { investor_name.trim() };
+        let inv_pan = transactions.iter().map(|t| t.pan.trim().to_uppercase()).find(|s| !s.is_empty()).unwrap_or_default();
         let tx = port_conn.transaction().map_err(|e| format!("Failed starting portfolio tx: {e}"))?;
         let (mut inserted_count, mut skipped_duplicates) = (0usize, 0usize);
         let mut occ_map: HashMap<String, usize> = HashMap::new();
         tx.execute(
-            "INSERT INTO cas_imports (file_name, statement_from, statement_to, file_hash, inserted_count, skipped_count) VALUES (?1,?2,?3,?4,0,0)",
-            params![file_name.trim(), statement_from, statement_to, file_hash],
+            "INSERT INTO cas_imports (file_name, investor_name, investor_email, investor_pan, statement_from, statement_to, file_hash, inserted_count, skipped_count) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0)",
+            params![file_name.trim(), inv_name, investor_email.trim(), inv_pan, statement_from, statement_to, file_hash],
         ).map_err(|e| format!("Failed creating cas_imports row: {e}"))?;
         let import_id = tx.last_insert_rowid();
         {
@@ -202,12 +208,13 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
     fn list_cas_imports(&self, port_conn: &Connection, limit: usize) -> Result<Vec<CasImportHistoryItem>, String> {
         let lim = limit.max(1) as i64;
         let mut stmt = port_conn.prepare(
-            "SELECT c.id, c.file_name, c.statement_from, c.statement_to, c.inserted_count, c.skipped_count, (SELECT COUNT(*) FROM transactions t WHERE t.cas_import_id = c.id), c.imported_at FROM cas_imports c ORDER BY c.id DESC LIMIT ?1"
+            "SELECT c.id, c.file_name, c.investor_name, c.investor_email, c.investor_pan, c.statement_from, c.statement_to, c.inserted_count, c.skipped_count, (SELECT COUNT(*) FROM transactions t WHERE t.cas_import_id = c.id), c.imported_at FROM cas_imports c ORDER BY c.id DESC LIMIT ?1"
         ).map_err(|e| e.to_string())?;
         let rows = stmt.query_map(params![lim], |r| {
             Ok(CasImportHistoryItem {
-                id: r.get(0)?, file_name: r.get(1)?, statement_from: r.get(2)?, statement_to: r.get(3)?,
-                inserted_count: r.get(4)?, skipped_count: r.get(5)?, active_tx_count: r.get(6)?, imported_at: r.get(7)?,
+                id: r.get(0)?, file_name: r.get(1)?, investor_name: r.get(2)?, investor_email: r.get(3)?, investor_pan: r.get(4)?,
+                statement_from: r.get(5)?, statement_to: r.get(6)?, inserted_count: r.get(7)?, skipped_count: r.get(8)?,
+                active_tx_count: r.get(9)?, imported_at: r.get(10)?,
             })
         }).map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())

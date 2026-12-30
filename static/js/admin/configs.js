@@ -73,7 +73,8 @@ function renderFieldControl(mod, f, disableReason) {
         const step = f.kind === 'float' ? 'step="any"' : '';
         inputHtml = `<input id="${id}" type="${typ}" ${step} value="${escHtml(activeVal ?? '')}" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}')" class="w-full sm:w-64 px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100" />`;
     }
-    return `<div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${dimCls}"><div class="flex flex-wrap items-center gap-1.5 min-w-0"><span id="cfgLbl_${mod}_${f.key}" class="${titleCls}">${escHtml(f.label)}</span><code class="text-[10px] text-slate-400">${escHtml(f.key)}</code><span class="text-[10px] text-slate-500">Default: <code>${escHtml(JSON.stringify(f.default_value))}</code></span>${lockBadge}</div><div class="shrink-0">${inputHtml}</div></div>`;
+    const rowLayout = f.kind === 'bool' ? 'flex-row items-center justify-between gap-3' : 'flex-col sm:flex-row sm:items-center justify-between gap-2';
+    return `<div class="py-2.5 flex ${rowLayout} ${dimCls}"><div class="space-y-0.5 min-w-0"><div id="cfgLbl_${mod}_${f.key}" class="${titleCls}">${escHtml(f.label)}</div><div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400"><span>Default: <code class="text-slate-300">${escHtml(JSON.stringify(f.default_value))}</code></span>${lockBadge}</div><div class="text-[10px] text-slate-500 font-mono">${escHtml(f.key)}</div></div><div class="shrink-0">${inputHtml}</div></div>`;
 }
 
 export function onConfigFieldPreview(mod, key) {

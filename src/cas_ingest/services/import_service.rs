@@ -128,7 +128,16 @@ pub fn process_and_import_cams_pdf(
         }
     }
 
-    let summary = ledger_provider.import_cas_batch(portfolio_conn, file_name, &min_date, &max_date, pdf_bytes, &enriched_inputs)?;
+    let summary = ledger_provider.import_cas_batch(
+        portfolio_conn,
+        file_name,
+        &parsed_stmt.investor_name,
+        &parsed_stmt.investor_email,
+        &min_date,
+        &max_date,
+        pdf_bytes,
+        &enriched_inputs,
+    )?;
     Ok(CasImportOutcome::Imported(CasImportReport { summary, statement_from: min_date, parse_warnings: parsed_stmt.parse_warnings, scheme_meta: parsed_stmt.scheme_meta }))
 }
 

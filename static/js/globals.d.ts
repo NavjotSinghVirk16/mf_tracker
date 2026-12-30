@@ -10,6 +10,7 @@ interface HTMLElement {
     disabled?: boolean;
     required?: boolean;
     type?: string;
+    href?: string;
     placeholder?: string;
     autocomplete?: string;
     files?: FileList | null;

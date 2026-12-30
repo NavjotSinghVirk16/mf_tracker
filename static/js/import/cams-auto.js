@@ -7,6 +7,52 @@ let pollCountdownTimer = null;
 let pollTargetMs = null;
 let hasSavedCasPdfPassword = false;
 
+const IMAP_PROVIDERS = {
+    gmail: { host: 'imap.gmail.com', port: 993, domains: ['gmail.com', 'googlemail.com'], url: 'https://myaccount.google.com/apppasswords', linkText: 'Google App Password ↗', note: 'Enable 2-Step Verification and generate a 16-character Google App Password.' },
+    yahoo: { host: 'imap.mail.yahoo.com', port: 993, domains: ['yahoo.com', 'yahoo.co.in', 'ymail.com'], url: 'https://login.yahoo.com/myaccount/security', linkText: 'Yahoo App Password ↗', note: 'Open Yahoo Account Security -> Generate app password.' },
+    outlook: { host: 'outlook.office365.com', port: 993, domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'], url: 'https://account.live.com/proofs/manage/additional', linkText: 'Microsoft Security / OAuth Info ↗', note: 'Note: Microsoft personal Outlook/Live accounts require OAuth2 (Modern Auth) and block basic IMAP passwords; consider forwarding CAMS emails to Gmail/Zoho or using Microsoft 365 with IMAP enabled.' },
+    zoho: { host: 'imap.zoho.in', port: 993, domains: ['zoho.com', 'zoho.in', 'zohomail.in'], url: 'https://accounts.zoho.in/home#security/security_pwd', linkText: 'Zoho App Password ↗', note: 'Enable IMAP in Zoho Mail settings; if 2FA is active, generate an Application-Specific Password.' },
+    icloud: { host: 'imap.mail.me.com', port: 993, domains: ['icloud.com', 'me.com', 'mac.com'], url: 'https://account.apple.com/account/manage', linkText: 'Apple App-Specific Password ↗', note: 'Sign in to Apple Account -> Sign-In and Security -> App-Specific Passwords.' },
+    aol: { host: 'imap.aol.com', port: 993, domains: ['aol.com'], url: 'https://login.aol.com/myaccount/security', linkText: 'AOL App Password ↗', note: 'Open AOL Account Security -> Generate app password.' },
+    rediff: { host: 'imap.rediffmailpro.com', port: 993, domains: ['rediffmail.com', 'rediff.com'], url: 'https://mail.rediff.com', linkText: 'Rediffmail Settings ↗', note: 'Use your Rediffmail password (requires Rediffmail Pro / POP-IMAP access enabled).' },
+    custom: { host: '', port: 993, domains: [], url: '', linkText: '', note: 'Enter your mail server IMAP hostname, TLS port (usually 993), and mailbox or app password.' },
+};
+
+
+
+
+function syncProviderUi(key) {
+    const p = IMAP_PROVIDERS[key] || IMAP_PROVIDERS.custom;
+    const sel = document.getElementById('camsProviderPreset');
+    if (sel) sel.value = key;
+    const lnk = document.getElementById('camsProviderHelpLink');
+    if (lnk) {
+        lnk.classList.toggle('hidden', !p.url);
+        if (p.url) { lnk.href = p.url; lnk.textContent = p.linkText; }
+    }
+    const hint = document.getElementById('camsProviderHintBox');
+    if (hint) {
+        const aHtml = p.url ? `<a href="${p.url}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline font-semibold shrink-0">${p.linkText}</a>` : '';
+        hint.innerHTML = `<span>${escHtml(p.note)}</span>${aHtml}`;
+    }
+}
+
+export function applyImapProviderPreset(key) {
+    const p = IMAP_PROVIDERS[key] || IMAP_PROVIDERS.custom;
+    const hEl = document.getElementById('camsImapHost');
+    const pEl = document.getElementById('camsImapPort');
+    if (hEl && p.host) hEl.value = p.host;
+    if (pEl && p.port) pEl.value = p.port;
+    syncProviderUi(key);
+}
+
+export function onImapEmailChange(email) {
+    const dom = (email || '').trim().toLowerCase().split('@')[1] || '';
+    if (!dom) return;
+    const found = Object.entries(IMAP_PROVIDERS).find(([, v]) => v.domains.includes(dom));
+    if (found) applyImapProviderPreset(found[0]);
+}
+
 function formatDurationCompact(totalSecs) {
     const s = Math.max(0, Math.floor(totalSecs));
     const hrs = Math.floor(s / 3600);
@@ -133,9 +179,12 @@ export async function loadCamsAutoSettings() {
         document.getElementById('camsAutoEnabled').checked = Boolean(d.enabled);
     }
     syncCamsAutoBadge();
-    document.getElementById('camsImapHost').value = d.imap_host || '';
+    const hostVal = d.imap_host || '';
+    const matchedKey = Object.entries(IMAP_PROVIDERS).find(([, v]) => v.host && v.host.toLowerCase() === hostVal.toLowerCase())?.[0] || (hostVal ? 'custom' : 'gmail');
+    document.getElementById('camsImapHost').value = hostVal;
     document.getElementById('camsImapPort').value = d.imap_port || '';
     document.getElementById('camsImapUser').value = d.imap_username || dbEmail;
+    syncProviderUi(matchedKey);
     document.getElementById('camsImapMailbox').value = d.imap_mailbox || '';
     document.getElementById('camsUnseenOnly').checked = d.unseen_only !== false;
     document.getElementById('camsMaxEmails').value = d.max_emails_to_fetch || 1;

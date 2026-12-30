@@ -5,6 +5,9 @@
 CREATE TABLE IF NOT EXISTS cas_imports (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     file_name           TEXT NOT NULL DEFAULT '',
+    investor_name       TEXT NOT NULL DEFAULT '',
+    investor_email      TEXT NOT NULL DEFAULT '',
+    investor_pan        TEXT NOT NULL DEFAULT '',
     statement_from      TEXT NOT NULL,
     statement_to        TEXT NOT NULL,
     file_hash           TEXT NOT NULL,

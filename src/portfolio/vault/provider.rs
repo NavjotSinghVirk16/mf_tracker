@@ -22,6 +22,9 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(db_path: P, hex_key: &str) -> Resu
     for (tbl, col, ddl) in [
         ("transactions", "cas_import_id", "ALTER TABLE transactions ADD COLUMN cas_import_id INTEGER;"),
         ("cas_imports", "file_name", "ALTER TABLE cas_imports ADD COLUMN file_name TEXT NOT NULL DEFAULT '';"),
+        ("cas_imports", "investor_name", "ALTER TABLE cas_imports ADD COLUMN investor_name TEXT NOT NULL DEFAULT '';"),
+        ("cas_imports", "investor_email", "ALTER TABLE cas_imports ADD COLUMN investor_email TEXT NOT NULL DEFAULT '';"),
+        ("cas_imports", "investor_pan", "ALTER TABLE cas_imports ADD COLUMN investor_pan TEXT NOT NULL DEFAULT '';"),
     ] {
         let mut st = conn.prepare(&format!("PRAGMA table_info({tbl});")).map_err(|e| e.to_string())?;
         let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();

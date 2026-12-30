@@ -34,13 +34,13 @@ fn test_cas_deduplication_same_day_occurrences_and_undo() {
         sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(25.0)),
         sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(50.0)),
     ];
-    let s1 = ledger.import_cas_batch(&mut conn, "jan.pdf", "2026-01-01", "2026-01-31", b"pdf1", &batch1).unwrap();
+    let s1 = ledger.import_cas_batch(&mut conn, "jan.pdf", "NAVJOT SINGH", "n@t.com", "2026-01-01", "2026-01-31", b"pdf1", &batch1).unwrap();
     assert_eq!(s1.inserted_count, 2);
     assert_eq!(s1.skipped_duplicates, 0);
 
     let mut batch2 = batch1;
     batch2.push(sample_cas_tx("2026-02-10", 30.0, 6000.0, Some(75.0)));
-    let s2 = ledger.import_cas_batch(&mut conn, "feb.pdf", "2026-01-01", "2026-02-28", b"pdf2", &batch2).unwrap();
+    let s2 = ledger.import_cas_batch(&mut conn, "feb.pdf", "NAVJOT SINGH", "n@t.com", "2026-01-01", "2026-02-28", b"pdf2", &batch2).unwrap();
     assert_eq!(s2.inserted_count, 1);
     assert_eq!(s2.skipped_duplicates, 2);
 
@@ -65,7 +65,7 @@ fn test_cas_identity_mismatch_guard() {
     let ledger = DirectPortfolioLedgerProvider;
 
     let batch = vec![sample_cas_tx("2026-01-10", 25.0, 5000.0, Some(25.0))];
-    ledger.import_cas_batch(&mut conn, "a.pdf", "2026-01-01", "2026-01-31", b"pdf", &batch).unwrap();
+    ledger.import_cas_batch(&mut conn, "a.pdf", "NAVJOT SINGH", "n@example.com", "2026-01-01", "2026-01-31", b"pdf", &batch).unwrap();
 
     let ok = ledger.detect_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "NAVJOT   SINGH", "n@example.com", &["abcde1234f".into()]);
     assert!(ok.is_empty());
@@ -171,7 +171,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     let mut fixed = partial_rows;
     fixed[1].folio_no = "F99".into();
     fixed[1].isin = "INF879O01027".into();
-    ledger.import_cas_batch(&mut conn, "fy26.pdf", "2026-04-01", "2026-12-21", b"p1", &fixed).unwrap();
+    ledger.import_cas_batch(&mut conn, "fy26.pdf", "USER", "", "2026-04-01", "2026-12-21", b"p1", &fixed).unwrap();
 
     let txs = mf_tracker::portfolio::PortfolioTxRow {
         folio_no: "F99".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
@@ -189,7 +189,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     let mut hist_tx = sample_cas_tx("2025-06-10", 40.0, 4000.0, Some(40.0));
     hist_tx.folio_no = "F99".into();
     hist_tx.isin = "INF879O01027".into();
-    ledger.import_cas_batch(&mut conn, "hist.pdf", "2025-01-01", "2026-03-31", b"p2", &[hist_tx]).unwrap();
+    ledger.import_cas_batch(&mut conn, "hist.pdf", "USER", "", "2025-01-01", "2026-03-31", b"p2", &[hist_tx]).unwrap();
 
     let ob_left: i64 = conn.query_row("SELECT COUNT(*) FROM transactions WHERE tx_type = 'OPENING_BALANCE'", [], |r| r.get(0)).unwrap();
     assert_eq!(ob_left, 0, "OPENING_BALANCE must be auto-deleted once real prior history is imported");
