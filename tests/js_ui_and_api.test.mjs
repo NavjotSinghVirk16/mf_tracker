@@ -31,7 +31,6 @@ test('apiFetch: attaches Bearer token, X-Portfolio-Owner header, and triggers lo
     assert.equal(loggedOut, true);
     state.viewingOwner = '';
 });
-
 test('multi-select: renders single & multi selection labels and clear button', () => {
     const dom = new Map([
         ['list', { innerHTML: '' }],
@@ -59,7 +58,6 @@ test('multi-select: renders single & multi selection labels and clear button', (
     assert.equal(dom.get('lbl').textContent, 'Weekly');
     assert.ok(dom.get('list').innerHTML.includes('✓'));
 });
-
 test('ui-spinner & toast: preserves idle button HTML and caps toast stack at 2', () => {
     const classes = new Set();
     const btn = {
@@ -96,7 +94,6 @@ test('ui-spinner & toast: preserves idle button HTML and caps toast stack at 2',
     showAppToast('Msg 3', 'warn');
     assert.equal(host.children.length, 2);
 });
-
 test('cams-auto: toggles Request New CAS button from /api/browser/status and submits CAS request', async () => {
     const mkClasses = (init = []) => {
         const set = new Set(init);
@@ -110,8 +107,8 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     const mkEl = (extra = {}) => ({ value: '', textContent: '', innerHTML: '', className: '', checked: false, dataset: {}, classList: mkClasses(['hidden']), ...extra });
     const els = new Map([
         ['btnRequestCamsCas', mkEl()], ['btnToggleCamsDrawer', mkEl()], ['camsAutomationDrawer', mkEl()],
-        ['camsAutoReqIntervalWrap', mkEl()],
-        ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl({ value: 'https://gmail.com' })], ['camsImapPort', mkEl()],
+        ['camsAutoReqIntervalWrap', mkEl()], ['camsReqIntervalDays', mkEl({ value: '7' })], ['camsAutoGenToggle', mkEl()],
+        ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl()], ['camsImapPort', mkEl()],
         ['camsImapUser', mkEl({ value: 'navjot@example.com' })], ['camsImapMailbox', mkEl()],
         ['camsUnseenOnly', mkEl()], ['camsMaxEmails', mkEl({ value: '1' })], ['camsSubjectFilter', mkEl()],
         ['camsPanInput', mkEl({ value: 'abcde1234f' })], ['camsAppPwd', mkEl()],
@@ -123,7 +120,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     let postedCasBody = null;
     globalThis.fetch = async (url, opts = {}) => {
         if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
-            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'https://gmail.com', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F' }) };
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'localhost', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F' }) };
         }
         if (url === '/api/browser/status') {
             return { ok: true, status: 200, json: async () => ({ enabled: true, mode: 'host' }) };
@@ -137,7 +134,6 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
         }
         return { ok: false, status: 404, json: async () => ({}) };
     };
-
     const { loadCamsAutoSettings, triggerCamsCasRequest } = await import('../static/js/import/index.js');
     await loadCamsAutoSettings();
     assert.equal(els.get('btnRequestCamsCas').classList.contains('hidden'), false);
@@ -148,11 +144,10 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     assert.equal(postedCasBody.pdf_password, 'MyCasPwd1!');
     assert.ok(els.get('camsAutoStatusBox').textContent.includes('CAS request submitted'));
 
-    // Also verify blank input works when has_cas_pdf_password is true
     els.get('camsPdfPwd').value = '';
     globalThis.fetch = async (url, opts = {}) => {
         if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
-            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'https://gmail.com', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'localhost', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
         }
         if (url === '/api/browser/status') return { ok: true, status: 200, json: async () => ({ enabled: true }) };
         if ((url === '/api/cams-auto/settings' || url === '/api/browser/schedule') && opts.method === 'POST') return { ok: true, status: 200, text: async () => '{}' };
@@ -167,7 +162,6 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     assert.equal(postedCasBody.pdf_password, '');
     assert.ok(els.get('camsAutoStatusBox').textContent.includes('saved password'));
 });
-
 // ============================================================================
 // CRITICAL BUSINESS LOGIC INVARIANT — DO NOT WEAKEN OR MODIFY ASSERTIONS
 // Guards CAS import "Only with Transactions" filter & red circular info badge.
@@ -202,7 +196,6 @@ test('CRITICAL INVARIANT: import history filter and red circular info badge', as
     const badge = partialInfoBadge('Missing prior CAS');
     assert.ok(badge.includes('bg-rose-500/20') && badge.includes('>!<') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
 });
-
 test('transactions & tax-lots: display gross out-of-pocket amount and individual tax details', async () => {
     const els = new Map([
         ['txExplorerList', { innerHTML: '' }],
@@ -242,7 +235,6 @@ test('transactions & tax-lots: display gross out-of-pocket amount and individual
     assert.ok(lotHtml.includes('10,000.00'), 'Gross sale value must be headline figure');
     assert.ok(lotHtml.includes('STT: ₹1.00') && lotHtml.includes('9,999.00'), 'STT & net payout must appear in details');
 });
-
 test('HTML inline event handlers all exist on window in static/js/main.js', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');

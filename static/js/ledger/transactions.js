@@ -3,7 +3,7 @@ import { TX_SORT_METRICS, ALPHA_TX_METRICS, sortTxItems, sortTxGroups, buildAmcT
 import { setTxCrudRows } from './tx-crud.js';
 
 let txRows = [];
-let txDays = null;
+let txDays = 'MTD';
 let txTypeFilter = 'all';
 let expandedTxKeys = new Set();
 let lastRenderedGroupKeys = [];
@@ -54,6 +54,17 @@ function classifyTx(t) {
     return 'other';
 }
 
+function resolvePresetStartDate(preset) {
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    if (preset === '1W') return iso(new Date(y, m, d - ((now.getDay() + 6) % 7)));
+    if (preset === 'MTD') return iso(new Date(y, m, 1));
+    if (preset === 'QTD') return iso(new Date(y, Math.floor(m / 3) * 3, 1));
+    if (preset === 'YTD') return iso(new Date(y, 0, 1));
+    return null;
+}
+
 export function setTxPeriod(days) {
     txDays = days;
     document.getElementById('txFromDate').value = '';
@@ -79,7 +90,9 @@ export async function loadTransactionsExplorer() {
         if (from) params.set('from', from);
         if (to) params.set('to', to);
     } else if (txDays !== null) {
-        params.set('days', txDays);
+        const presetFrom = resolvePresetStartDate(String(txDays));
+        if (presetFrom) params.set('from', presetFrom);
+        else params.set('days', txDays);
     }
 
     const res = await apiFetch(`/api/transactions?${params.toString()}`);
