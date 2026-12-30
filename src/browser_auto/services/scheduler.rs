@@ -7,7 +7,7 @@ use std::time::Duration;
 use tracing::{error, info};
 
 pub fn is_schedule_due_at(rec: &BrowserScheduleRecord, now_utc: DateTime<Utc>, ist_hour: u32, ist_minute: u32) -> bool {
-    if rec.interval_days == 0 { return false; }
+    if !rec.enabled || rec.interval_days == 0 { return false; }
     let Some(last_str) = rec.last_requested_at.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return true; // 1st run is immediate
     };

@@ -111,7 +111,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     const els = new Map([
         ['btnRequestCamsCas', mkEl()], ['btnToggleCamsDrawer', mkEl()], ['camsAutomationDrawer', mkEl()],
         ['camsAutoReqIntervalWrap', mkEl()],
-        ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl()], ['camsImapPort', mkEl()],
+        ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl({ value: 'https://gmail.com' })], ['camsImapPort', mkEl()],
         ['camsImapUser', mkEl({ value: 'navjot@example.com' })], ['camsImapMailbox', mkEl()],
         ['camsUnseenOnly', mkEl()], ['camsMaxEmails', mkEl({ value: '1' })], ['camsSubjectFilter', mkEl()],
         ['camsPanInput', mkEl({ value: 'abcde1234f' })], ['camsAppPwd', mkEl()],
@@ -123,7 +123,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     let postedCasBody = null;
     globalThis.fetch = async (url, opts = {}) => {
         if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
-            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_username: 'navjot@example.com', cams_pan: 'ABCDE1234F' }) };
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'https://gmail.com', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F' }) };
         }
         if (url === '/api/browser/status') {
             return { ok: true, status: 200, json: async () => ({ enabled: true, mode: 'host' }) };
@@ -152,7 +152,7 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     els.get('camsPdfPwd').value = '';
     globalThis.fetch = async (url, opts = {}) => {
         if (url === '/api/cams-auto/settings' && (!opts.method || opts.method === 'GET')) {
-            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_username: 'navjot@example.com', cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
+            return { ok: true, status: 200, json: async () => ({ server_auto_enabled: true, enabled: false, imap_host: 'https://gmail.com', imap_username: 'navjot@example.com', has_imap_app_password: true, cams_pan: 'ABCDE1234F', has_cas_pdf_password: true }) };
         }
         if (url === '/api/browser/status') return { ok: true, status: 200, json: async () => ({ enabled: true }) };
         if ((url === '/api/cams-auto/settings' || url === '/api/browser/schedule') && opts.method === 'POST') return { ok: true, status: 200, text: async () => '{}' };

@@ -6,15 +6,27 @@ import { setButtonBusy, showBoxSpinner } from '../core/index.js';
 let pollCountdownTimer = null;
 let pollTargetMs = null;
 let hasSavedCasPdfPassword = false;
+let hasSavedImapAppPassword = false;
 let portalBackendAvailable = false;
+let lastNonZeroReqDays = 7;
+let rememberedAutoGenOn = false;
+
+function isImapReady() {
+    const email = (document.getElementById('camsImapUser')?.value || '').trim();
+    const host = (document.getElementById('camsImapHost')?.value || '').trim();
+    const typedPwd = (document.getElementById('camsAppPwd')?.value || '').trim();
+    return Boolean(email && host && (hasSavedImapAppPassword || typedPwd));
+}
 
 export function onAutoGenToggleChange(checked) {
+    rememberedAutoGenOn = Boolean(checked);
     const daysEl = document.getElementById('camsReqIntervalDays');
-    if (daysEl && !daysEl.disabled) {
-        if (checked && (parseInt(daysEl.value, 10) || 0) <= 0) daysEl.value = 7;
-        if (!checked) daysEl.value = 0;
+    if (daysEl) {
+        const cur = parseInt(daysEl.value, 10) || 0;
+        if (cur > 0) lastNonZeroReqDays = cur;
+        if (checked && cur <= 0) daysEl.value = lastNonZeroReqDays;
     }
-    syncCamsAutoBadge();
+    syncCamsAutoBadge(checked);
 }
 
 const IMAP_PROVIDERS = {
@@ -117,11 +129,23 @@ function startPollCountdown(autoEnabled, serverAllowed, nextInSecs, intervalSecs
     pollCountdownTimer = setInterval(tick, 1000);
 }
 
-export function syncCamsAutoBadge() {
+export function syncCamsAutoBadge(explicitAutoGen) {
     const on = Boolean(document.getElementById('camsAutoEnabled')?.checked);
-    const reqDays = Math.max(0, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || 0);
+    const imapOk = isImapReady();
+    const canAutoReq = portalBackendAvailable && imapOk && on;
+    const daysEl = document.getElementById('camsReqIntervalDays');
     const autoGenChk = document.getElementById('camsAutoGenToggle');
-    if (autoGenChk && portalBackendAvailable) autoGenChk.checked = reqDays > 0;
+    const rawDays = Math.max(0, parseInt(daysEl?.value, 10) || 0);
+    if (rawDays > 0) lastNonZeroReqDays = rawDays;
+    const wantOn = typeof explicitAutoGen === 'boolean' ? explicitAutoGen : rememberedAutoGenOn;
+    if (autoGenChk) { autoGenChk.disabled = !canAutoReq; autoGenChk.checked = canAutoReq && wantOn && rawDays > 0; }
+    if (daysEl) daysEl.disabled = !(canAutoReq && autoGenChk?.checked);
+    const reqDays = (canAutoReq && autoGenChk?.checked) ? rawDays : 0;
+    const tag = document.getElementById('camsPortalUnavailTag');
+    if (tag) {
+        tag.classList.toggle('hidden', canAutoReq);
+        tag.textContent = !portalBackendAvailable ? 'Not yet available' : (!imapOk ? 'Setup IMAP below first' : 'Enable Auto-Scan first');
+    }
     const pollPill = document.getElementById('camsPollStatusPill');
     if (pollPill) {
         pollPill.textContent = on ? 'Poll: ON' : 'Poll: OFF';
@@ -129,8 +153,8 @@ export function syncCamsAutoBadge() {
     }
     const portalPill = document.getElementById('camsPortalStatusPill');
     if (portalPill) {
-        portalPill.textContent = !portalBackendAvailable ? 'Portal: N/A' : (reqDays > 0 ? `Portal: ${reqDays}d` : 'Portal: OFF');
-        portalPill.className = !portalBackendAvailable ? 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-border text-[10px] font-semibold' : (reqDays > 0 ? 'px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold' : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold');
+        portalPill.textContent = !portalBackendAvailable ? 'Portal: N/A' : (!imapOk ? 'Portal: Need IMAP' : (reqDays > 0 ? `Portal: ${reqDays}d` : 'Portal: OFF'));
+        portalPill.className = !canAutoReq ? 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-border text-[10px] font-semibold' : (reqDays > 0 ? 'px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-semibold' : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold');
     }
     const pipeBadge = document.getElementById('pipePollBadge');
     if (pipeBadge) {
@@ -177,11 +201,14 @@ export async function loadCamsAutoSettings() {
         stripEl.classList.toggle('md:grid-cols-3', reqEnabled);
         stripEl.classList.toggle('md:grid-cols-2', !reqEnabled);
     }
-    const ivDays = reqEnabled ? (bSched.interval_days ?? 0) : 0;
+    const rawSavedDays = Math.max(0, bSched.interval_days ?? 0);
+    if (rawSavedDays > 0) lastNonZeroReqDays = rawSavedDays;
+    rememberedAutoGenOn = reqEnabled && (bSched.enabled ?? (rawSavedDays > 0)) && rawSavedDays > 0;
+    const ivDays = rememberedAutoGenOn ? rawSavedDays : 0;
     const reqDaysEl = document.getElementById('camsReqIntervalDays');
-    if (reqDaysEl) { reqDaysEl.value = ivDays; reqDaysEl.disabled = !reqEnabled; }
+    if (reqDaysEl) reqDaysEl.value = rawSavedDays > 0 ? rawSavedDays : lastNonZeroReqDays;
     const autoGenChk = document.getElementById('camsAutoGenToggle');
-    if (autoGenChk) { autoGenChk.disabled = !reqEnabled; autoGenChk.checked = reqEnabled && ivDays > 0; }
+    if (autoGenChk) autoGenChk.checked = rememberedAutoGenOn;
     const pipeReqMeta = document.getElementById('pipeReqMeta');
     const pipeReqBadge = document.getElementById('pipeReqBadge');
     if (pipeReqMeta) {
@@ -200,9 +227,10 @@ export async function loadCamsAutoSettings() {
     document.getElementById('camsImapHost').value = hostVal;
     document.getElementById('camsImapPort').value = d.imap_port || '';
     document.getElementById('camsImapUser').value = userVal;
+    hasSavedImapAppPassword = Boolean(d.has_imap_app_password);
     const sumTag = document.getElementById('camsImapSummaryTag');
-    if (sumTag) sumTag.textContent = userVal ? `(${userVal})` : '(Not configured)';
-    if (!d.imap_username) {
+    if (sumTag) sumTag.textContent = hasSavedImapAppPassword ? `(${hostVal || 'Configured'})` : '(Setup required)';
+    if (!hasSavedImapAppPassword) {
         document.getElementById('camsAutomationDrawer')?.classList.remove('hidden');
         const chev = document.getElementById('camsDrawerChevron');
         if (chev) chev.textContent = '▲';
@@ -246,7 +274,8 @@ async function persistCamsSettingsFromForm() {
         cams_pan: document.getElementById('camsPanInput').value.trim().toUpperCase(),
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
     };
-    const reqDays = Math.max(0, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || 0);
+    const autoGenOn = Boolean(document.getElementById('camsAutoGenToggle')?.checked);
+    const savedDaysVal = Math.max(1, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || lastNonZeroReqDays);
     const res = await apiFetch('/api/cams-auto/settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
@@ -254,7 +283,7 @@ async function persistCamsSettingsFromForm() {
     if (portalBackendAvailable) {
         const bRes = await apiFetch('/api/browser/schedule', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ interval_days: reqDays }),
+            body: JSON.stringify({ enabled: autoGenOn, interval_days: savedDaysVal }),
         });
         if (!bRes.ok) throw new Error(await bRes.text() || 'Failed saving CAS request schedule');
     }
@@ -325,6 +354,12 @@ export async function triggerCamsCasRequest() {
     const email = document.getElementById('camsImapUser').value.trim();
     const pan = document.getElementById('camsPanInput').value.trim().toUpperCase();
     const pdf_password = document.getElementById('camsPdfPwd').value.trim();
+    if (!isImapReady()) {
+        box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+        box.textContent = 'Please configure and save your IMAP Server & App Password first so CAS statements can be received.';
+        box.classList.remove('hidden');
+        return;
+    }
     if (!email || pan.length !== 10 || (!pdf_password && !hasSavedCasPdfPassword)) {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = 'Please enter your Email, 10-character PAN, and CAS PDF Password first.';

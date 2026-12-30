@@ -16,8 +16,8 @@ pub async fn get_schedule_handler(auth: AuthenticatedUser) -> Result<Json<crate:
 }
 
 pub async fn save_schedule_handler(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
-    let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&auth.user_id, p.interval_days, p.vault_password.as_deref()).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    if dto.interval_days > 0 && dto.last_requested_at.is_none()
+    let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&auth.user_id, p.enabled, p.interval_days, p.vault_password.as_deref()).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if dto.enabled.unwrap_or(false) && dto.interval_days > 0 && dto.last_requested_at.is_none()
         && let Ok(list) = crate::browser_auto::repository::schedule_store::list_active_schedules()
         && let Some(rec) = list.into_iter().find(|r| r.user_id == auth.user_id)
     {
