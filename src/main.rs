@@ -107,11 +107,22 @@ async fn main() {
         mf_tracker::browser_auto::start_background_browser_scheduler(shared_state.clone()),
     );
 
-    // 6. Configure CORS
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    // 6. Configure CORS (same-origin by default; optional CORS_ORIGIN override)
+    let cors = match std::env::var("CORS_ORIGIN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(origin) if origin == "*" => CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any),
+        Some(origin) => {
+            let origins: Vec<HeaderValue> = origin
+                .split(',')
+                .filter_map(|o| HeaderValue::from_str(o.trim()).ok())
+                .collect();
+            CorsLayer::new().allow_origin(origins).allow_methods(Any).allow_headers(Any)
+        }
+        None => CorsLayer::new().allow_methods(Any).allow_headers(Any),
+    };
 
     let spa_fallback = ServeFile::new(cfg.static_dir.join("index.html"));
     let static_service = ServeDir::new(&cfg.static_dir).not_found_service(spa_fallback);

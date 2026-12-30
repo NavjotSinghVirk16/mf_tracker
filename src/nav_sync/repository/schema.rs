@@ -49,6 +49,13 @@ pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
     if schemes_exists { ensure_scheme_lifecycle_columns(&conn)?; }
     conn.execute_batch(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/001_schema.sql")))?;
     ensure_scheme_lifecycle_columns(&conn)?;
+    let stale_runs = conn.execute(
+        "UPDATE sync_runs SET status = 'failed', error_message = COALESCE(error_message, 'Interrupted by server restart'), finished_at = datetime('now') WHERE status = 'running'",
+        [],
+    )?;
+    if stale_runs > 0 {
+        info!(stale_runs, "Marked interrupted sync_runs rows as failed on startup");
+    }
     info!("AMFI NAV database schema and WAL PRAGMAs ready");
     Ok(conn)
 }

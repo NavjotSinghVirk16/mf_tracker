@@ -18,12 +18,20 @@ fn session_cookie_max_age_secs() -> i64 {
     crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1) as i64 * 3600
 }
 
-fn build_session_cookie(token: &str, max_age_secs: i64) -> String {
-    let name = session_cookie_name();
-    format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}")
+fn is_secure_request(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
 }
 
-pub async fn register(State(state): State<AppState>, Json(payload): Json<RegisterRequest>) -> Response {
+fn build_session_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
+    let name = session_cookie_name();
+    let sec = if secure { "; Secure" } else { "" };
+    format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}{sec}")
+}
+
+pub async fn register(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(payload): Json<RegisterRequest>) -> Response {
     let Some(vault) = state.vault_provider.clone() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
     };
@@ -38,13 +46,13 @@ pub async fn register(State(state): State<AppState>, Json(payload): Json<Registe
         Ok(Ok((clean_id, role, pconn))) => {
             let token = state.create_session(clean_id.clone(), pconn);
             let msg = if role == "admin" { "Administrator account created and encrypted portfolio initialized" } else { "Account created and encrypted portfolio initialized" };
-            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs()))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
+            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Registration worker failed".into() })).into_response(),
     }
 }
-pub async fn login(State(state): State<AppState>, Json(payload): Json<AuthCredentials>) -> Response {
+pub async fn login(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(payload): Json<AuthCredentials>) -> Response {
     let Some(vault) = state.vault_provider.clone() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
     };
@@ -57,19 +65,19 @@ pub async fn login(State(state): State<AppState>, Json(payload): Json<AuthCreden
     match res {
         Ok(Ok((clean_id, role, pconn))) => {
             let token = state.create_session(clean_id.clone(), pconn);
-            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs()))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
+            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Auth worker failed".into() })).into_response(),
     }
 }
 
-pub async fn logout(State(state): State<AppState>, auth: AuthenticatedUser) -> Response {
+pub async fn logout(State(state): State<AppState>, headers: axum::http::HeaderMap, auth: AuthenticatedUser) -> Response {
     state.remove_session(&auth.token);
     (
         StatusCode::OK,
         [
-            (header::SET_COOKIE, build_session_cookie("", 0)),
+            (header::SET_COOKIE, build_session_cookie("", 0, is_secure_request(&headers))),
             (header::HeaderName::from_static("clear-site-data"), "\"cache\", \"storage\"".to_string()),
         ],
         Json(serde_json::json!({ "message": "Logged out and portfolio locked" })),

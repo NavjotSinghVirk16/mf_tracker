@@ -555,5 +555,16 @@ mod tests {
         assert_eq!(health.stale_portfolio_schemes.len(), 1);
         assert_eq!(health.stale_portfolio_schemes[0].isin, "INF999999999");
         assert_eq!(health.stale_portfolio_schemes[0].status, "unmapped");
+
+        let orphan_id = start_sync_run(&conn, "scheduled_morning_ist", Some("2026-10-06"), Some("2026-12-30")).unwrap();
+        let tmp_p = std::env::temp_dir().join("mf_test_orphan_sync.db");
+        let _ = std::fs::remove_file(&tmp_p);
+        let c_file = init_db(&tmp_p).unwrap();
+        start_sync_run(&c_file, "scheduled_morning_ist", Some("2026-10-06"), Some("2026-12-30")).unwrap();
+        drop(c_file);
+        let c_reopen = init_db(&tmp_p).unwrap();
+        let st: String = c_reopen.query_row("SELECT status FROM sync_runs WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(st, "failed");
+        let _ = (orphan_id, std::fs::remove_file(&tmp_p));
     }
 }

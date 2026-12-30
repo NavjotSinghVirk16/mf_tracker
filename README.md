@@ -83,7 +83,7 @@ Every variable below can be set in `.env` (highest priority, overriding `config/
 | `PORTFOLIO_EQUITY_LTCG_MONTHS` | Positive integer (months) | `12` | Holding period required for Equity funds to qualify as LTCG (`Sec 112A`). |
 | `PORTFOLIO_REVERSAL_DAYS` | Positive integer (days) | `15` | Day window for pairing negative bounce/reversal entries with original buys. |
 | `PORTFOLIO_ACTIVE_EPSILON` | Small positive float | `0.0001` | Minimum remaining units required to classify a holding as `Active` vs `Exited`. |
-| `PORTFOLIO_DEFAULT_TX_DAYS` | Positive integer (`0` = all) | `30` | Default lookback period in days when opening the Transactions Explorer. |
+| `PORTFOLIO_DEFAULT_TX_DAYS` | Positive integer (`0` = all) | `30` | API fallback lookback in days when `days`/`from` query params are omitted (UI defaults to `MTD`). |
 | `PORTFOLIO_XIRR_MAX_ITERS` | Positive integer (`>= 10`) | `35` | Maximum Newton-Raphson solver iterations per point when computing XIRR. |
 | `PORTFOLIO_XLSX_SHEET` | Excel sheet title (`<= 31` chars) | `Portfolio Ledger` | Worksheet tab name inside exported `.xlsx` portfolio workbooks. |
 | `PORTFOLIO_REVERSAL_KEYWORDS` | Comma-separated lowercase phrases | `reversal,reversed,bounced,...` | Phrases in transaction descriptions treated as non-taxable payment reversals. |
