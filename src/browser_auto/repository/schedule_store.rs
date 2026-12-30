@@ -1,7 +1,5 @@
-use argon2::Argon2;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::{env, path::PathBuf};
 
 const SALT: &[u8] = b"mf_browser_auto_schedule_v1_2026";
 
@@ -28,15 +26,7 @@ pub struct BrowserScheduleDto {
 }
 
 fn open_db() -> Result<Connection, String> {
-    let data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "./data".into());
-    let admin_user = env::var("ADMIN_USER").map_err(|_| "ADMIN_USER not set".to_string())?;
-    let admin_pass = env::var("ADMIN_PASSWORD").map_err(|_| "ADMIN_PASSWORD not set".to_string())?;
-    let mut key = [0u8; 32];
-    Argon2::default().hash_password_into(format!("{}:{}", admin_user.trim(), admin_pass).as_bytes(), SALT, &mut key)
-        .map_err(|e| format!("Key derivation failed: {e}"))?;
-    let conn = Connection::open(PathBuf::from(data_dir).join("browser_auto.db")).map_err(|e| e.to_string())?;
-    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\"; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;", hex::encode(key)))
-        .map_err(|e| format!("SQLCipher init failed: {e}"))?;
+    let conn = crate::state::open_service_encrypted_db("browser_auto.db", SALT)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS browser_schedules (
             user_id TEXT PRIMARY KEY, interval_days INTEGER NOT NULL DEFAULT 0,

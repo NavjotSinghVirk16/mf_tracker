@@ -1,5 +1,6 @@
 use super::{fifo::*, nav_lookup::NavSnapshot};
 use crate::portfolio::{config::PortfolioConfig, models::analytics::{CapitalGainLot, CapitalGainsResponse, CapitalGainsSummary, Category, GainTerm, TaxHarvestCandidate, TaxHarvestingSummary}};
+use crate::utils::{round2, round4};
 use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 

@@ -15,7 +15,7 @@
     "input[type=\"email\"]",
     "input[placeholder*=\"Email\" i]"
   ],
-  "enabled": true,
+  "enabled": false,
   "folio_listing_label": "with zero balance",
   "from_date_selectors": [
     "input[formcontrolname*=\"from\" i]",

@@ -1,4 +1,4 @@
-use crate::portfolio::{analytics::PortfolioTxRow, config::PortfolioConfig};
+use crate::portfolio::{analytics::{PortfolioTxRow, signed_tx_cashflow}, config::PortfolioConfig};
 use chrono::{Datelike, NaiveDate, Weekday};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -42,9 +42,7 @@ pub(super) fn build_ledger_grid(
         if d < meta.first_tx_date { meta.first_tx_date = d; }
         if !tx.fund_name.trim().is_empty() { meta.fund_name = tx.fund_name.trim().to_string(); }
         if meta.scheme_code.is_none() { meta.scheme_code = tx.scheme_code; }
-        let is_rev = crate::utils::is_reversal_description(&tx.tx_type, &tx.description)
-            || (tx.units < -1e-9 && transactions.iter().any(|o| o.folio_no == tx.folio_no && o.isin.eq_ignore_ascii_case(&tx.isin) && o.units > 1e-9 && (o.units - tx.units.abs()).abs() <= 1e-4 && (o.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.0 && NaiveDate::parse_from_str(o.tx_date.trim(), "%Y-%m-%d").map(|od| (d - od).num_days().abs() <= rev_win).unwrap_or(false)));
-        let cf = if is_rev && tx.units < 0.0 { tx.gross_amount.abs() } else if tx.units > 0.0 { -tx.gross_amount.abs() } else if tx.units < 0.0 || tx.tx_type.eq_ignore_ascii_case("DIVIDEND") { tx.net_amount.abs() } else { -tx.gross_amount.abs() };
+        let cf = signed_tx_cashflow(tx, d, transactions, rev_win);
         let agg = tx_by_fund_date.entry(key).or_insert_with(BTreeMap::new).entry(d).or_insert_with(DailyTxAgg::default);
         agg.cashflow += cf; agg.units += tx.units;
         if tx.nav > 0.0 { agg.tx_nav = Some(tx.nav); }

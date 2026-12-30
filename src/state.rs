@@ -10,7 +10,7 @@ use tracing::{info, trace, warn};
 
 pub use crate::auth::{
     AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer, ShareScopes,
-    open_encrypted_db,
+    open_encrypted_db, open_service_encrypted_db,
 };
 use crate::nav_sync::SyncCoordinator;
 use chrono::NaiveDate;

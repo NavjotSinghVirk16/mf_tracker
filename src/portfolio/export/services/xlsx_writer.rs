@@ -1,6 +1,7 @@
 use super::ledger_grid::{FundKey, LedgerGrid, build_ledger_grid};
-use super::xlsx_formats::{SheetFormats, col_idx_to_excel_letters, round2, round4};
+use super::xlsx_formats::{SheetFormats, col_idx_to_excel_letters};
 use crate::portfolio::analytics::{PortfolioTxRow, solve_warm_xirr};
+use crate::utils::{round2, round4};
 use chrono::NaiveDate;
 use rust_xlsxwriter::{Formula, Workbook};
 use std::collections::{BTreeMap, HashMap};

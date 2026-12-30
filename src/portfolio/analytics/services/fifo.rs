@@ -76,6 +76,18 @@ pub fn apply_reversal_to_fifo(fifo_lots: &mut VecDeque<FifoLot>, tx: &PortfolioT
     }
     (cu, cc, md)
 }
+pub fn signed_tx_cashflow(tx: &PortfolioTxRow, tx_date: NaiveDate, all_txs: &[PortfolioTxRow], rev_window_days: i64) -> f64 {
+    let is_rev = has_reversal_keyword(tx) || (tx.units < -1e-9 && all_txs.iter().any(|o| {
+        o.folio_no == tx.folio_no && o.isin.eq_ignore_ascii_case(&tx.isin) && o.units > 1e-9
+            && (o.units - tx.units.abs()).abs() <= 1e-4 && (o.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.0
+            && NaiveDate::parse_from_str(o.tx_date.trim(), "%Y-%m-%d").map(|od| (tx_date - od).num_days().abs() <= rev_window_days).unwrap_or(false)
+    }));
+    if is_rev && tx.units < 0.0 { tx.gross_amount.abs() }
+    else if tx.units > 0.0 { -tx.gross_amount.abs() }
+    else if tx.units < 0.0 || tx.tx_type.eq_ignore_ascii_case("DIVIDEND") { tx.net_amount.abs() }
+    else { -tx.gross_amount.abs() }
+}
+
 pub fn parse_category(raw: &str) -> Category {
     match raw.trim().to_lowercase().as_str() {
         "equity" => Category::Equity,
@@ -84,5 +96,3 @@ pub fn parse_category(raw: &str) -> Category {
         _ => Category::Other,
     }
 }
-
-pub use crate::utils::{round2, round4};

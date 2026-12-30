@@ -8,18 +8,20 @@ use tracing::{debug, warn};
 
 static RAW_CFG_CACHE: OnceLock<RwLock<HashMap<PathBuf, (Option<SystemTime>, String)>>> = OnceLock::new();
 
-pub fn load_module_config<T>(module_name: &str) -> T
-where
-    T: DeserializeOwned + Default,
-{
-    let dir = env::var("CONFIG_DIR")
+pub fn resolve_config_dir() -> PathBuf {
+    env::var("CONFIG_DIR")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("./config"));
+        .unwrap_or_else(|| PathBuf::from("./config"))
+}
 
-    let path = dir.join(format!("{module_name}.json"));
+pub fn load_module_config<T>(module_name: &str) -> T
+where
+    T: DeserializeOwned + Default,
+{
+    let path = resolve_config_dir().join(format!("{module_name}.json"));
     let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
     let cache = RAW_CFG_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
 

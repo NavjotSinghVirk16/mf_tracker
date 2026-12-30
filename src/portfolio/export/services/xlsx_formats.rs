@@ -47,5 +47,3 @@ pub(super) fn col_idx_to_excel_letters(mut col: u16) -> String {
     }
     chars.into_iter().rev().collect()
 }
-
-pub(super) use crate::utils::{round2, round4};

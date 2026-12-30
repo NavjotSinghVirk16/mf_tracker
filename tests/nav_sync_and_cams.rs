@@ -148,7 +148,7 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
 
     assert_eq!(call(&app, "POST", "/api/cams-auto/settings", Some(tok), Some(json!({"enabled":true,"imap_username":"u@gmail.com","cams_pan":"abcde1234f"}))).await.1["cams_pan"], "ABCDE1234F");
     assert_eq!(call(&app, "GET", "/api/cams-auto/settings", Some(tok), None).await.1["enabled"], true);
-    assert_eq!(call(&app, "POST", "/api/cams-auto/admin/feature", Some(tok), Some(json!({"enabled":false}))).await.1["enabled"], false);
+    assert_eq!(call(&app, "POST", "/api/admin/configs/cams_automation", Some(tok), Some(json!({"values":{"enabled":false}}))).await.0, StatusCode::OK);
 
     unsafe { std::env::remove_var("DATA_DIR"); std::env::remove_var("CONFIG_DIR"); }
     let _ = std::fs::remove_dir_all(&dir);

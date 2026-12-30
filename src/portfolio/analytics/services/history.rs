@@ -1,5 +1,6 @@
 use super::{capital_gains::indian_financial_year, fifo::*};
 use crate::portfolio::{config::PortfolioConfig, models::analytics::{ChartFundOption, PortfolioHistoryParams, PortfolioHistoryPoint, PortfolioHistoryResponse, PortfolioHistorySummary}};
+use crate::utils::{round2, round4};
 use chrono::{Datelike, NaiveDate, Weekday};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -73,8 +74,7 @@ pub fn calculate_portfolio_history(
         let key = HKey { folio: tx.folio_no.trim().to_string(), isin: tx.isin.trim().to_uppercase() };
         if !selected_keys.contains(&key) { continue; }
         min_date = Some(min_date.map_or(d, |m| m.min(d))); max_date = Some(max_date.map_or(d, |m| m.max(d))); tx_dates.insert(d);
-        let is_rev = has_reversal_keyword(tx) || (tx.units < -1e-9 && transactions.iter().any(|o| o.folio_no == tx.folio_no && o.isin.eq_ignore_ascii_case(&tx.isin) && o.units > 1e-9 && (o.units - tx.units.abs()).abs() <= 1e-4 && (o.gross_amount.abs() - tx.gross_amount.abs()).abs() <= 1.0 && NaiveDate::parse_from_str(o.tx_date.trim(), "%Y-%m-%d").map(|od| (d - od).num_days().abs() <= rev_win).unwrap_or(false)));
-        let cf = if is_rev && tx.units < 0.0 { tx.gross_amount.abs() } else if tx.units > 0.0 { -tx.gross_amount.abs() } else if tx.units < 0.0 || tx.tx_type.eq_ignore_ascii_case("DIVIDEND") { tx.net_amount.abs() } else { -tx.gross_amount.abs() };
+        let cf = signed_tx_cashflow(tx, d, transactions, rev_win);
         let agg = tx_grid.entry(key).or_default().entry(d).or_default();
         agg.cashflow += cf; agg.units += tx.units; if tx.nav > 0.0 { agg.tx_nav = Some(tx.nav); }
     }

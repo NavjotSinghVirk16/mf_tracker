@@ -1,5 +1,6 @@
 use super::{fifo::*, nav_lookup::NavSnapshot};
 use crate::portfolio::{config::PortfolioConfig, models::analytics::{Category, DashboardResponse, FundSummary}};
+use crate::utils::{round2, round4};
 use chrono::NaiveDate;
 use std::collections::{HashMap, VecDeque};
 use xirr::{Payment, compute};

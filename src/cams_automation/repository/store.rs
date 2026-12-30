@@ -1,8 +1,5 @@
-use argon2::Argon2;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::env;
-use std::path::PathBuf;
 
 const STORE_SALT: &[u8] = b"mf_cams_automation_store_v1_2026";
 
@@ -79,18 +76,7 @@ fn default_true() -> bool { true }
 fn default_max_emails() -> usize { crate::cams_automation::config::CamsAutoConfig::from_env().map(|c| c.max_emails_to_fetch.max(1)).unwrap_or(1) }
 
 fn open_store_db() -> Result<Connection, String> {
-    let data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string());
-    let admin_user = env::var("ADMIN_USER").map_err(|_| "ADMIN_USER not set".to_string())?;
-    let admin_pass = env::var("ADMIN_PASSWORD").map_err(|_| "ADMIN_PASSWORD not set".to_string())?;
-
-    let mut key_bytes = [0u8; 32];
-    Argon2::default()
-        .hash_password_into(format!("{}:{}", admin_user.trim(), admin_pass).as_bytes(), STORE_SALT, &mut key_bytes)
-        .map_err(|e| format!("Key derivation failed: {e}"))?;
-
-    let conn = Connection::open(PathBuf::from(data_dir).join("cams_automation.db")).map_err(|e| e.to_string())?;
-    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\"; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;", hex::encode(key_bytes)))
-        .map_err(|e| format!("SQLCipher init failed: {e}"))?;
+    let conn = crate::state::open_service_encrypted_db("cams_automation.db", STORE_SALT)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS user_cams_configs (
             user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, imap_host TEXT NOT NULL DEFAULT '',

@@ -30,7 +30,7 @@ pub struct UpdateModuleConfigRequest {
 }
 
 fn config_dir() -> PathBuf {
-    env::var("CONFIG_DIR").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./config"))
+    crate::config_loader::resolve_config_dir()
 }
 fn env_override_str(var_opt: Option<&'static str>) -> Option<String> {
     env::var(var_opt?).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())

@@ -133,7 +133,7 @@ async fn test_http_browser_status_schedule_and_admin_feature_routes() {
     assert_eq!(call(&app, "GET", "/api/browser/status", Some(tok), None).await.1["mode"], "none");
     assert_eq!(call(&app, "POST", "/api/browser/schedule", Some(tok), Some(json!({"interval_days":7}))).await.1["interval_days"], 7);
     assert_eq!(call(&app, "GET", "/api/browser/schedule", Some(tok), None).await.1["interval_days"], 7);
-    assert_eq!(call(&app, "POST", "/api/browser/admin/feature", Some(tok), Some(json!({"enabled":false}))).await.1["enabled"], false);
+    assert_eq!(call(&app, "POST", "/api/admin/configs/browser_auto", Some(tok), Some(json!({"values":{"enabled":false}}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/browser/cams-cas-request", Some(tok), Some(json!({"email":"u@t.com","pan":"ABCDE1234F","pdf_password":"pw"}))).await.0, StatusCode::BAD_REQUEST);
 
     unsafe { std::env::remove_var("DATA_DIR"); }

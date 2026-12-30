@@ -25,6 +25,15 @@ pub fn open_encrypted_db<P: AsRef<Path>>(db_path: P, hex_key: &str) -> Result<Co
         .map_err(|e| format!("Failed configuring SQLite PRAGMAs: {e}"))?;
     Ok(conn)
 }
+
+pub fn open_service_encrypted_db(db_filename: &str, salt: &[u8]) -> Result<Connection, String> {
+    let data_dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".into());
+    let admin_user = std::env::var("ADMIN_USER").map_err(|_| "ADMIN_USER not set".to_string())?;
+    let admin_pass = std::env::var("ADMIN_PASSWORD").map_err(|_| "ADMIN_PASSWORD not set".to_string())?;
+    let hex_key = derive_sqlcipher_hex_key(&format!("{}:{}", admin_user.trim(), admin_pass), salt)?;
+    open_encrypted_db(std::path::PathBuf::from(data_dir).join(db_filename), &hex_key)
+}
+
 pub fn init_auth_db<P: AsRef<Path>>(
     db_path: P,
     admin_user: &str,
