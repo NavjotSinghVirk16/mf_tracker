@@ -8,7 +8,27 @@ use tracing::{debug, warn};
 
 static RAW_CFG_CACHE: OnceLock<RwLock<HashMap<PathBuf, (Option<SystemTime>, String)>>> = OnceLock::new();
 
+std::thread_local! {
+    static THREAD_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn with_isolated_test_config_dir(dir: &std::path::Path, copy_repo_configs: bool) {
+    let _ = fs::create_dir_all(dir);
+    if copy_repo_configs && let Ok(entries) = fs::read_dir("./config") {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if p.extension().is_some_and(|e| e == "json") && let Some(name) = p.file_name() {
+                let _ = fs::copy(&p, dir.join(name));
+            }
+        }
+    }
+    THREAD_CONFIG_DIR.with(|c| *c.borrow_mut() = Some(dir.to_path_buf()));
+}
+
 pub fn resolve_config_dir() -> PathBuf {
+    if let Some(p) = THREAD_CONFIG_DIR.with(|c| c.borrow().clone()) {
+        return p;
+    }
     env::var("CONFIG_DIR")
         .ok()
         .map(|s| s.trim().to_string())

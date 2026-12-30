@@ -112,9 +112,9 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     let dir = std::env::temp_dir().join("mf_test_nav_cams_http");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    mf_tracker::config_loader::with_isolated_test_config_dir(&dir.join("config"), true);
     unsafe {
         std::env::set_var("DATA_DIR", &dir);
-        std::env::set_var("CONFIG_DIR", &dir);
         std::env::set_var("ADMIN_USER", "admin");
         std::env::set_var("ADMIN_PASSWORD", "SecretPass123!");
     }
@@ -150,6 +150,6 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     assert_eq!(call(&app, "GET", "/api/cams-auto/settings", Some(tok), None).await.1["enabled"], true);
     assert_eq!(call(&app, "POST", "/api/admin/configs/cams_automation", Some(tok), Some(json!({"values":{"enabled":false}}))).await.0, StatusCode::OK);
 
-    unsafe { std::env::remove_var("DATA_DIR"); std::env::remove_var("CONFIG_DIR"); }
+    unsafe { std::env::remove_var("DATA_DIR"); }
     let _ = std::fs::remove_dir_all(&dir);
 }

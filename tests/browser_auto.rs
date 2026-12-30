@@ -23,10 +23,9 @@ fn test_browser_mode_parsing_and_three_tier_config() {
     assert_eq!(BrowserMode::parse("bundled").unwrap(), BrowserMode::Bundled);
     assert!(BrowserMode::parse("firefox").is_err());
 
-    let dir = std::env::temp_dir().join("mf_test_browser_cfg");
+    let dir = std::env::temp_dir().join("mf_test_browser_cfg_unit");
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    unsafe { std::env::set_var("CONFIG_DIR", &dir); }
+    mf_tracker::config_loader::with_isolated_test_config_dir(&dir, true);
 
     fs::write(dir.join("browser_auto.json"), r#"{"enabled":false,"mode":"container","lookback_days":180,"window_width":1440}"#).unwrap();
     let cfg_disabled = BrowserAutoConfig::load();
@@ -50,7 +49,6 @@ fn test_browser_mode_parsing_and_three_tier_config() {
     unsafe {
         std::env::remove_var("BROWSER_MODE");
         std::env::remove_var("BROWSER_CAS_LOOKBACK_DAYS");
-        std::env::remove_var("CONFIG_DIR");
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -97,13 +95,11 @@ async fn test_browser_driver_validation_and_cdp_endpoint_discovery() {
 #[tokio::test]
 async fn test_http_browser_status_schedule_and_admin_feature_routes() {
     let dir = std::env::temp_dir().join("mf_test_browser_http");
-    let cfg_dir = std::env::temp_dir().join("mf_test_browser_cfg");
+    let cfg_dir = dir.join("config");
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::create_dir_all(&cfg_dir).unwrap();
+    mf_tracker::config_loader::with_isolated_test_config_dir(&cfg_dir, true);
     unsafe {
         std::env::set_var("DATA_DIR", &dir);
-        std::env::set_var("CONFIG_DIR", &cfg_dir);
         std::env::set_var("ADMIN_USER", "admin");
         std::env::set_var("ADMIN_PASSWORD", "SecretPass123!");
     }

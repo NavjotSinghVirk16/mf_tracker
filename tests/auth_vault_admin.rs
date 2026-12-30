@@ -57,7 +57,7 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     let dir = std::env::temp_dir().join("mf_test_admin_http");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    unsafe { std::env::set_var("CONFIG_DIR", &dir); }
+    mf_tracker::config_loader::with_isolated_test_config_dir(&dir, true);
 
     let nav_p = dir.join("amfi_nav.db");
     let nav = nav_sync::init_db(&nav_p).unwrap();
@@ -99,6 +99,5 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     assert_eq!(call(&app, "POST", "/api/admin/configs/auth", Some(a_tok), Some(json!({"values":{"allow_registration":false}}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "DELETE", "/api/admin/users/bob", Some(a_tok), None).await.0, StatusCode::OK);
 
-    unsafe { std::env::remove_var("CONFIG_DIR"); }
     let _ = fs::remove_dir_all(&dir);
 }

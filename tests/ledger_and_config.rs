@@ -16,8 +16,7 @@ use std::{fs, path::PathBuf};
 fn test_three_tier_config_loader_precedence_and_fallback() {
     let dir = std::env::temp_dir().join("mf_test_cfg_loader");
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    unsafe { std::env::set_var("CONFIG_DIR", &dir); }
+    mf_tracker::config_loader::with_isolated_test_config_dir(&dir, true);
 
     fs::write(dir.join("portfolio.json"), r#"{"default_sec_112a_limit": 200000.0, "default_tx_days": 90}"#).unwrap();
     let from_json = PortfolioConfig::load();
@@ -32,7 +31,6 @@ fn test_three_tier_config_loader_precedence_and_fallback() {
     fs::write(dir.join("portfolio.json"), "{ broken json").unwrap();
     let fallback: PortfolioConfig = load_module_config("portfolio");
     assert_eq!(fallback.default_sec_112a_limit, 125_000.0);
-    unsafe { std::env::remove_var("CONFIG_DIR"); }
     let _ = fs::remove_dir_all(&dir);
 }
 #[test]
