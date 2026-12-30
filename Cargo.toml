@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "0.4.5-beta.2"  # build(docker): strip pip, setuptools, and __pycache__ from casparser venv
+version = "0.4.5-beta.3"  # refactor: deduplicate backend/frontend helpers and prune legacy feature routes
 edition = "2024"
 
 [dependencies]
