@@ -333,4 +333,26 @@ test('loadDashboard: skips /api/portfolio-history when vault has zero funds', as
     assert.deepEqual(calledUrls, ['/api/dashboard']);
 });
 
+test('settings: #subtab-about exists in settings.html and loadAboutInfo renders metadata', async () => {
+    const fs = await import('node:fs');
+    const html = fs.readFileSync('static/partials/settings.html', 'utf8');
+    assert.ok(html.includes('id="subtab-about"') && html.includes('id="aboutContentContainer"'));
+
+    const box = { innerHTML: '' };
+    globalThis.document = { getElementById: (id) => (id === 'aboutContentContainer' ? box : null), querySelectorAll: () => [] };
+    globalThis.fetch = async () => ({
+        ok: true, status: 200,
+        json: async () => ({
+            name: 'MF Tracker', version: '1.1.0-beta.1', server_tz: 'Asia/Kolkata',
+            architecture_summary: 'Self-hosted tracker', license_title: 'Proprietary',
+            copyright: 'Copyright (c) 2026 Navjot Singh Virk', license_summary: 'All Rights Reserved.',
+            dependencies: [{ name: 'Axum', license: 'MIT', role: 'HTTP' }],
+            disclaimers: ['Informational Use Only'],
+        }),
+    });
+    const { loadAboutInfo } = await import('../static/js/auth/index.js');
+    await loadAboutInfo();
+    assert.ok(box.innerHTML.includes('v1.1.0-beta.1') && box.innerHTML.includes('Informational Use Only'));
+});
+
 test.after(() => process.exit(0));
