@@ -76,11 +76,11 @@ pub struct GenerateAiHintsParams {
 
 pub async fn generate_isin_ai_hints_handler(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     payload: Option<Json<GenerateAiHintsParams>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let ai = state.ai_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "AiProvider missing".into() })))?;
     let params = payload.map(|Json(p)| p).unwrap_or_default();
-    let cfg = crate::nav_sync::config::NavSyncConfig::load();
     let sub_counts = state.subscribed_isin_counts();
     let nav_db = state.nav_db.clone();
     let mut groups = tokio::task::spawn_blocking(move || -> Result<_, String> {
@@ -98,7 +98,10 @@ pub async fn generate_isin_ai_hints_handler(
     }
     let mut total_saved = 0usize;
     for chunk in groups.chunks(60) {
-        let hints = crate::nav_sync::services::gemini_hints::fetch_gemini_isin_hints(&cfg, chunk).await
+        let prompt = crate::nav_sync::services::gemini_hints::build_gemini_isin_prompt(chunk);
+        let raw_json = ai.generate_structured_json(&state, &admin.auth.user_id, &prompt).await
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+        let hints = crate::nav_sync::services::gemini_hints::parse_gemini_hints_json(&raw_json)
             .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
         let db_ref = state.nav_db.clone();
         let saved = tokio::task::spawn_blocking(move || -> Result<usize, String> {

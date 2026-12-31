@@ -25,9 +25,6 @@ pub struct NavSyncConfig {
     pub rw_cache_kb: i64,
     pub sse_keepalive_secs: u64,
     pub isin_stitch_max_nav_jump_ratio: f64,
-    pub gemini_api_key: String,
-    pub gemini_model: String,
-    pub gemini_auto_hint_subscribed: bool,
 }
 
 impl Default for NavSyncConfig {
@@ -54,9 +51,6 @@ impl Default for NavSyncConfig {
             rw_cache_kb: 32_000,
             sse_keepalive_secs: 25,
             isin_stitch_max_nav_jump_ratio: 2.0,
-            gemini_api_key: String::new(),
-            gemini_model: "gemini-3.5-flash-lite".to_string(),
-            gemini_auto_hint_subscribed: false,
         }
     }
 }
@@ -73,12 +67,6 @@ impl NavSyncConfig {
         if let Some(v) = env::var("NAV_RETRY_BACKOFF_SECS").ok().and_then(|s| s.parse().ok()) { cfg.retry_backoff_base_secs = v; }
         if let Some(v) = env::var("NAV_CHUNK_DELAY_MS").ok().and_then(|s| s.parse().ok()) { cfg.chunk_delay_ms = v; }
         if let Some(v) = env::var("NAV_SSE_KEEPALIVE_SECS").ok().and_then(|s| s.parse().ok()) { cfg.sse_keepalive_secs = v; }
-        if let Some(v) = env::var("NAV_GEMINI_API_KEY").ok().filter(|s| !s.trim().is_empty()) { cfg.gemini_api_key = v.trim().to_string(); }
-        if let Some(v) = env::var("NAV_GEMINI_MODEL").ok().filter(|s| !s.trim().is_empty()) { cfg.gemini_model = v.trim().to_string(); }
-        if let Ok(v) = env::var("NAV_GEMINI_AUTO_HINT") {
-            let t = v.trim();
-            if !t.is_empty() { cfg.gemini_auto_hint_subscribed = t.eq_ignore_ascii_case("true"); }
-        }
         cfg
     }
 }

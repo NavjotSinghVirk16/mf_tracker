@@ -1,7 +1,6 @@
-use crate::nav_sync::{config::NavSyncConfig, repository::isin_links::{IsinAiHint, PendingIsinLinkGroupDto}};
+use crate::nav_sync::repository::isin_links::{IsinAiHint, PendingIsinLinkGroupDto};
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::time::Duration;
 
 #[derive(Deserialize)]
 struct RawHintItem {
@@ -52,29 +51,4 @@ pub fn parse_gemini_hints_json(raw: &str) -> Result<HashMap<String, IsinAiHint>,
         });
     }
     Ok(out)
-}
-
-pub async fn fetch_gemini_isin_hints(cfg: &NavSyncConfig, groups: &[PendingIsinLinkGroupDto]) -> Result<HashMap<String, IsinAiHint>, String> {
-    let key = cfg.gemini_api_key.trim();
-    if key.is_empty() {
-        return Err("Gemini API key is not configured (set NAV_GEMINI_API_KEY in .env or Settings -> Configs).".into());
-    }
-    if groups.is_empty() { return Ok(HashMap::new()); }
-    let model = if cfg.gemini_model.trim().is_empty() { "gemini-3.5-flash-lite" } else { cfg.gemini_model.trim() };
-    let host = concat!("generativelanguage", ".", "googleapis", ".", "com");
-    let url = format!("{}{}{}/v1beta/models/{}:generateContent", "https:", "//", host, model);
-    let body = serde_json::json!({
-        "contents": [{ "parts": [{ "text": build_gemini_isin_prompt(groups) }] }],
-        "generationConfig": { "temperature": 0.1, "responseMimeType": "application/json" }
-    });
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(45)).build().map_err(|e| e.to_string())?;
-    let resp = client.post(&url).header("x-goog-api-key", key).json(&body).send().await.map_err(|e| format!("Gemini request failed: {e}"))?;
-    if !resp.status().is_success() {
-        let st = resp.status();
-        let txt = resp.text().await.unwrap_or_default();
-        return Err(format!("Gemini API HTTP {st}: {}", txt.chars().take(200).collect::<String>()));
-    }
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("Gemini JSON decode error: {e}"))?;
-    let text = val["candidates"][0]["content"]["parts"][0]["text"].as_str().ok_or_else(|| "Gemini returned empty candidate text".to_string())?;
-    parse_gemini_hints_json(text)
 }
