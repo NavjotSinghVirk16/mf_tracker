@@ -2,7 +2,7 @@ use crate::auth::crypto::derive_sqlcipher_hex_key;
 use super::users::normalize_user_id;
 use argon2::{Argon2, password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng}};
 use rand::RngCore;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name: &str, email: &str, password: &str) -> Result<(String, String), String> {
     let cfg = crate::auth::config::AuthModuleConfig::load();
@@ -45,7 +45,7 @@ pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &
     Ok((clean_id, role, hex_key))
 }
 
-pub fn change_user_password_and_rekey(auth_conn: &Connection, port_conn: &Connection, user_id: &str, current_pw: &str, new_pw: &str) -> Result<(), String> {
+pub fn change_user_password_and_rekey(auth_conn: &mut Connection, port_conn: &Connection, user_id: &str, current_pw: &str, new_pw: &str) -> Result<(), String> {
     let clean_id = normalize_user_id(user_id)?;
     let min_len = crate::auth::config::AuthModuleConfig::load().min_password_length;
     if new_pw.len() < min_len { return Err(format!("New password must be at least {min_len} characters long")); }
@@ -55,7 +55,10 @@ pub fn change_user_password_and_rekey(auth_conn: &Connection, port_conn: &Connec
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
     let new_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{new_pw}"), &salt)?;
+    let tx = auth_conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    if updated == 0 { return Err(format!("User '{clean_id}' not found")); }
     port_conn.execute_batch(&format!("PRAGMA rekey = \"x'{new_key}'\";")).map_err(|e| format!("PRAGMA rekey failed: {e}"))?;
-    auth_conn.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }

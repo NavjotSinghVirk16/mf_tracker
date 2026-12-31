@@ -1,4 +1,5 @@
-use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse, session_cookie_name};
+use super::session::{build_session_cookie, is_secure_request};
+use crate::auth::guards::extractors::{AuthenticatedUser, ErrorResponse};
 use crate::auth::users::repository::{admin_users::delete_user_record, credentials::{change_user_password_and_rekey, verify_login_and_derive_key}, users::{UserProfile, get_user_profile, update_user_profile}};
 use crate::state::AppState;
 use axum::{Json, extract::State, http::{StatusCode, header}, response::{IntoResponse, Response}};
@@ -41,16 +42,16 @@ pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUs
 pub async fn change_password(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<ChangePasswordRequest>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
     let (auth_db, port_db, uid) = (state.auth_db.clone(), auth.portfolio_db.clone(), auth.user_id.clone());
     tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        let mut aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         let pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
-        change_user_password_and_rekey(&aconn, &pconn, &uid, &p.current_password, &p.new_password)
+        change_user_password_and_rekey(&mut aconn, &pconn, &uid, &p.current_password, &p.new_password)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     state.revoke_other_sessions(&auth.user_id, &auth.token);
     Ok(Json(serde_json::json!({ "message": "Vault password updated and SQLCipher portfolio database re-encrypted" })))
 }
 
-pub async fn delete_own_account(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<DeleteOwnAccountRequest>) -> Response {
+pub async fn delete_own_account(State(state): State<AppState>, headers: axum::http::HeaderMap, auth: AuthenticatedUser, Json(p): Json<DeleteOwnAccountRequest>) -> Response {
     let Some(vault) = state.vault_provider.clone() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })).into_response();
     };
@@ -65,7 +66,7 @@ pub async fn delete_own_account(State(state): State<AppState>, auth: Authenticat
     match res {
         Ok(Ok(())) => {
             state.revoke_other_sessions(&auth.user_id, "");
-            let cookie = format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0", session_cookie_name());
+            let cookie = build_session_cookie("", 0, is_secure_request(&headers));
             (StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(serde_json::json!({ "message": "Account and encrypted portfolio permanently deleted" }))).into_response()
         }
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),

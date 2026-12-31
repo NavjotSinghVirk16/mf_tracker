@@ -143,9 +143,20 @@ async fn test_self_account_deletion_password_check_last_admin_guard_and_vault_cl
         Some(json!({"password":"WrongPassword!"}))).await.0, StatusCode::BAD_REQUEST);
     assert!(bob_vault.exists());
 
-    // 4. Correct password deletes account, removes SQLCipher vault file, and revokes token
-    assert_eq!(env.req("DELETE", "/api/auth/account", Some(bob_tok), None,
-        Some(json!({"password":"BobPass123!"}))).await.0, StatusCode::OK);
+    // 4. Correct password over HTTPS Forwarded header clears cookie with Secure flag and deletes vault
+    let mut del_req = Request::builder()
+        .method("DELETE")
+        .uri("/api/auth/account")
+        .header(header::AUTHORIZATION, format!("Bearer {bob_tok}"))
+        .header("forwarded", "for=10.0.0.1;proto=https")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"password":"BobPass123!"}).to_string()))
+        .unwrap();
+    del_req.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 12345))));
+    let del_res = env.app.clone().oneshot(del_req).await.unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    let set_cookie = del_res.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    assert!(set_cookie.contains("Max-Age=0") && set_cookie.contains("; Secure"));
     assert!(!bob_vault.exists(), "Bob's encrypted vault file must be permanently deleted");
     assert_eq!(env.req("GET", "/api/auth/me", Some(bob_tok), None, None).await.0, StatusCode::UNAUTHORIZED);
 }

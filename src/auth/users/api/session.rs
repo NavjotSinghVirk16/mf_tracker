@@ -18,14 +18,18 @@ fn session_cookie_max_age_secs() -> i64 {
     crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1) as i64 * 3600
 }
 
-fn is_secure_request(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+pub(super) fn is_secure_request(headers: &axum::http::HeaderMap) -> bool {
+    if headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|p| p.trim().eq_ignore_ascii_case("https")) {
+        return true;
+    }
+    if headers.get("forwarded").and_then(|v| v.to_str().ok()).is_some_and(|f| f.to_ascii_lowercase().contains("proto=https")) {
+        return true;
+    }
+    let https_prefix = concat!("https:", "/", "/");
+    headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(|o| o.trim().to_ascii_lowercase().starts_with(https_prefix))
 }
 
-fn build_session_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
+pub(super) fn build_session_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
     let name = session_cookie_name();
     let sec = if secure { "; Secure" } else { "" };
     format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_secs}{sec}")

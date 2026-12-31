@@ -2,7 +2,7 @@ use crate::auth::crypto::{derive_sqlcipher_hex_key, open_encrypted_db};
 use super::users::{UserProfile, get_user_profile, normalize_user_id};
 use argon2::{Argon2, password_hash::{PasswordHasher, SaltString, rand_core::OsRng}};
 use rand::RngCore;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
 pub fn list_all_users(conn: &Connection) -> Result<Vec<UserProfile>, String> {
@@ -32,14 +32,18 @@ pub fn delete_user_record(conn: &Connection, target_id: &str) -> Result<(), Stri
     Ok(())
 }
 
-pub fn admin_reset_user_password_and_rekey<P: AsRef<Path>>(auth_conn: &Connection, port_db_path: P, target_id: &str, new_pw: &str) -> Result<bool, String> {
+pub fn admin_reset_user_password_and_rekey<P: AsRef<Path>>(auth_conn: &mut Connection, port_db_path: P, target_id: &str, new_pw: &str) -> Result<bool, String> {
     let clean_id = normalize_user_id(target_id)?;
-    if new_pw.len() < 8 { return Err("New password must be at least 8 characters long".into()); }
+    let min_len = crate::auth::config::AuthModuleConfig::load().min_password_length;
+    if new_pw.len() < min_len { return Err(format!("New password must be at least {min_len} characters long")); }
     let stored_key: String = auth_conn.query_row("SELECT portfolio_key_hex FROM users WHERE user_id = ?1", params![clean_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?.ok_or_else(|| format!("User '{clean_id}' not found"))?;
     let pw_hash = Argon2::default().hash_password(new_pw.as_bytes(), &SaltString::generate(&mut OsRng)).map_err(|e| e.to_string())?.to_string();
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
     let new_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{new_pw}"), &salt)?;
+    let tx = auth_conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    if updated == 0 { return Err(format!("User '{clean_id}' not found")); }
     let mut rekeyed = false;
     if port_db_path.as_ref().exists() {
         if stored_key.len() != 64 { return Err("Legacy vault without recovery key; user must log in once first".into()); }
@@ -47,6 +51,6 @@ pub fn admin_reset_user_password_and_rekey<P: AsRef<Path>>(auth_conn: &Connectio
         pconn.execute_batch(&format!("PRAGMA rekey = \"x'{new_key}'\";")).map_err(|e| format!("PRAGMA rekey failed: {e}"))?;
         rekeyed = true;
     }
-    auth_conn.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(rekeyed)
 }

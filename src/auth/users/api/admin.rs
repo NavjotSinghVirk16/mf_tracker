@@ -42,9 +42,9 @@ pub async fn admin_reset_user_password(State(state): State<AppState>, _admin: Ad
     state.revoke_other_sessions(&clean, "");
     let (auth_db, data_dir, tc) = (state.auth_db.clone(), state.data_dir.clone(), clean.clone());
     let rekeyed = tokio::task::spawn_blocking(move || -> Result<bool, String> {
-        let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        let mut c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         let safe: String = tc.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
-        admin_reset_user_password_and_rekey(&c, data_dir.join("users").join(format!("portfolio_{safe}.db")), &tc, &p.new_password)
+        admin_reset_user_password_and_rekey(&mut c, data_dir.join("users").join(format!("portfolio_{safe}.db")), &tc, &p.new_password)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     let msg = if rekeyed { format!("Password reset for '{clean}' and existing SQLCipher portfolio DB re-encrypted with zero data loss.") } else { format!("Password reset for '{clean}' (portfolio DB will be initialized on next login).") };

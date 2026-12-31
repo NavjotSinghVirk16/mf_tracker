@@ -20,7 +20,7 @@ fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    let auth = init_auth_db(dir.join("auth.db"), "root", "AdminRootPass1!").unwrap();
+    let mut auth = init_auth_db(dir.join("auth.db"), "root", "AdminRootPass1!").unwrap();
     let (r1, k1) = register_user_with_details(&auth, "alice", "Alice", "a@b.com", "InitialPass123!").unwrap();
     assert_eq!(r1, "admin");
     let (r2, _) = register_user_with_details(&auth, "bob", "Bob", "b@b.com", "BobPass123!").unwrap();
@@ -30,7 +30,7 @@ fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
     let port = init_user_portfolio_db(&db_path, &k1).unwrap();
     port.execute("INSERT INTO folios (folio_no, amc_name) VALUES ('998877', 'PPFAS')", []).unwrap();
 
-    change_user_password_and_rekey(&auth, &port, "alice", "InitialPass123!", "ChangedPass456!").unwrap();
+    change_user_password_and_rekey(&mut auth, &port, "alice", "InitialPass123!", "ChangedPass456!").unwrap();
     drop(port);
 
     let (_, _, k2) = verify_login_and_derive_key(&auth, "alice", "ChangedPass456!").unwrap();
@@ -39,7 +39,12 @@ fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
     assert_eq!(folio, "998877");
     drop(port_reopened);
 
-    assert!(admin_reset_user_password_and_rekey(&auth, &db_path, "alice", "AdminOverride789!").unwrap());
+    let ro_port = rusqlite::Connection::open(&db_path).unwrap();
+    assert!(change_user_password_and_rekey(&mut auth, &ro_port, "alice", "ChangedPass456!", "ShouldRollback999!").is_err());
+    assert!(verify_login_and_derive_key(&auth, "alice", "ChangedPass456!").is_ok(), "Failed rekey must roll back auth.db");
+    drop(ro_port);
+
+    assert!(admin_reset_user_password_and_rekey(&mut auth, &db_path, "alice", "AdminOverride789!").unwrap());
     let (_, _, k3) = verify_login_and_derive_key(&auth, "alice", "AdminOverride789!").unwrap();
     let port_final = init_user_portfolio_db(&db_path, &k3).unwrap();
     let folio2: String = port_final.query_row("SELECT folio_no FROM folios", [], |r| r.get(0)).unwrap();
