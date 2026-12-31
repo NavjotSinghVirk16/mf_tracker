@@ -335,12 +335,21 @@ export async function handleSaveCamsAuto(e) {
 
 export async function triggerCamsInboxSyncNow(btnId = 'btnSyncCamsNow', idleLabel = 'Sync Inbox Now') {
     const box = document.getElementById('camsAutoStatusBox');
+    const isSaveFlow = btnId === 'btnSaveImapAndSync';
+    if (!isSaveFlow && !hasSavedImapAppPassword) {
+        imapDrawerExpanded = true;
+        applyImapDrawerState();
+        box.className = 'rounded-xl p-2.5 text-xs border bg-amber-950/40 border-amber-700/50 text-amber-200';
+        box.textContent = 'IMAP server & App Password are not saved yet. Complete Section 2 below and click "Save IMAP & Sync Now".';
+        box.classList.remove('hidden');
+        return;
+    }
     const btn = document.getElementById(btnId) || document.getElementById('btnSyncCamsNow');
-    const busyLabel = btnId === 'btnSaveImapAndSync' ? 'Saving IMAP & Scanning...' : 'Scanning Inbox...';
+    const busyLabel = isSaveFlow ? 'Saving IMAP & Scanning...' : 'Scanning Inbox...';
     setButtonBusy(btn, true, busyLabel, idleLabel);
-    showBoxSpinner(box, 'Saving settings and scanning IMAP inbox for CAMS CAS PDFs...');
+    showBoxSpinner(box, isSaveFlow ? 'Saving IMAP settings and scanning inbox for CAMS CAS PDFs...' : 'Scanning IMAP inbox for CAMS CAS PDFs...');
     try {
-        if (document.getElementById('camsImapUser').value.trim()) {
+        if (isSaveFlow) {
             await persistCamsSettingsFromForm();
         }
         const res = await apiFetch('/api/cams-auto/imap-sync', { method: 'POST' });
