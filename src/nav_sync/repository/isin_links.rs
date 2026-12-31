@@ -112,20 +112,16 @@ pub fn evaluate_isin_links_for_set(conn: &mut Connection, isins: &BTreeSet<Strin
 
 pub fn list_pending_isin_links(conn: &Connection, sub_counts: &std::collections::HashMap<String, usize>) -> std::result::Result<Vec<PendingIsinLinkGroupDto>, String> {
     let mut st = conn.prepare(
-        "WITH pending AS (
-            SELECT isin, scheme_code, status, priority, reason, ai_hint_json
-            FROM scheme_isin_links WHERE status = 'pending_review'
-         ), stats AS (
-            SELECT h.scheme_code, MIN(h.nav_date) AS min_d, MAX(h.nav_date) AS max_d, COUNT(*) AS cnt
-            FROM nav_history h WHERE h.scheme_code IN (SELECT scheme_code FROM pending) GROUP BY h.scheme_code
-         )
-         SELECT p.isin, s.scheme_code, s.scheme_name, s.amc_name, s.plan, s.option, s.category, s.raw_category, s.raw_json,
-                s.isin_growth, s.isin_reinv, s.status, p.status, p.priority, p.reason, p.ai_hint_json,
-                st.min_d, st.max_d,
-                (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code AND nav_date = st.max_d LIMIT 1),
-                COALESCE(st.cnt, 0)
-         FROM pending p JOIN schemes s ON s.scheme_code = p.scheme_code LEFT JOIN stats st ON st.scheme_code = s.scheme_code
-         ORDER BY p.isin ASC, p.priority ASC, s.scheme_code DESC"
+        "SELECT l.isin, s.scheme_code, s.scheme_name, s.amc_name, s.plan, s.option, s.category, s.raw_category, s.raw_json,
+                s.isin_growth, s.isin_reinv, s.status, l.status, l.priority, l.reason, l.ai_hint_json,
+                (SELECT nav_date FROM nav_history WHERE scheme_code = l.scheme_code ORDER BY nav_date ASC LIMIT 1),
+                (SELECT nav_date FROM nav_history WHERE scheme_code = l.scheme_code ORDER BY nav_date DESC LIMIT 1),
+                (SELECT nav FROM nav_history WHERE scheme_code = l.scheme_code ORDER BY nav_date DESC LIMIT 1),
+                (SELECT COUNT(*) FROM nav_history WHERE scheme_code = l.scheme_code)
+         FROM scheme_isin_links l INDEXED BY idx_scheme_isin_links_status
+         JOIN schemes s ON s.scheme_code = l.scheme_code
+         WHERE l.status = 'pending_review'
+         ORDER BY l.isin ASC, l.priority ASC, s.scheme_code DESC"
     ).map_err(|e| e.to_string())?;
     let mut grouped: std::collections::BTreeMap<String, (String, String, Vec<IsinLinkCandidateDto>)> = std::collections::BTreeMap::new();
     let rows = st.query_map([], |r| {

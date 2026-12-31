@@ -40,9 +40,9 @@ pub async fn get_pending_isin_links_handler(
     _admin: AdminUser,
 ) -> Result<Json<Vec<crate::nav_sync::repository::isin_links::PendingIsinLinkGroupDto>>, (StatusCode, Json<ErrorResponse>)> {
     let sub_counts = state.subscribed_isin_counts();
-    let nav_db = state.nav_db.clone();
+    let st_clone = state.clone();
     let items = tokio::task::spawn_blocking(move || -> Result<_, String> {
-        let n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        let n = st_clone.open_readonly_nav()?;
         crate::nav_sync::repository::isin_links::list_pending_isin_links(&n, &sub_counts)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
