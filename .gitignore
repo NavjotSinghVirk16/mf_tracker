@@ -21,6 +21,7 @@
 
 # Project context, worklows & Cheatcodes
 project_context.txt
+project_context.md
 .cargo/
 .vscode/
 cheatcodes/

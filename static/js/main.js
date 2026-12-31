@@ -3,7 +3,7 @@ import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, update
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
 import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
 import { cycleKpiDelta } from './overview/index.js';
-import { loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart/index.js';
+import { loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, resizeChart, disposeChart, toggleChartMaximize, resetChartFilters, toggleChartSeries, openChartForIsin } from './chart/index.js';
 import { toggleTxBubbleMode } from './chart/index.js';
 import { toggleMultiSelectMenu } from './chart/index.js';
 import { toggleMobileActionMenu, closeMobileActionMenu } from './core/index.js';
@@ -20,6 +20,7 @@ import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } 
 const loadedPartials = new Set();
 
 export function resetAppUiOnLogout() {
+    disposeChart();
     loadedPartials.clear();
     ['chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
         const el = document.getElementById(`section-${t}`);

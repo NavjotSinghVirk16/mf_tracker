@@ -103,7 +103,10 @@ test('fund-deltas: 1W & 1M cashflow-neutral delta calculation and KPI rotation',
         return { ok: true, status: 200, json: async () => ({ series }) };
     };
 
-    const { hydrateFundDeltas, getFundDeltas, startKpiDeltaRotator, cycleKpiDelta } = await import('../static/js/overview/index.js');
+    const overviewSec = { classList: { contains: () => false } };
+    domMap.set('section-overview', overviewSec);
+    const { clearFundDeltaCache, hydrateFundDeltas, getFundDeltas, startKpiDeltaRotator, cycleKpiDelta } = await import('../static/js/overview/index.js');
+    clearFundDeltaCache();
     let hydratedCalls = 0;
     await hydrateFundDeltas([{ isin: 'INF879O01027', is_active: true }], () => { hydratedCalls++; });
     assert.equal(hydratedCalls, 1);
@@ -112,6 +115,9 @@ test('fund-deltas: 1W & 1M cashflow-neutral delta calculation and KPI rotation',
     assert.equal(Math.round(d.w1.gain), 775);
     assert.equal(Math.round(d.w1.pct), 5);
     assert.equal(Math.round(d.m1.gain), 1275);
+
+    clearFundDeltaCache();
+    assert.deepEqual(getFundDeltas('INF879O01027'), { w1: null, m1: null });
 
     await startKpiDeltaRotator(120, 0.55);
     assert.ok(kpiEl.innerHTML.includes('1D:'));

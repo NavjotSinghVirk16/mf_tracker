@@ -24,6 +24,10 @@ function calcWindowDelta(series, daysBack) {
     return denom > 1 ? { gain, pct: (gain / denom) * 100 } : null;
 }
 
+export function clearFundDeltaCache() {
+    deltaCache.clear();
+}
+
 export function getFundDeltas(isin) {
     return deltaCache.get(cacheKeyFor(isin)) || { w1: null, m1: null };
 }
@@ -82,7 +86,8 @@ export async function startKpiDeltaRotator(d1Gain, d1Pct) {
 
     if (!kpiTimer) {
         kpiTimer = setInterval(() => {
-            if (!kpiPaused && document.getElementById('kpiToday')) cycleKpiDelta();
+            const overviewHidden = document.getElementById('section-overview')?.classList.contains('hidden');
+            if (!kpiPaused && !overviewHidden && document.getElementById('kpiToday')) cycleKpiDelta();
         }, 3500);
     }
 

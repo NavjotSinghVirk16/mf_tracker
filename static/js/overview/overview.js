@@ -1,6 +1,6 @@
 import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
-import { getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
+import { clearFundDeltaCache, getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
 
 let dashboardData = null;
@@ -82,6 +82,7 @@ export function onHoldingFilterSelectChange() {
 }
 
 export async function loadDashboard() {
+    clearFundDeltaCache();
     const res = await apiFetch('/api/dashboard');
     if (!res.ok) return;
     dashboardData = await res.json();

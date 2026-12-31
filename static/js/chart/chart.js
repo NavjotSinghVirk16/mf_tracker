@@ -50,6 +50,14 @@ export function resizeChart() {
     if (chartInstance) chartInstance.resize();
 }
 
+export function disposeChart() {
+    if (chartInstance) {
+        chartInstance.dispose();
+        chartInstance = null;
+        lastRenderedViewMode = '';
+    }
+}
+
 export function toggleChartSeries(seriesName, btnEl) {
     if (!chartInstance) return;
     chartInstance.dispatchAction({ type: 'legendToggleSelect', name: seriesName });
