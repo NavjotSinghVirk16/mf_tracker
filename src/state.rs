@@ -111,16 +111,18 @@ pub struct CasLedgerTx {
     pub balance_units: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PendingReviewTarget {
     pub tx_id: i64,
     pub folio_no: String,
     pub isin: String,
     pub tx_date: String,
+    pub units: f64,
+    pub gross_amount: f64,
     pub counterpart_tx_date: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CasImportBatchStats {
     pub total_parsed: usize,
     pub inserted_count: usize,

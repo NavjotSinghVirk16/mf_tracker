@@ -61,12 +61,14 @@ pub fn parse_cas_pdf(pdf_bytes: &[u8], password: Option<&str>) -> Result<ParsedC
     parse_casparser_json(&raw_json)
 }
 
-pub fn render_pdf_page_snapshot(pdf_bytes: &[u8], password: Option<&str>, isin: &str, folio: &str, tx_date: &str) -> Option<(usize, Vec<u8>)> {
+pub fn render_pdf_page_snapshot(pdf_bytes: &[u8], password: Option<&str>, isin: &str, folio: &str, tx_date: &str, units: f64, amount: f64) -> Option<(usize, Vec<u8>)> {
     let ws = TempCasWorkspace::create(pdf_bytes).ok()?;
     let cas_bin = resolve_casparser_bin();
     let py_bin = std::path::Path::new(&cas_bin).parent().map(|p| p.join("python3")).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from("python3"));
-    let py_code = "import sys, io, pypdfium2 as pdfium\npdf = pdfium.PdfDocument(sys.argv[1], password=sys.argv[2] or None)\nisin, folio, dt = sys.argv[3].upper(), sys.argv[4], sys.argv[5]\nmatch_idx = 0\nfor i in range(len(pdf)):\n    txt = pdf[i].get_textpage().get_text_range().upper()\n    if isin in txt and (not folio or folio.upper() in txt):\n        match_idx = i\n        if dt in txt: break\nbmp = pdf[match_idx].render(scale=1.6).to_pil()\nbuf = io.BytesIO(); bmp.save(buf, format='JPEG', quality=78)\nsys.stdout.write(f'{match_idx+1}\\n'); sys.stdout.flush(); sys.stdout.buffer.write(buf.getvalue())";
-    let out = match Command::new(&py_bin).args(["-c", py_code, ws.pdf_path.to_str()?, password.unwrap_or(""), isin, folio, tx_date]).output() {
+    let u_str = format!("{:.3}", units.abs());
+    let a_str = format!("{:.2}", amount.abs());
+    let py_code = "import sys, io, datetime, pypdfium2 as pdfium\npdf = pdfium.PdfDocument(sys.argv[1], password=sys.argv[2] or None)\nisin, folio, dt_iso, u_s, a_s = sys.argv[3].upper(), sys.argv[4].upper(), sys.argv[5], sys.argv[6], sys.argv[7]\ndt_vars = {dt_iso.upper()}\ntry:\n    d = datetime.date.fromisoformat(dt_iso)\n    dt_vars.update({d.strftime('%d-%b-%Y').upper(), d.strftime('%d/%m/%Y'), d.strftime('%d-%m-%Y'), d.strftime('%d %b %Y').upper()})\nexcept Exception: pass\nbest_idx, best_score, active_ctx = 0, -1, False\nfor i in range(len(pdf)):\n    txt = pdf[i].get_textpage().get_text_range().upper()\n    if isin and isin in txt: active_ctx = True\n    elif 'INF' in txt and isin not in txt: active_ctx = False\n    has_f = bool(folio and folio in txt)\n    has_d = any(v in txt for v in dt_vars)\n    has_u = bool(u_s and u_s in txt)\n    has_a = bool(a_s and a_s in txt)\n    sc = (8 if (isin and isin in txt) else (4 if active_ctx else 0)) + (4 if has_f else 0) + (6 if has_d else 0) + (3 if has_u else 0) + (2 if has_a else 0)\n    if sc > best_score and (has_d or (isin and isin in txt) or active_ctx):\n        best_score, best_idx = sc, i\nbmp = pdf[best_idx].render(scale=1.6).to_pil()\nbuf = io.BytesIO(); bmp.save(buf, format='JPEG', quality=78)\nsys.stdout.write(f'{best_idx+1}\\n'); sys.stdout.flush(); sys.stdout.buffer.write(buf.getvalue())";
+    let out = match Command::new(&py_bin).args(["-c", py_code, ws.pdf_path.to_str()?, password.unwrap_or(""), isin, folio, tx_date, &u_str, &a_str]).output() {
         Ok(o) => o,
         Err(e) => { tracing::warn!(error = %e, "Failed launching Python for CAS PDF snapshot"); return None; }
     };

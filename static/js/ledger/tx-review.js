@@ -90,6 +90,16 @@ export function closePdfSnapshotModal() {
     m?.classList.add('hidden');
 }
 
+function buildTxReviewCardHtml(item, inModal = false) {
+    const cands = item.candidates || [];
+    const rName = inModal ? `hitlModalCand_${item.id}` : `hitlCand_${item.id}`;
+    const candHtml = cands.map(c => `<label class="flex items-start gap-2 p-2 rounded-xl bg-card border border-border hover:border-blue-500 cursor-pointer text-[11px]"><input type="radio" name="${rName}" value="${escHtml(c.tx_fingerprint)}" ${c.tx_fingerprint === item.preselected_fingerprint ? 'checked' : ''} class="mt-0.5" /><div class="flex-1 min-w-0"><div class="flex justify-between gap-2"><span class="font-semibold text-slate-100">${escHtml(c.tx_date)} • ${escHtml(c.tx_type)}</span><b>${fmtINR(Math.abs(c.gross_amount))}</b></div><div class="text-slate-400">Units: ${c.units.toFixed(4)} @ ₹${c.nav.toFixed(2)}</div></div></label>`).join('');
+    const firstSnap = (item.snapshot_pages || [])[0];
+    const snapCount = (item.snapshot_pages || []).length;
+    const snapBtn = (!inModal && firstSnap) ? `<button type="button" onclick="viewTxReviewSnapshot(${firstSnap.tx_id}, ${firstSnap.page_no}, ${item.id})" title="View CAS PDF Page Snapshot(s)" class="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[10px] font-semibold">🖼️ ${snapCount > 1 ? `PDF (${snapCount} pgs)` : `PDF Pg ${firstSnap.page_no}`}</button>` : '';
+    return `<div class="bg-bg border border-amber-500/40 rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-100">${escHtml(item.fund_name)}</span><div class="flex items-center gap-1.5">${snapBtn}<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-mono">${escHtml(item.review_reason || item.review_status)}</span></div></div><div class="text-[11px] text-slate-300">${escHtml(item.tx_date)} • <b>${escHtml(item.tx_type)}</b> • ${item.units.toFixed(4)}u @ ₹${item.nav.toFixed(2)} • <b>${fmtINR(Math.abs(item.gross_amount))}</b> • Folio ${escHtml(item.folio_no)}</div>${item.description ? `<div class="text-[10px] text-slate-400">${escHtml(item.description)}</div>` : ''}${candHtml ? `<div class="space-y-1.5">${candHtml}</div>` : ''}<div class="flex flex-wrap gap-1.5 pt-1">${cands.length ? `<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_reversal', ${inModal})" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Confirm Reversal</button>` : ''}<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_genuine', ${inModal})" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Genuine Tx</button><button type="button" onclick="submitHitlResolution(${item.id}, 'missing_outside_cas', ${inModal})" class="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-200">Missing CAS (Hold)</button><button type="button" onclick="submitHitlResolution(${item.id}, 'delete', ${inModal})" class="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300">Delete</button></div></div>`;
+}
+
 export async function viewTxReviewSnapshot(txId, pageNo = 1, itemId = txId) {
     const item = reviewQueue.find(r => r.id === itemId);
     const tabs = item?.snapshot_pages?.length ? item.snapshot_pages : [{ tx_id: txId, page_no: pageNo, label: `PDF Page ${pageNo}` }];
@@ -100,9 +110,14 @@ export async function viewTxReviewSnapshot(txId, pageNo = 1, itemId = txId) {
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'pdfSnapshotModal';
-        modal.className = 'hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3';
-        modal.innerHTML = `<div class="bg-card border border-border rounded-2xl max-w-3xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"><div class="px-4 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs"><div id="pdfSnapshotTabs" class="flex flex-wrap items-center gap-1.5"></div><button type="button" onclick="closePdfSnapshotModal()" class="px-2 py-1 rounded bg-bg text-slate-300 hover:text-white">✕ Close</button></div><div class="p-2 overflow-auto flex-1 bg-bg flex items-start justify-center"><img id="pdfSnapshotImg" alt="CAS PDF Page Snapshot" class="max-w-full h-auto rounded-lg border border-border" /></div></div>`;
+        modal.className = 'hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4';
+        modal.innerHTML = `<div class="bg-card border border-border rounded-2xl max-w-6xl w-full max-h-[94dvh] flex flex-col overflow-hidden shadow-2xl"><div class="px-3.5 py-2 border-b border-border flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"><div id="pdfSnapshotTabs" class="flex flex-wrap items-center gap-1.5"></div><button type="button" onclick="closePdfSnapshotModal()" class="px-2.5 py-1 rounded-lg bg-bg border border-border text-slate-300 hover:text-white">✕ Close</button></div><div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden"><div id="pdfSnapshotTxPane" class="p-3 border-b lg:border-b-0 lg:border-r border-border bg-card/95 lg:w-[25rem] shrink-0 max-h-[38dvh] lg:max-h-none overflow-y-auto"></div><div class="p-2 overflow-auto flex-1 bg-bg flex items-start justify-center"><img id="pdfSnapshotImg" alt="CAS PDF Page Snapshot" class="max-w-full h-auto rounded-lg border border-border" /></div></div></div>`;
         document.body.appendChild(modal);
+    }
+    const txPane = document.getElementById('pdfSnapshotTxPane');
+    if (txPane) {
+        txPane.classList.toggle('hidden', !item);
+        txPane.innerHTML = item ? buildTxReviewCardHtml(item, true) : '';
     }
     const tabsEl = document.getElementById('pdfSnapshotTabs');
     if (tabsEl) tabsEl.innerHTML = tabs.map(t => `<button type="button" onclick="viewTxReviewSnapshot(${t.tx_id}, ${t.page_no}, ${itemId})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${t.tx_id === txId && t.page_no === pageNo ? 'bg-blue-600 text-white' : 'bg-bg text-slate-300 border border-border hover:text-white'}">${escHtml(t.label)}</button>`).join('');
@@ -163,14 +178,7 @@ function renderHitlHubSections() {
     const visTxs = rawVisTxs.filter(matchTxConf);
     if (txBox) {
         txBox.classList.toggle('hidden', hitlCategoryFilter === 'isin');
-        txBox.innerHTML = visTxs.length === 0 ? `<div class="rounded-xl bg-bg border border-border p-4 text-xs text-slate-400">No portfolio transactions in this filter.</div>` : visTxs.map(item => {
-            const cands = item.candidates || [];
-            const candHtml = cands.map(c => `<label class="flex items-start gap-2 p-2 rounded-xl bg-card border border-border hover:border-blue-500 cursor-pointer text-[11px]"><input type="radio" name="hitlCand_${item.id}" value="${escHtml(c.tx_fingerprint)}" ${c.tx_fingerprint === item.preselected_fingerprint ? 'checked' : ''} class="mt-0.5" /><div class="flex-1 min-w-0"><div class="flex justify-between gap-2"><span class="font-semibold text-slate-100">${escHtml(c.tx_date)} • ${escHtml(c.tx_type)}</span><b>${fmtINR(Math.abs(c.gross_amount))}</b></div><div class="text-slate-400">Units: ${c.units.toFixed(4)} @ ₹${c.nav.toFixed(2)}</div></div></label>`).join('');
-            const firstSnap = (item.snapshot_pages || [])[0];
-            const snapCount = (item.snapshot_pages || []).length;
-            const snapBtn = firstSnap ? `<button type="button" onclick="viewTxReviewSnapshot(${firstSnap.tx_id}, ${firstSnap.page_no}, ${item.id})" title="View CAS PDF Page Snapshot(s)" class="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[10px] font-semibold">🖼️ ${snapCount > 1 ? `PDF (${snapCount} pgs)` : `PDF Pg ${firstSnap.page_no}`}</button>` : '';
-            return `<div class="bg-bg border border-amber-500/40 rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-100">${escHtml(item.fund_name)}</span><div class="flex items-center gap-1.5">${snapBtn}<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-mono">${escHtml(item.review_reason || item.review_status)}</span></div></div><div class="text-[11px] text-slate-300">${escHtml(item.tx_date)} • <b>${escHtml(item.tx_type)}</b> • ${item.units.toFixed(4)}u @ ₹${item.nav.toFixed(2)} • <b>${fmtINR(Math.abs(item.gross_amount))}</b> • Folio ${escHtml(item.folio_no)}</div>${candHtml ? `<div class="space-y-1.5">${candHtml}</div>` : ''}<div class="flex flex-wrap gap-1.5 pt-1">${cands.length ? `<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_reversal')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Confirm Reversal</button>` : ''}<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_genuine')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Genuine Tx</button><button type="button" onclick="submitHitlResolution(${item.id}, 'missing_outside_cas')" class="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-200">Missing CAS (Hold)</button><button type="button" onclick="submitHitlResolution(${item.id}, 'delete')" class="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300">Delete</button></div></div>`;
-        }).join('');
+        txBox.innerHTML = visTxs.length === 0 ? `<div class="rounded-xl bg-bg border border-border p-4 text-xs text-slate-400">No portfolio transactions in this filter.</div>` : visTxs.map(item => buildTxReviewCardHtml(item, false)).join('');
     }
     const filteredIsinQueue = isinLinkQueue.filter(matchIsinConf);
     const showIsin = isinLinkQueue.length > 0 && (hitlCategoryFilter === 'all' || hitlCategoryFilter === 'isin');
@@ -203,10 +211,12 @@ function renderHitlHubSections() {
 }
 
 
-export async function submitHitlResolution(txId, action) {
-    const selected = document.querySelector(`input[name="hitlCand_${txId}"]:checked`)?.value || null;
+export async function submitHitlResolution(txId, action, fromModal = false) {
+    const radioName = fromModal ? `hitlModalCand_${txId}` : `hitlCand_${txId}`;
+    const selected = document.querySelector(`input[name="${radioName}"]:checked`)?.value || null;
     const res = await apiFetch(`/api/portfolio/reviews/${txId}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, matched_tx_fingerprint: selected }) });
     if (!res.ok) { const d = await res.json().catch(() => ({})); showAppToast(d.error || 'Failed resolving review item', 'warn'); return; }
+    if (fromModal) closePdfSnapshotModal();
     await refreshHitlHub(); await loadDashboard(); await window.loadTransactionsExplorer?.();
 }
 
