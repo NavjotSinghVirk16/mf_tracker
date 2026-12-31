@@ -117,13 +117,14 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
         std::env::set_var("DATA_DIR", &dir);
         std::env::set_var("ADMIN_USER", "admin");
         std::env::set_var("ADMIN_PASSWORD", "SecretPass123!");
+        std::env::set_var("NAV_MIN_LIFECYCLE_ROWS", "1");
     }
-
     let nav_p = dir.join("amfi_nav.db");
     let mut nav = init_db(&nav_p).unwrap();
     upsert_nav_batch(&mut nav, &[(122639, "INF879O01027".into(), String::new(), "Parag Parikh".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())], &[(122639, "2020-01-01".into(), 50.0, None, None)]).unwrap();
     let auth_db = auth::init_auth_db(dir.join("auth.db"), "admin", "SecretPass123!").unwrap();
     let mut st = AppState::new(dir.clone(), nav_p, nav, auth_db).with_vault_provider(Arc::new(SqlCipherVaultProvider { data_dir: dir.clone() }));
+    let app_nav_for_seed = st.nav_db.clone();
     let id_prov = Arc::new(auth::SqliteIdentityProvider { auth_db: st.auth_db.clone() });
     st = st.with_identity_provider(id_prov);
     let app = build_api_router(st);
@@ -141,6 +142,15 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     let (_, reg) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"navjot","password":"StrongPass123!"}))).await;
     let tok = reg["token"].as_str().unwrap();
 
+    // 2020-01-01 NAV is outside the 100-day window -> guard must reject refresh on partial DB
+    assert_eq!(call(&app, "POST", "/api/sync/refresh-lifecycle", Some(tok), None).await.0, StatusCode::BAD_REQUEST);
+
+    // Seed 1 recent NAV row within the 100-day window so the guard allows lifecycle evaluation
+    let today_str = mf_tracker::utils::today_configured_tz().format("%Y-%m-%d").to_string();
+    {
+        let mut n_guard = app_nav_for_seed.lock().unwrap();
+        upsert_nav_batch(&mut n_guard, &[(999001, "INF000000001".into(), String::new(), "Recent Fund".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())], &[(999001, today_str, 100.0, None, None)]).unwrap();
+    }
     assert_eq!(call(&app, "POST", "/api/sync/refresh-lifecycle", Some(tok), None).await.1["closed_count"], 1);
     assert_eq!(call(&app, "GET", "/api/health/sync", Some(tok), None).await.1["closed_schemes"], 1);
     let sse = app.clone().oneshot(Request::builder().method("GET").uri("/api/events").header(header::AUTHORIZATION, format!("Bearer {tok}")).body(Body::empty()).unwrap()).await.unwrap();
@@ -150,7 +160,10 @@ async fn test_http_nav_health_lifecycle_sse_and_cams_auto_routes() {
     assert_eq!(call(&app, "GET", "/api/cams-auto/settings", Some(tok), None).await.1["enabled"], true);
     assert_eq!(call(&app, "POST", "/api/admin/configs/cams_automation", Some(tok), Some(json!({"values":{"enabled":false}}))).await.0, StatusCode::OK);
 
-    unsafe { std::env::remove_var("DATA_DIR"); }
+    unsafe {
+        std::env::remove_var("DATA_DIR");
+        std::env::remove_var("NAV_MIN_LIFECYCLE_ROWS");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

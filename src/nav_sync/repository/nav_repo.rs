@@ -156,10 +156,26 @@ pub fn refresh_scheme_lifecycle_statuses(
     conn: &mut Connection,
     reference_date: NaiveDate,
 ) -> Result<LifecycleTransitionStats> {
-    let closed_days = crate::nav_sync::config::NavSyncConfig::load().lifecycle_closed_days.max(1);
+    let cfg = crate::nav_sync::config::NavSyncConfig::load();
+    let closed_days = cfg.lifecycle_closed_days.max(1);
     let cutoff_str = (reference_date - chrono::Duration::days(closed_days))
         .format("%Y-%m-%d")
         .to_string();
+    let ref_str = reference_date.format("%Y-%m-%d").to_string();
+
+    let window_rows: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM nav_history WHERE nav_date >= ?1 AND nav_date <= ?2",
+        params![cutoff_str, ref_str],
+
+        |r| r.get(0),
+    )?;
+    if (window_rows.max(0) as usize) < cfg.min_rows_for_lifecycle_update {
+        let msg = format!(
+            "Skipping 100-day lifecycle refresh: only {window_rows} NAV rows exist between {cutoff_str} and {ref_str} (minimum required: {})",
+            cfg.min_rows_for_lifecycle_update
+        );
+        return Err(rusqlite::Error::ToSqlConversionFailure(msg.into()));
+    }
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
@@ -427,6 +443,11 @@ mod tests {
 
     #[test]
     fn test_100_day_lifecycle_active_closed_reactivated_and_per_fund_lag() {
+        let cfg_dir = std::env::temp_dir().join("mf_test_nav_lifecycle_guard");
+        let _ = std::fs::remove_dir_all(&cfg_dir);
+        crate::config_loader::with_isolated_test_config_dir(&cfg_dir, false);
+        std::fs::write(cfg_dir.join("nav_sync.json"), r#"{"min_rows_for_lifecycle_update": 100}"#).unwrap();
+
         let mut conn = setup_test_db();
         let ref_date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
 
@@ -449,6 +470,12 @@ mod tests {
         ];
 
         upsert_nav_batch(&mut conn, &schemes, &navs).unwrap();
+
+        // Guard must reject lifecycle refresh when window rows are below min_rows_for_lifecycle_update
+        assert!(refresh_scheme_lifecycle_statuses(&mut conn, ref_date).is_err());
+
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::fs::write(cfg_dir.join("nav_sync.json"), r#"{"min_rows_for_lifecycle_update": 1}"#).unwrap();
 
         let stats1 = refresh_scheme_lifecycle_statuses(&mut conn, ref_date).unwrap();
         assert_eq!(stats1.closed_count, 1, "Only Fund D (>100d) should close");
@@ -483,6 +510,7 @@ mod tests {
 
         let fund_d_after = search_schemes(&conn, "1004").unwrap();
         assert_eq!(fund_d_after[0].status, "reactivated");
+        let _ = std::fs::remove_dir_all(&cfg_dir);
     }
 
     #[test]
