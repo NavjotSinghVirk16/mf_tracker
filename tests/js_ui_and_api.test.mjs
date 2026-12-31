@@ -203,6 +203,10 @@ test('CRITICAL INVARIANT: import history filter and red circular info badge', as
 
     const badge = partialInfoBadge('Missing prior CAS');
     assert.ok(badge.includes('bg-rose-500/20') && badge.includes('>!<') && badge.includes('onmouseenter') && badge.includes('onpointerdown'));
+
+    const { ambiguousInfoBadge } = await import('../static/js/core/index.js');
+    const ambBadge = ambiguousInfoBadge();
+    assert.ok(ambBadge.includes('bg-amber-500/20') && ambBadge.includes('>!<') && ambBadge.includes('openHitlReviewModal'));
 });
 test('transactions & tax-lots: display gross out-of-pocket amount and individual tax details', async () => {
     const els = new Map([

@@ -114,6 +114,8 @@ export async function loadAccountProfile() {
     document.getElementById('accRoleBadge').textContent = p.role || 'user';
     document.getElementById('accDisplayName').value = p.display_name || '';
     document.getElementById('accEmail').value = p.email || '';
+    const hitlEl = document.getElementById('accHitlLevel');
+    if (hitlEl) hitlEl.value = p.hitl_reversal_level || 'always';
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
     state.user.live_updates_enabled = p.live_updates_enabled !== false;
@@ -176,11 +178,12 @@ export async function handleSaveProfile(e) {
     const display_name = document.getElementById('accDisplayName').value;
     const email = document.getElementById('accEmail').value;
     const live_updates_enabled = document.getElementById('accLiveUpdatesToggle')?.checked ?? true;
+    const hitl_reversal_level = document.getElementById('accHitlLevel')?.value || 'always';
 
     const res = await apiFetch('/api/auth/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display_name, email, live_updates_enabled })
+        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level })
     });
     const data = await res.json();
     msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';

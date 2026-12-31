@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { clearFundDeltaCache, getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
@@ -121,8 +121,9 @@ export async function loadDashboard() {
     const xirrEl = document.getElementById('kpiXirr');
     const pMsg = 'Partial CAS history: Value & Cost are exact; XIRR & earlier gains need prior statements.';
     const pBadge = dashboardData.has_partial_history ? ` ${partialInfoBadge(pMsg)}` : '';
-    totEl.innerHTML = `${fmtINR(dashboardData.overall_gain)}${pBadge}`;
-    xirrEl.innerHTML = `${dashboardData.overall_xirr.toFixed(2)}%${pBadge}`;
+    const aBadge = dashboardData.has_ambiguous_txs ? ` ${ambiguousInfoBadge()}` : '';
+    totEl.innerHTML = `${fmtINR(dashboardData.overall_gain)}${pBadge}${aBadge}`;
+    xirrEl.innerHTML = `${dashboardData.overall_xirr.toFixed(2)}%${pBadge}${aBadge}`;
     xirrEl.className = `text-lg sm:text-xl font-bold mt-1 flex items-center gap-1.5 ${signClass(dashboardData.overall_xirr)}`;
 
     initOverviewControls();

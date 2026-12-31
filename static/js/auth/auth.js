@@ -124,5 +124,6 @@ export async function enterApp() {
     if (state.user.live_updates_enabled !== false) startLiveSync();
     if (window.switchTab) await window.switchTab('overview');
     await loadDashboard();
+    await window.checkPendingTxReviews?.(true);
 }
 

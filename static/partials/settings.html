@@ -51,6 +51,16 @@
                 <input id="accEmail" type="email" placeholder="user@domain.com"
                     class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
             </div>
+            <div class="sm:col-span-2">
+                <label class="block text-slate-400 mb-1">Reversal &amp; Ambiguous Transaction Review (HITL)</label>
+                <select id="accHitlLevel" style="color-scheme: dark;"
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500">
+                    <option value="always">Always Ask (Recommended — pre-selects confident matches)</option>
+                    <option value="high">Auto-Accept High Confidence (keyword + single exact match)</option>
+                    <option value="medium">Auto-Accept High &amp; Medium Confidence</option>
+                    <option value="low">Auto-Accept All Except Unclear / Multiple Matches</option>
+                </select>
+            </div>
             <div class="sm:col-span-2 flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5">
                 <div>
                     <div class="font-semibold text-slate-100">Live UI Updates &amp; Toast Notifications</div>

@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge, ambiguousInfoBadge } from '../core/index.js';
 import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js';
 import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js';
 import { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, buildVolumeBubbleBuckets, estimateQuadraticTrendCagr } from './window-metrics.js';
@@ -79,11 +79,12 @@ function updateSummaryFromRange(startIdx, endIdx) {
     const pBadge = currentSummary.has_partial_history
         ? ` ${partialInfoBadge('Partial CAS history: Value & Cost are exact; P&L & XIRR need prior statements.')}`
         : '';
+    const aBadge = currentSummary.has_ambiguous_txs ? ` ${ambiguousInfoBadge()}` : '';
     const pnlEl = document.getElementById('chPnl');
-    pnlEl.innerHTML = `${fmtINR(m.pnl)} (${m.pct.toFixed(1)}%)${pBadge}`;
+    pnlEl.innerHTML = `${fmtINR(m.pnl)} (${m.pct.toFixed(1)}%)${pBadge}${aBadge}`;
     pnlEl.className = `font-bold inline-flex items-center gap-1 ${signClass(m.pnl)}`;
     const xirrEl = document.getElementById('chXirr');
-    xirrEl.innerHTML = `${m.xirr.toFixed(2)}%${pBadge}`;
+    xirrEl.innerHTML = `${m.xirr.toFixed(2)}%${pBadge}${aBadge}`;
     xirrEl.className = `font-bold text-slate-200 inline-flex items-center gap-1`;
 }
 

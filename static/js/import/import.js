@@ -150,6 +150,7 @@ export async function handleCasUpload(e, confirmMismatch = false) {
         if (histHtml || warnHtml) openCasNoticeModal('CAS Import Notices', `${histHtml}${warnHtml}`, false);
         await loadCasImportHistory();
         await loadDashboard();
+        if ((data.pending_review_count || 0) > 0) await window.checkPendingTxReviews?.(true);
     } catch (err) {
         resBox.classList.add('hidden');
         openCasNoticeModal('CAS Upload Failed', `<div class="rounded-xl bg-red-950/40 border border-red-700/50 p-3 text-red-200">${escHtml(err.message)}</div>`, true);

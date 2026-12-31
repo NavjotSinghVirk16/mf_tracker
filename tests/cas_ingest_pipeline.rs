@@ -53,6 +53,15 @@ fn test_cas_deduplication_same_day_occurrences_and_undo() {
     let (deleted, _, _) = ledger.undo_cas_import(&mut conn, history[0].id).unwrap();
     assert_eq!(deleted, 1);
     assert!(ledger.find_unreconciled_holdings(&conn, 0.001).unwrap().is_empty());
+
+    assert_eq!(mf_tracker::utils::extract_installment_marker("Systematic Investment (18)"), "18");
+    assert_eq!(mf_tracker::utils::extract_installment_marker("Installment 14/60"), "14/60");
+    let mut bounce = sample_cas_tx("2026-01-12", -25.0, -5000.0, None);
+    bounce.tx_type = "Reversal".into();
+    bounce.description = "NACH return".into();
+    let s_rev = ledger.import_cas_batch(&mut conn, "rev.pdf", "NAVJOT SINGH", "n@t.com", "2026-01-01", "2026-01-31", b"pdf3", &[bounce], "always").unwrap();
+    assert_eq!(s_rev.pending_review_count, 1);
+    assert!(mf_tracker::portfolio::has_ambiguous_transactions(&conn));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

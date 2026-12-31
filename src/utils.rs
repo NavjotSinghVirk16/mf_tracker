@@ -22,7 +22,7 @@ pub fn is_reversal_description(tx_type: &str, description: &str) -> bool {
 
 pub fn extract_installment_marker(description: &str) -> String {
     let lower = description.to_ascii_lowercase();
-    for pat in ["installment", "inst no", "inst.", "inst ", "tranche", "sip"] {
+    for pat in ["systematic investment", "installment", "inst no", "inst.", "inst ", "tranche", "sip"] {
         if let Some(idx) = lower.find(pat) {
             let rest = lower[idx + pat.len()..].trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
             let mut nums = Vec::new();
