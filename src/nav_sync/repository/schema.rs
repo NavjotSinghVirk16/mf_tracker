@@ -87,12 +87,17 @@ pub fn ensure_scheme_lifecycle_columns(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS scheme_isin_links (
             isin TEXT NOT NULL, scheme_code INTEGER NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'pending_review', 'ignored')),
-            reason TEXT NOT NULL DEFAULT '', confirmed_by TEXT NOT NULL DEFAULT '',
+            reason TEXT NOT NULL DEFAULT '', ai_hint_json TEXT NOT NULL DEFAULT '', confirmed_by TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT (datetime('now')),
             PRIMARY KEY (isin, scheme_code),
             FOREIGN KEY (scheme_code) REFERENCES schemes(scheme_code) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_scheme_isin_links_status ON scheme_isin_links(status, isin);"
     )?;
+    let mut l_st = conn.prepare("PRAGMA table_info(scheme_isin_links);")?;
+    let l_cols: Vec<String> = l_st.query_map([], |r| r.get::<_, String>(1))?.filter_map(Result::ok).collect();
+    if !l_cols.iter().any(|c| c == "ai_hint_json") {
+        conn.execute("ALTER TABLE scheme_isin_links ADD COLUMN ai_hint_json TEXT NOT NULL DEFAULT '';", [])?;
+    }
     Ok(())
 }

@@ -65,3 +65,64 @@ pub async fn resolve_isin_link_handler(
     let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "nav_updated", "message": "ISIN scheme link updated" }).to_string());
     Ok(Json(serde_json::json!({ "message": "ISIN scheme link updated" })))
 }
+
+#[derive(serde::Deserialize, Default)]
+pub struct GenerateAiHintsParams {
+    #[serde(default)]
+    pub isin: Option<String>,
+    #[serde(default)]
+    pub include_unsubscribed: bool,
+}
+
+pub async fn generate_isin_ai_hints_handler(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    payload: Option<Json<GenerateAiHintsParams>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let params = payload.map(|Json(p)| p).unwrap_or_default();
+    let cfg = crate::nav_sync::config::NavSyncConfig::load();
+    let sub_counts = state.subscribed_isin_counts();
+    let nav_db = state.nav_db.clone();
+    let mut groups = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::list_pending_isin_links(&n, &sub_counts)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    if let Some(target) = params.isin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        groups.retain(|g| g.isin.eq_ignore_ascii_case(target));
+    } else if !params.include_unsubscribed {
+        groups.retain(|g| g.subscriber_count > 0);
+    }
+    groups.truncate(25);
+    if groups.is_empty() {
+        return Ok(Json(serde_json::json!({ "updated": 0, "message": "No matching subscribed pending ISINs need hints." })));
+    }
+    let hints = crate::nav_sync::services::gemini_hints::fetch_gemini_isin_hints(&cfg, &groups).await
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let nav_db2 = state.nav_db.clone();
+    let saved = tokio::task::spawn_blocking(move || -> Result<usize, String> {
+        let mut n = nav_db2.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::save_isin_ai_hints(&mut n, &hints)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "updated": saved, "message": format!("Generated Gemini hints for {saved} ISIN(s).") })))
+}
+
+#[derive(serde::Deserialize)]
+pub struct ImportAiHintsRequest { pub raw_json: String }
+
+pub async fn import_isin_ai_hints_handler(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(payload): Json<ImportAiHintsRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let hints = crate::nav_sync::services::gemini_hints::parse_gemini_hints_json(&payload.raw_json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let nav_db = state.nav_db.clone();
+    let saved = tokio::task::spawn_blocking(move || -> Result<usize, String> {
+        let mut n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::save_isin_ai_hints(&mut n, &hints)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    Ok(Json(serde_json::json!({ "updated": saved, "message": format!("Imported Gemini hints for {saved} ISIN(s).") })))
+}

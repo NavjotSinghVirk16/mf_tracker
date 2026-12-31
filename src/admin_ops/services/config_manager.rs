@@ -134,6 +134,9 @@ fn module_specs() -> Vec<(&'static str, &'static str, &'static str, Vec<FieldSpe
             ("rw_cache_kb", "Read-Write SQLite Cache (KB)", "int", "advanced", None),
             ("sse_keepalive_secs", "SSE Heartbeat Interval (Secs)", "int", "advanced", Some("NAV_SSE_KEEPALIVE_SECS")),
             ("isin_stitch_max_nav_jump_ratio", "Multi-Scheme ISIN Stitch Max NAV Ratio", "float", "advanced", Some("NAV_ISIN_STITCH_MAX_RATIO")),
+            ("gemini_api_key", "Gemini API Key (Free Google AI Studio)", "string", "advanced", Some("NAV_GEMINI_API_KEY")),
+            ("gemini_model", "Gemini Model ID", "string", "advanced", Some("NAV_GEMINI_MODEL")),
+            ("gemini_auto_hint_subscribed", "Auto-Fetch Gemini Hints on Sync (Subscribed ISINs)", "bool", "advanced", Some("NAV_GEMINI_AUTO_HINT")),
         ]),
         ("cas_ingest", "CAS PDF Ingestion & Reconciliation", "Upload size limits, casparser binary path, statutory tax slabs, and category keywords.", vec![
             ("max_upload_mb", "Max CAS PDF Upload Size (MB)", "int", "advanced", Some("CAS_MAX_UPLOAD_MB")),

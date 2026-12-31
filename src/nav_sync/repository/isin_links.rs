@@ -12,9 +12,18 @@ pub struct IsinLinkCandidateDto {
     pub latest_nav: Option<f64>, pub nav_rows: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IsinAiHint {
+    pub recommended_mode: String,
+    pub recommended_codes: Vec<i64>,
+    pub confidence: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PendingIsinLinkGroupDto {
-    pub isin: String, pub reason: String, pub subscriber_count: usize, pub candidates: Vec<IsinLinkCandidateDto>,
+    pub isin: String, pub reason: String, pub subscriber_count: usize,
+    pub ai_hint: Option<IsinAiHint>, pub candidates: Vec<IsinLinkCandidateDto>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -102,7 +111,7 @@ pub fn list_pending_isin_links(conn: &Connection, sub_counts: &std::collections:
     let isins: Vec<String> = isin_st.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
     let mut cand_st = conn.prepare(
         "SELECT s.scheme_code, s.scheme_name, s.amc_name, s.plan, s.option, s.category, s.raw_category, s.raw_json,
-                s.isin_growth, s.isin_reinv, s.status, l.status, l.priority, l.reason,
+                s.isin_growth, s.isin_reinv, s.status, l.status, l.priority, l.reason, l.ai_hint_json,
                 (SELECT MIN(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
                 (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
                 (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code ORDER BY nav_date DESC LIMIT 1),
@@ -112,15 +121,21 @@ pub fn list_pending_isin_links(conn: &Connection, sub_counts: &std::collections:
     ).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for isin in isins {
-        let cands: Vec<IsinLinkCandidateDto> = cand_st.query_map(params![isin], |r| Ok(IsinLinkCandidateDto {
-            scheme_code: r.get(0)?, scheme_name: r.get(1)?, amc_name: r.get(2)?, plan: r.get(3)?, option: r.get(4)?,
-            category: r.get(5)?, raw_category: r.get(6)?, raw_json: r.get(7)?, isin_growth: r.get(8)?,
-            isin_reinv: r.get(9)?, scheme_status: r.get(10)?, link_status: r.get(11)?, priority: r.get(12)?,
-            reason: r.get(13)?, min_nav_date: r.get(14)?, max_nav_date: r.get(15)?, latest_nav: r.get(16)?, nav_rows: r.get(17)?,
-        })).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        let mut raw_hint = String::new();
+        let cands: Vec<IsinLinkCandidateDto> = cand_st.query_map(params![isin], |r| {
+            let h: String = r.get(14)?;
+            if !h.trim().is_empty() && raw_hint.is_empty() { raw_hint = h; }
+            Ok(IsinLinkCandidateDto {
+                scheme_code: r.get(0)?, scheme_name: r.get(1)?, amc_name: r.get(2)?, plan: r.get(3)?, option: r.get(4)?,
+                category: r.get(5)?, raw_category: r.get(6)?, raw_json: r.get(7)?, isin_growth: r.get(8)?,
+                isin_reinv: r.get(9)?, scheme_status: r.get(10)?, link_status: r.get(11)?, priority: r.get(12)?,
+                reason: r.get(13)?, min_nav_date: r.get(15)?, max_nav_date: r.get(16)?, latest_nav: r.get(17)?, nav_rows: r.get(18)?,
+            })
+        }).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
         let reason = cands.first().map(|c| c.reason.clone()).unwrap_or_default();
         let subscriber_count = *sub_counts.get(&isin).unwrap_or(&0);
-        out.push(PendingIsinLinkGroupDto { isin, reason, subscriber_count, candidates: cands });
+        let ai_hint = serde_json::from_str::<IsinAiHint>(&raw_hint).ok();
+        out.push(PendingIsinLinkGroupDto { isin, reason, subscriber_count, ai_hint, candidates: cands });
     }
     out.sort_by(|a, b| b.subscriber_count.cmp(&a.subscriber_count).then_with(|| a.isin.cmp(&b.isin)));
     Ok(out)
@@ -150,4 +165,18 @@ pub fn resolve_isin_link(conn: &mut Connection, isin_raw: &str, inp: &ResolveIsi
         }
     }
     tx.commit().map_err(|e| e.to_string())
+}
+
+pub fn save_isin_ai_hints(conn: &mut Connection, hints: &std::collections::HashMap<String, IsinAiHint>) -> std::result::Result<usize, String> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let mut saved = 0usize;
+    for (raw_isin, hint) in hints {
+        let isin = raw_isin.trim().to_uppercase();
+        if let Ok(json_str) = serde_json::to_string(hint) {
+            let n = tx.execute("UPDATE scheme_isin_links SET ai_hint_json = ?1, updated_at = datetime('now') WHERE isin = ?2 AND status = 'pending_review'", params![json_str, isin]).map_err(|e| e.to_string())?;
+            if n > 0 { saved += 1; }
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(saved)
 }

@@ -42,7 +42,8 @@ export async function refreshHitlHub() {
     const [txRes, isinRes] = await Promise.all(reqs);
     reviewQueue = txRes?.ok ? await txRes.json() : [];
     isinLinkQueue = isinRes?.ok ? await isinRes.json() : [];
-    const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + isinLinkQueue.length;
+    const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
+    const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + subIsinCount;
     updateHitlTreeBadges(activeCount || reviewQueue.length);
     renderHitlHubSections();
     return reviewQueue;
@@ -50,7 +51,8 @@ export async function refreshHitlHub() {
 
 export async function checkPendingTxReviews(promptIfAny = false) {
     const items = await refreshHitlHub();
-    const pendingCnt = items.filter(r => r.review_status === 'pending_review').length + isinLinkQueue.length;
+    const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
+    const pendingCnt = items.filter(r => r.review_status === 'pending_review').length + subIsinCount;
     if (promptIfAny && pendingCnt > 0) showAppToast(`${pendingCnt} item(s) need review in Transactions → Action Needed.`, 'warn');
     return items;
 }
@@ -132,8 +134,20 @@ function renderHitlHubSections() {
         isinBox.classList.toggle('hidden', !showIsin);
         const subGroups = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0);
         const otherGroups = isinLinkQueue.filter(g => !(g.subscriber_count > 0));
-        const renderIsinCard = (g) => `<div class="bg-bg border ${g.subscriber_count > 0 ? 'border-emerald-500/50' : 'border-indigo-500/40'} rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="font-mono font-bold text-slate-100">ISIN: ${escHtml(g.isin)}</span>${g.subscriber_count > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">★ ${g.subscriber_count} Active Portfolio(s)</span>` : ''}</div><span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px] font-mono">${escHtml(g.reason)}</span></div><div class="space-y-1.5">${g.candidates.map((c, idx) => `<label class="flex items-start gap-2 p-2 rounded-xl bg-card border border-border text-[11px]"><input type="checkbox" name="isinCode_${escHtml(g.isin)}" value="${c.scheme_code}" ${idx === 0 ? 'checked' : ''} class="mt-0.5" /><div class="flex-1 min-w-0"><div><b>${c.scheme_code}</b> — ${escHtml(c.scheme_name)} <span class="text-slate-400">(${escHtml(c.scheme_status)} • ${escHtml(c.min_nav_date || '?')} → ${escHtml(c.max_nav_date || '?')} • NAV ₹${(c.latest_nav || 0).toFixed(2)})</span></div>${formatAmfiHintsHtml(c)}</div></label>`).join('')}</div><div class="flex flex-wrap gap-1.5"><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'single')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Use Top Selected Only</button><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'stitch')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Stitch Selected Order</button></div></div>`;
-        isinBox.innerHTML = !showIsin ? '' : `${subGroups.length ? `<div class="text-xs font-bold text-emerald-300">Subscribed by Active Portfolios (${subGroups.length})</div>${subGroups.map(renderIsinCard).join('')}` : ''}${otherGroups.length ? `<div class="text-xs font-bold text-indigo-300 pt-1">Other AMFI Multi-Scheme ISINs (${otherGroups.length})</div>${otherGroups.map(renderIsinCard).join('')}` : ''}`;
+        const renderHintBox = (h) => {
+            if (!h) return '';
+            const cCls = h.confidence === 'high' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : (h.confidence === 'low' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40');
+            const actTxt = h.recommended_mode === 'stitch' ? `Stitch (${(h.recommended_codes || []).join(' → ')})` : `Use 1 (${(h.recommended_codes || [])[0] || ''})`;
+            return `<div class="rounded-xl bg-purple-950/35 border border-purple-500/40 p-2.5 text-[11px] space-y-1"><div class="flex flex-wrap items-center justify-between gap-1.5"><span class="font-bold text-purple-200">✨ Gemini Hint: ${escHtml(actTxt)}</span><span class="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${cCls}">${escHtml(h.confidence)} confidence</span></div><div class="text-slate-300">${escHtml(h.reason)}</div></div>`;
+        };
+        const renderIsinCard = (g) => {
+            const recCodes = new Set(g.ai_hint?.recommended_codes || []);
+            const isChecked = (c, idx) => recCodes.size > 0 ? recCodes.has(c.scheme_code) : idx === 0;
+            return `<div class="bg-bg border ${g.subscriber_count > 0 ? 'border-emerald-500/50' : 'border-indigo-500/40'} rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="font-mono font-bold text-slate-100">ISIN: ${escHtml(g.isin)}</span>${g.subscriber_count > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">★ ${g.subscriber_count} Active Portfolio(s)</span>` : ''}</div><div class="flex items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('${escHtml(g.isin)}')" class="px-2 py-0.5 rounded bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-[10px] font-semibold">✨ Hint</button><span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px] font-mono">${escHtml(g.reason)}</span></div></div>${renderHintBox(g.ai_hint)}<div class="space-y-1.5">${g.candidates.map((c, idx) => `<label class="flex items-start gap-2 p-2 rounded-xl bg-card border border-border text-[11px]"><input type="checkbox" name="isinCode_${escHtml(g.isin)}" value="${c.scheme_code}" ${isChecked(c, idx) ? 'checked' : ''} class="mt-0.5" /><div class="flex-1 min-w-0"><div><b>${c.scheme_code}</b> — ${escHtml(c.scheme_name)} <span class="text-slate-400">(${escHtml(c.scheme_status)} • ${escHtml(c.min_nav_date || '?')} → ${escHtml(c.max_nav_date || '?')} • NAV ₹${(c.latest_nav || 0).toFixed(2)})</span></div>${formatAmfiHintsHtml(c)}</div></label>`).join('')}</div><div class="flex flex-wrap gap-1.5"><button type="button" onclick="toggleSelectAllIsinCodes('${escHtml(g.isin)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-border text-slate-200 font-semibold">Select All / Both</button><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'single')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Use Top Selected Only</button><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'stitch')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Stitch Selected Order</button></div></div>`;
+        };
+        const aiToolbar = `<div class="flex flex-wrap items-center justify-between gap-2 bg-bg/80 border border-purple-500/30 rounded-xl p-2.5 text-xs"><span class="text-slate-300">✨ Gemini AI Disambiguation (public AMFI metadata only)</span><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-white">1-Click Fetch Hints (Subscribed)</button><button type="button" onclick="copyGeminiPromptForIsins()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Copy Prompt</button><button type="button" onclick="promptPasteGeminiHints()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Paste JSON</button></div></div>`;
+        const otherDrawer = otherGroups.length ? `<details class="pt-1"><summary class="cursor-pointer text-xs font-bold text-indigo-300 hover:text-indigo-200 select-none">Other Unsubscribed AMFI Multi-Scheme ISINs (${otherGroups.length}) — click to expand</summary><div class="mt-2 space-y-2.5">${otherGroups.map(renderIsinCard).join('')}</div></details>` : '';
+        isinBox.innerHTML = !showIsin ? '' : `${aiToolbar}${subGroups.length ? `<div class="text-xs font-bold text-emerald-300">Subscribed by Active Portfolios (${subGroups.length})</div>${subGroups.map(renderIsinCard).join('')}` : ''}${otherDrawer}`;
     }
 }
 
@@ -142,6 +156,49 @@ export async function submitHitlResolution(txId, action) {
     const res = await apiFetch(`/api/portfolio/reviews/${txId}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, matched_tx_fingerprint: selected }) });
     if (!res.ok) { const d = await res.json().catch(() => ({})); showAppToast(d.error || 'Failed resolving review item', 'warn'); return; }
     await refreshHitlHub(); await loadDashboard(); await window.loadTransactionsExplorer?.();
+}
+
+export function toggleSelectAllIsinCodes(isin) {
+    const boxes = Array.from(document.querySelectorAll(`input[name="isinCode_${isin}"]`));
+    if (!boxes.length) return;
+    const allChecked = boxes.every(b => b.checked);
+    boxes.forEach(b => { b.checked = !allChecked; });
+}
+
+export async function generateGeminiIsinHints(isin = '') {
+    showAppToast('Requesting Gemini disambiguation hints...', 'info');
+    const res = await apiFetch('/api/admin/isin-links/ai-hints', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isin: isin || null, include_unsubscribed: Boolean(isin) }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { showAppToast(d.error || 'Failed generating Gemini hints', 'warn'); return; }
+    showAppToast(d.message || 'Gemini hints updated.', 'success');
+    await refreshHitlHub();
+}
+
+export async function copyGeminiPromptForIsins() {
+    const targets = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0);
+    const list = (targets.length ? targets : isinLinkQueue).slice(0, 25).map(g => ({
+        isin: g.isin, reason: g.reason,
+        candidates: g.candidates.map(c => ({ scheme_code: c.scheme_code, scheme_name: c.scheme_name, amc: c.amc_name, isin_growth: c.isin_growth, isin_reinv: c.isin_reinv, status: c.scheme_status, min_nav_date: c.min_nav_date, max_nav_date: c.max_nav_date, latest_nav: c.latest_nav })),
+    }));
+    const prompt = `Return ONLY a JSON array [{"isin":"...","recommended_mode":"single|stitch","recommended_codes":[12345],"confidence":"high|medium|low","reason":"1-sentence reason"}] for these Indian mutual fund AMFI schemes:\n\n${JSON.stringify(list)}`;
+    await navigator.clipboard?.writeText(prompt);
+    showAppToast(`Copied Gemini prompt for ${list.length} ISIN(s) to clipboard.`, 'success');
+}
+
+export async function promptPasteGeminiHints() {
+    const raw_json = prompt('Paste the JSON array returned by Gemini:');
+    if (!raw_json || !raw_json.trim()) return;
+    const res = await apiFetch('/api/admin/isin-links/import-hints', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ raw_json }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { showAppToast(d.error || 'Invalid Gemini JSON', 'warn'); return; }
+    showAppToast(d.message || 'Imported Gemini hints.', 'success');
+    await refreshHitlHub();
 }
 
 export async function submitIsinLinkResolution(isin, mode) {

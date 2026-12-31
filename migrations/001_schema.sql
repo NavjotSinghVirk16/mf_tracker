@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS scheme_isin_links (
     priority          INTEGER NOT NULL DEFAULT 0,
     status            TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'pending_review', 'ignored')),
     reason            TEXT NOT NULL DEFAULT '',
+    ai_hint_json      TEXT NOT NULL DEFAULT '',
     confirmed_by      TEXT NOT NULL DEFAULT '',
     updated_at        TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (isin, scheme_code),
