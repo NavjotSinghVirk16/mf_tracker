@@ -20,6 +20,33 @@ pub fn is_reversal_description(tx_type: &str, description: &str) -> bool {
     kws.iter().any(|kw| !kw.trim().is_empty() && d.contains(&kw.trim().to_ascii_lowercase()))
 }
 
+pub fn extract_installment_marker(description: &str) -> String {
+    let lower = description.to_ascii_lowercase();
+    for pat in ["installment", "inst no", "inst.", "inst ", "tranche", "sip"] {
+        if let Some(idx) = lower.find(pat) {
+            let rest = lower[idx + pat.len()..].trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+            let mut nums = Vec::new();
+            let mut cur = String::new();
+            for ch in rest.chars().take(24) {
+                if ch.is_ascii_digit() {
+                    cur.push(ch);
+                } else if !cur.is_empty() {
+                    nums.push(std::mem::take(&mut cur));
+                    if nums.len() == 2 { break; }
+                }
+            }
+            if !cur.is_empty() && nums.len() < 2 { nums.push(cur); }
+            if nums.len() == 2 && (rest.contains('/') || rest.contains(" of ")) {
+                return format!("{}/{}", nums[0], nums[1]);
+            }
+            if let Some(first) = nums.first() {
+                return first.clone();
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn compute_canonical_tx_fingerprint(
     folio: &str,
     isin: &str,
@@ -27,16 +54,18 @@ pub fn compute_canonical_tx_fingerprint(
     tx_type: &str,
     units: f64,
     raw_amount: f64,
+    installment_marker: &str,
     occurrence: usize,
 ) -> String {
     let canonical = format!(
-        "{}|{}|{}|{}|{:.4}|{:.2}#{}",
+        "{}|{}|{}|{}|{:.4}|{:.2}|{}#{}",
         folio.trim().to_uppercase(),
         isin.trim().to_uppercase(),
         tx_date.trim(),
         tx_type.trim().to_uppercase(),
         units,
         raw_amount,
+        installment_marker.trim().to_uppercase(),
         occurrence
     );
     let mut hasher = Sha256::new();

@@ -3,7 +3,17 @@ use rusqlite::{Connection, params};
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct UserProfile {
     pub user_id: String, pub display_name: String, pub email: String,
-    pub role: String, pub live_updates_enabled: bool, pub created_at: String, pub updated_at: String,
+    pub role: String, pub live_updates_enabled: bool, pub hitl_reversal_level: String,
+    pub created_at: String, pub updated_at: String,
+}
+
+pub fn normalize_hitl_level(raw: &str) -> Result<String, String> {
+    let v = raw.trim().to_ascii_lowercase();
+    if matches!(v.as_str(), "always" | "high" | "medium" | "low") {
+        Ok(v)
+    } else {
+        Err("hitl_reversal_level must be one of: always, high, medium, low".into())
+    }
 }
 
 pub fn normalize_user_id(raw: &str) -> Result<String, String> {
@@ -27,6 +37,7 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
         ("role", "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';"),
         ("portfolio_key_hex", "ALTER TABLE users ADD COLUMN portfolio_key_hex TEXT NOT NULL DEFAULT '';"),
         ("live_updates_enabled", "ALTER TABLE users ADD COLUMN live_updates_enabled INTEGER NOT NULL DEFAULT 1;"),
+        ("hitl_reversal_level", "ALTER TABLE users ADD COLUMN hitl_reversal_level TEXT NOT NULL DEFAULT 'always';"),
     ] {
         if !cols.iter().any(|c| c == col) { conn.execute(ddl, []).map_err(|e| format!("Failed adding {col}: {e}"))?; }
     }
@@ -38,8 +49,8 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
 
 pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile, String> {
     let clean_id = normalize_user_id(user_id)?;
-    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
-        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, created_at: r.get(5)?, updated_at: r.get(6)? })
+    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, created_at: r.get(6)?, updated_at: r.get(7)? })
     }).map_err(|e| format!("Failed loading user profile: {e}"))
 }
 

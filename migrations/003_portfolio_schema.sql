@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS transactions (
     balance_units       REAL,
     cas_import_id       INTEGER,
     tx_fingerprint      TEXT NOT NULL UNIQUE,
+    reversed_tx_fingerprint TEXT,
+    review_status       TEXT NOT NULL DEFAULT 'confirmed' CHECK (review_status IN ('confirmed', 'pending_review', 'hold')),
+    review_reason       TEXT NOT NULL DEFAULT '',
+    confidence_level    TEXT NOT NULL DEFAULT '',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (folio_id) REFERENCES folios(id) ON DELETE CASCADE
 );

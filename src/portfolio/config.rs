@@ -6,6 +6,8 @@ use std::env;
 pub struct PortfolioConfig {
     pub default_sec_112a_limit: f64,
     pub reversal_match_window_days: i64,
+    pub reversal_unit_tolerance: f64,
+    pub reversal_amount_tolerance: f64,
     pub active_units_epsilon: f64,
     pub default_tx_days: i64,
     pub equity_ltcg_months: u32,
@@ -24,6 +26,8 @@ impl Default for PortfolioConfig {
         Self {
             default_sec_112a_limit: 125_000.0,
             reversal_match_window_days: 15,
+            reversal_unit_tolerance: 0.0001,
+            reversal_amount_tolerance: 1.0,
             active_units_epsilon: 0.0001,
             default_tx_days: 30,
             equity_ltcg_months: 12,

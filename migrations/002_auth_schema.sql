@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash      TEXT NOT NULL,
     db_salt_hex        TEXT NOT NULL,
     portfolio_key_hex  TEXT NOT NULL DEFAULT '',
+    hitl_reversal_level TEXT NOT NULL DEFAULT 'always',
     created_at         TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );

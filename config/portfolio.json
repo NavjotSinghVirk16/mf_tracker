@@ -1,6 +1,8 @@
 {
   "default_sec_112a_limit": 125000.0,
   "reversal_match_window_days": 15,
+  "reversal_unit_tolerance": 0.0001,
+  "reversal_amount_tolerance": 1.0,
   "active_units_epsilon": 0.0001,
   "default_tx_days": 30,
   "equity_ltcg_months": 12,

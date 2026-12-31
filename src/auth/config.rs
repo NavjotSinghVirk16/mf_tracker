@@ -13,6 +13,7 @@ pub struct AuthModuleConfig {
     pub allowed_user_id_symbols: String,
     pub session_cookie_name: String,
     pub max_share_search_results: usize,
+    pub default_hitl_reversal_level: String,
 }
 
 impl Default for AuthModuleConfig {
@@ -27,6 +28,7 @@ impl Default for AuthModuleConfig {
             allowed_user_id_symbols: "@._-".to_string(),
             session_cookie_name: "mf_session".to_string(),
             max_share_search_results: 10,
+            default_hitl_reversal_level: "always".to_string(),
         }
     }
 }

@@ -11,6 +11,7 @@ pub struct DirectPortfolioLedgerProvider;
 
 pub fn compute_cas_tx_fingerprint(tx: &CasLedgerTx, occ: usize) -> String {
     let raw_amt = if tx.units > 0.0 { tx.net_amount } else { tx.gross_amount };
+    let inst = crate::utils::extract_installment_marker(&tx.description);
     crate::utils::compute_canonical_tx_fingerprint(
         &tx.folio_no,
         &tx.isin,
@@ -18,6 +19,7 @@ pub fn compute_cas_tx_fingerprint(tx: &CasLedgerTx, occ: usize) -> String {
         &tx.tx_type,
         tx.units,
         raw_amt,
+        &inst,
         occ,
     )
 }
@@ -154,10 +156,11 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                 let folio_id: i64 = sel_folio.query_row(params![fc, aid], |r| r.get(0)).map_err(|e| e.to_string())?;
                 let isin_up = item.isin.trim().to_uppercase();
                 let raw_amt = if item.units > 0.0 { item.net_amount } else { item.gross_amount };
+                let inst = crate::utils::extract_installment_marker(&item.description);
                 let base = format!(
-                    "{}|{}|{}|{}|{:.4}|{:.2}",
+                    "{}|{}|{}|{}|{:.4}|{:.2}|{}",
                     fc.to_uppercase(), isin_up, item.tx_date.trim(), item.tx_type.trim().to_uppercase(),
-                    item.units, raw_amt
+                    item.units, raw_amt, inst
                 );
                 let occ = occ_map.entry(base).or_insert(0);
                 let fp = compute_cas_tx_fingerprint(item, *occ);
