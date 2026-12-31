@@ -1,11 +1,25 @@
-<div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
+<div id="txTopToggleBar" class="bg-card border border-border rounded-2xl p-2 sm:px-3.5 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-1 bg-bg border border-border p-0.5 rounded-xl">
+        <button type="button" id="btnTxPaneLedger" onclick="switchTxPane('ledger')"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition">
+            Ledger
+        </button>
+        <button type="button" id="btnTxPaneReview" onclick="switchTxPane('review')"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition inline-flex items-center gap-1.5">
+            <span>Action Needed</span>
+            <span data-hitl-tree-badge class="hidden px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/50 text-[10px] font-bold">0</span>
+        </button>
+    </div>
+    <button type="button" id="btnAddTxTop" onclick="openTxModal()"
+        class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white shrink-0">
+        + Add Tx
+    </button>
+</div>
+
+<div id="txPane-ledger" class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
     <div class="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar whitespace-nowrap">
         <div class="flex items-center gap-2 shrink-0">
             <h2 class="hidden sm:block text-base font-bold leading-tight">Transactions Explorer</h2>
-            <button type="button" onclick="openTxModal()"
-                class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white shrink-0">
-                + Add Tx
-            </button>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
             <div class="flex items-center gap-0.5 bg-bg border border-border p-0.5 rounded-lg shrink-0">
@@ -63,6 +77,23 @@
     </div>
 
     <div id="txExplorerList" class="space-y-2"></div>
+</div>
+
+<div id="txPane-review" class="hidden space-y-3">
+    <div class="bg-card border border-border rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/80">
+            <div>
+                <h2 class="text-sm sm:text-base font-bold">Action Needed &amp; Pending Reviews</h2>
+                <p class="text-[11px] text-slate-400">Resolve ambiguous transactions, held items, and multi-scheme ISIN mappings in one place.</p>
+            </div>
+            <button type="button" onclick="refreshHitlHub()"
+                class="px-3 py-1.5 rounded-xl bg-bg border border-border hover:border-blue-500 text-xs font-medium text-blue-400">
+                Refresh Queue
+            </button>
+        </div>
+        <div id="hitlTxReviewSection" class="space-y-2.5"></div>
+        <div id="hitlIsinReviewSection" class="hidden space-y-2.5 pt-2 border-t border-border/80"></div>
+    </div>
 </div>
 
 <div id="txEditorModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">

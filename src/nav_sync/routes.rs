@@ -8,4 +8,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/health/sync", get(get_sync_health))
         .route("/api/sync/backfill", post(trigger_backfill))
         .route("/api/sync/refresh-lifecycle", post(refresh_lifecycle_handler))
+        .route("/api/admin/isin-links/pending", get(get_pending_isin_links_handler))
+        .route("/api/admin/isin-links/{isin}/resolve", post(resolve_isin_link_handler))
 }

@@ -18,5 +18,6 @@
   "search_limit": 50,
   "readonly_cache_kb": 16000,
   "rw_cache_kb": 32000,
-  "sse_keepalive_secs": 25
+  "sse_keepalive_secs": 25,
+  "isin_stitch_max_nav_jump_ratio": 2.0
 }

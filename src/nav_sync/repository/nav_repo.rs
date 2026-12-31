@@ -115,6 +115,12 @@ pub fn upsert_nav_batch(
     }
 
     tx.commit()?;
+    let mut touched_isins = std::collections::BTreeSet::new();
+    for s in unique_schemes.values() {
+        if !s.1.trim().is_empty() { touched_isins.insert(s.1.trim().to_uppercase()); }
+        if !s.2.trim().is_empty() { touched_isins.insert(s.2.trim().to_uppercase()); }
+    }
+    let _ = super::isin_links::evaluate_isin_links_for_set(conn, &touched_isins)?;
     debug!(
         unique_schemes = unique_schemes.len(),
         nav_candidates = navs.len(),

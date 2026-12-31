@@ -133,6 +133,7 @@ fn module_specs() -> Vec<(&'static str, &'static str, &'static str, Vec<FieldSpe
             ("readonly_cache_kb", "Read-Only SQLite Cache (KB)", "int", "advanced", None),
             ("rw_cache_kb", "Read-Write SQLite Cache (KB)", "int", "advanced", None),
             ("sse_keepalive_secs", "SSE Heartbeat Interval (Secs)", "int", "advanced", Some("NAV_SSE_KEEPALIVE_SECS")),
+            ("isin_stitch_max_nav_jump_ratio", "Multi-Scheme ISIN Stitch Max NAV Ratio", "float", "advanced", Some("NAV_ISIN_STITCH_MAX_RATIO")),
         ]),
         ("cas_ingest", "CAS PDF Ingestion & Reconciliation", "Upload size limits, casparser binary path, statutory tax slabs, and category keywords.", vec![
             ("max_upload_mb", "Max CAS PDF Upload Size (MB)", "int", "advanced", Some("CAS_MAX_UPLOAD_MB")),

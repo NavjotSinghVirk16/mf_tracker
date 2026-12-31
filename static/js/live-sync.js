@@ -3,7 +3,7 @@ import { showAppToast } from './core/index.js';
 import { loadDashboard } from './overview/index.js';
 import { loadChartData } from './chart/index.js';
 import { loadCapitalGains } from './tax/index.js';
-import { loadTransactionsExplorer } from './ledger/index.js';
+import { loadTransactionsExplorer, refreshHitlHub } from './ledger/index.js';
 import { loadCasImportHistory } from './import/index.js';
 import { loadCamsAutoSettings } from './import/index.js';
 import { refreshVaultSwitcher } from './auth/index.js';
@@ -16,6 +16,7 @@ async function refreshActiveViews(reason) {
     lastRefreshMs = Date.now();
     mfLog.info('LiveSync', `Refreshing active views (reason: ${reason})`);
     await loadDashboard();
+    await refreshHitlHub();
     if (!document.getElementById('section-chart')?.classList.contains('hidden')) await loadChartData();
     if (!document.getElementById('section-tax')?.classList.contains('hidden')) await loadCapitalGains();
     if (!document.getElementById('section-transactions')?.classList.contains('hidden')) await loadTransactionsExplorer();
@@ -27,6 +28,7 @@ async function refreshActiveViews(reason) {
 }
 
 async function handleAppEvent(raw) {
+    /** @type {any} */
     let ev = {};
     try { ev = JSON.parse(raw); } catch { ev = { kind: 'nav_updated' }; }
     const activeUid = state.viewingOwner || state.user.user_id;

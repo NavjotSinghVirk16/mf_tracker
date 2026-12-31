@@ -57,12 +57,15 @@ export function partialInfoBadge(reason) {
         class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/60 hover:bg-rose-500/30 text-[11px] font-extrabold leading-none shrink-0 cursor-pointer select-none">!</button>`;
 }
 
-export function ambiguousInfoBadge(reason = 'Pending or held ambiguous transactions excluded until reviewed.') {
+export function ambiguousInfoBadge(reason = 'Pending or held items excluded until reviewed. Tap to open Action Needed.') {
     const safe = escHtml(reason);
     return `<button type="button" aria-label="Ambiguous transaction review warning" data-partial-info="${safe}"
         onmouseenter="showPartialInfoPopover(this, this.dataset.partialInfo)"
         onmouseleave="hidePartialInfoPopover()"
-        onclick="event.stopPropagation(); hidePartialInfoPopover(); window.openHitlReviewModal?.()"
+        onpointerdown="event.stopPropagation(); window.__mfAmbHeld = false; clearTimeout(window.__mfAmbT); window.__mfAmbT = setTimeout(() => { window.__mfAmbHeld = true; showPartialInfoPopover(this, this.dataset.partialInfo); }, 350)"
+        onpointerup="clearTimeout(window.__mfAmbT)"
+        onpointercancel="clearTimeout(window.__mfAmbT); window.__mfAmbHeld = false"
+        onclick="event.stopPropagation(); clearTimeout(window.__mfAmbT); if (window.__mfAmbHeld) { window.__mfAmbHeld = false; return; } hidePartialInfoPopover(); window.openHitlReviewModal?.()"
         class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/70 hover:bg-amber-500/35 text-[11px] font-extrabold leading-none shrink-0 cursor-pointer select-none">!</button>`;
 }
 

@@ -1,3 +1,4 @@
+pub mod isin_links;
 pub mod nav_repo;
 pub mod schema;
 pub mod sync_audit;

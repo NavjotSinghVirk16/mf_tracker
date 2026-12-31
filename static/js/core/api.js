@@ -76,6 +76,7 @@ function getLogLevel() {
     return LOG_LEVELS[raw] ?? 0;
 }
 
+/** @type {{ debug: (tag: string, msg: string, data?: any) => void, info: (tag: string, msg: string, data?: any) => void, warn: (tag: string, msg: string, data?: any) => void, error: (tag: string, msg: string, data?: any) => void }} */
 export const mfLog = {
     debug: (tag, msg, data = '') => { if (getLogLevel() <= 0) console.debug(`[${new Date().toISOString()}] [DEBUG] [${tag}] ${msg}`, data); },
     info: (tag, msg, data = '') => { if (getLogLevel() <= 1) console.info(`[${new Date().toISOString()}] [INFO] [${tag}] ${msg}`, data); },

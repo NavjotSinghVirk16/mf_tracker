@@ -34,3 +34,33 @@ pub async fn refresh_lifecycle_handler(
         "message": format!("100-day lifecycle refresh complete: {} reactivated, {} closed.", st.reactivated_count, st.closed_count)
     })))
 }
+
+pub async fn get_pending_isin_links_handler(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<Vec<crate::nav_sync::repository::isin_links::PendingIsinLinkGroupDto>>, (StatusCode, Json<ErrorResponse>)> {
+    let nav_db = state.nav_db.clone();
+    let items = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::list_pending_isin_links(&n)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    Ok(Json(items))
+}
+
+pub async fn resolve_isin_link_handler(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    axum::extract::Path(isin): axum::extract::Path<String>,
+    Json(payload): Json<crate::nav_sync::repository::isin_links::ResolveIsinLinkInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let (nav_db, uid) = (state.nav_db.clone(), admin.auth.user_id.clone());
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let mut n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::resolve_isin_link(&mut n, &isin, &payload, &uid)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    let _ = state.relink_all_unlocked_sessions();
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "nav_updated", "message": "ISIN scheme link updated" }).to_string());
+    Ok(Json(serde_json::json!({ "message": "ISIN scheme link updated" })))
+}

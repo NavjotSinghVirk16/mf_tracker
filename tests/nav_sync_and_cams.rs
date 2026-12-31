@@ -188,3 +188,39 @@ fn test_extract_pdf_attachment_from_multipart_email() {
     assert_eq!(fname, "CAMS_CAS_Dec2026.pdf");
     assert!(bytes.starts_with(b"%PDF-1.4"));
 }
+
+#[test]
+fn test_deterministic_multi_scheme_isin_stitching_and_hitl_flagging() {
+    use mf_tracker::state::NavProvider;
+    let dir = std::env::temp_dir().join("mf_test_isin_links");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let nav_p = dir.join("nav.db");
+    let mut conn = init_db(&nav_p).unwrap();
+
+    // 1. Non-overlapping successor scheme_code for same ISIN -> auto-stitched ('confirmed')
+    upsert_nav_batch(&mut conn, &[
+        (102001, "INF879O01027".into(), String::new(), "Old Code Fund".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into()),
+        (122639, "INF879O01027".into(), String::new(), "New Code Fund".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into()),
+    ], &[
+        (102001, "2020-01-10".into(), 45.0, None, None),
+        (122639, "2026-12-20".into(), 50.0, None, None),
+    ]).unwrap();
+    let prov = mf_tracker::nav_sync::SqliteNavProvider { nav_db_path: nav_p };
+    let res = prov.resolve_scheme_by_isin("INF879O01027").unwrap().unwrap();
+    assert_eq!(res.scheme_code, 122639);
+    let hists = prov.get_full_nav_histories(&[("INF879O01027".into(), None)]).unwrap();
+    assert_eq!(hists["INF879O01027"].len(), 2, "Both predecessor and successor NAV dates must stitch");
+
+    // 2. Overlapping NAV dates across two scheme_codes -> flagged 'pending_review' for HITL
+    upsert_nav_batch(&mut conn, &[
+        (200001, "INF999O01011".into(), String::new(), "Ambiguous A".into(), "Direct".into(), "Growth".into(), "AMC".into(), "Equity".into(), "Open".into(), "{}".into()),
+        (200002, "INF999O01011".into(), String::new(), "Ambiguous B".into(), "Direct".into(), "Growth".into(), "AMC".into(), "Equity".into(), "Open".into(), "{}".into()),
+    ], &[
+        (200001, "2026-12-20".into(), 100.0, None, None),
+        (200002, "2026-12-20".into(), 105.0, None, None),
+    ]).unwrap();
+    let st: String = conn.query_row("SELECT status FROM scheme_isin_links WHERE isin = 'INF999O01011' LIMIT 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(st, "pending_review");
+    let _ = std::fs::remove_dir_all(&dir);
+}

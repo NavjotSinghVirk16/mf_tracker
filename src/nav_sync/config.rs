@@ -24,6 +24,7 @@ pub struct NavSyncConfig {
     pub readonly_cache_kb: i64,
     pub rw_cache_kb: i64,
     pub sse_keepalive_secs: u64,
+    pub isin_stitch_max_nav_jump_ratio: f64,
 }
 
 impl Default for NavSyncConfig {
@@ -49,6 +50,7 @@ impl Default for NavSyncConfig {
             readonly_cache_kb: 16_000,
             rw_cache_kb: 32_000,
             sse_keepalive_secs: 25,
+            isin_stitch_max_nav_jump_ratio: 2.0,
         }
     }
 }

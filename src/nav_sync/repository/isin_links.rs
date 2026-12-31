@@ -1,0 +1,148 @@
+use rusqlite::{Connection, Result, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IsinLinkCandidateDto {
+    pub scheme_code: i64, pub scheme_name: String, pub amc_name: String,
+    pub isin_growth: String, pub isin_reinv: String, pub scheme_status: String,
+    pub link_status: String, pub priority: i64, pub reason: String,
+    pub min_nav_date: Option<String>, pub max_nav_date: Option<String>,
+    pub latest_nav: Option<f64>, pub nav_rows: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingIsinLinkGroupDto {
+    pub isin: String, pub reason: String, pub candidates: Vec<IsinLinkCandidateDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResolveIsinLinkInput {
+    pub mode: String,
+    pub ordered_scheme_codes: Vec<i64>,
+}
+
+pub const DETERMINISTIC_ISIN_SCHEME_SQL: &str =
+    "SELECT s.scheme_code, s.amc_id, s.amc_name, s.category, s.scheme_name, s.status,
+            (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code) AS max_d
+     FROM schemes s LEFT JOIN scheme_isin_links l ON l.isin = ?1 AND l.scheme_code = s.scheme_code
+     WHERE (s.isin_growth = ?1 OR s.isin_reinv = ?1) AND COALESCE(l.status, 'unlinked') != 'ignored'
+     ORDER BY CASE WHEN l.status = 'confirmed' THEN 0 ELSE 1 END ASC,
+              CASE WHEN l.status = 'confirmed' THEN l.priority ELSE 999999 END ASC,
+              CASE WHEN s.isin_growth = ?1 THEN 0 ELSE 1 END ASC,
+              CASE s.status WHEN 'active' THEN 0 WHEN 'reactivated' THEN 1 ELSE 2 END ASC,
+              max_d DESC, s.scheme_code DESC LIMIT 1";
+
+pub fn evaluate_isin_links_for_set(conn: &mut Connection, isins: &BTreeSet<String>) -> Result<usize> {
+    if isins.is_empty() { return Ok(0); }
+    let max_ratio = crate::nav_sync::config::NavSyncConfig::load().isin_stitch_max_nav_jump_ratio.max(1.05);
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut flagged = 0usize;
+    for raw in isins {
+        let isin = raw.trim().to_uppercase();
+        if isin.is_empty() { continue; }
+        let decided: i64 = tx.query_row("SELECT COUNT(*) FROM scheme_isin_links WHERE isin = ?1 AND status IN ('confirmed', 'ignored')", params![isin], |r| r.get(0)).unwrap_or(0);
+        if decided > 0 { continue; }
+        let mut st = tx.prepare_cached(
+            "SELECT s.scheme_code, s.isin_growth, s.isin_reinv, s.status,
+                    (SELECT MIN(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code) AS min_d,
+                    (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code) AS max_d,
+                    (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code ORDER BY nav_date ASC LIMIT 1) AS first_nav,
+                    (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code ORDER BY nav_date DESC LIMIT 1) AS last_nav
+             FROM schemes s WHERE s.isin_growth = ?1 OR s.isin_reinv = ?1
+             ORDER BY min_d ASC NULLS LAST, max_d ASC NULLS LAST, s.scheme_code ASC"
+        )?;
+        let rows: Vec<(i64, String, String, String, Option<String>, Option<String>, Option<f64>, Option<f64>)> = st
+            .query_map(params![isin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
+            .filter_map(Result::ok).collect();
+        if rows.len() <= 1 {
+            let _ = tx.execute("DELETE FROM scheme_isin_links WHERE isin = ?1 AND status = 'pending_review'", params![isin]);
+            continue;
+        }
+        let all_growth = rows.iter().all(|r| r.1 == isin);
+        let all_have_dates = rows.iter().all(|r| r.4.is_some() && r.5.is_some());
+        let mut non_overlapping = all_growth && all_have_dates;
+        let mut reason = if !all_growth { "growth_reinv_cross_list" } else if !all_have_dates { "missing_nav_bounds" } else { "overlapping_nav_dates" };
+        if non_overlapping {
+            for w in rows.windows(2) {
+                let prev_max = w[0].5.as_deref().unwrap_or("");
+                let next_min = w[1].4.as_deref().unwrap_or("");
+                if prev_max >= next_min { non_overlapping = false; reason = "overlapping_nav_dates"; break; }
+                if let (Some(p_nav), Some(n_nav)) = (w[0].7, w[1].6) && p_nav > 0.0 && n_nav > 0.0 {
+                    let ratio = (n_nav / p_nav).max(p_nav / n_nav);
+                    if ratio > max_ratio { non_overlapping = false; reason = "nav_scale_discontinuity"; break; }
+                }
+            }
+        }
+        let _ = tx.execute("DELETE FROM scheme_isin_links WHERE isin = ?1 AND status = 'pending_review'", params![isin]);
+        if non_overlapping {
+            for (idx, r) in rows.iter().rev().enumerate() {
+                tx.execute(
+                    "INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, confirmed_by, updated_at) VALUES (?1, ?2, ?3, 'confirmed', 'auto_non_overlapping_stitch', 'system', datetime('now'))",
+                    params![isin, r.0, idx as i64],
+                )?;
+            }
+        } else {
+            flagged += 1;
+            for (idx, r) in rows.iter().rev().enumerate() {
+                tx.execute(
+                    "INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, confirmed_by, updated_at) VALUES (?1, ?2, ?3, 'pending_review', ?4, '', datetime('now'))",
+                    params![isin, r.0, idx as i64, reason],
+                )?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(flagged)
+}
+
+pub fn list_pending_isin_links(conn: &Connection) -> std::result::Result<Vec<PendingIsinLinkGroupDto>, String> {
+    let mut isin_st = conn.prepare("SELECT DISTINCT isin FROM scheme_isin_links WHERE status = 'pending_review' ORDER BY isin ASC").map_err(|e| e.to_string())?;
+    let isins: Vec<String> = isin_st.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    let mut cand_st = conn.prepare(
+        "SELECT s.scheme_code, s.scheme_name, s.amc_name, s.isin_growth, s.isin_reinv, s.status, l.status, l.priority, l.reason,
+                (SELECT MIN(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
+                (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
+                (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code ORDER BY nav_date DESC LIMIT 1),
+                (SELECT COUNT(*) FROM nav_history WHERE scheme_code = s.scheme_code)
+         FROM scheme_isin_links l JOIN schemes s ON s.scheme_code = l.scheme_code
+         WHERE l.isin = ?1 ORDER BY l.priority ASC, s.scheme_code DESC"
+    ).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for isin in isins {
+        let cands: Vec<IsinLinkCandidateDto> = cand_st.query_map(params![isin], |r| Ok(IsinLinkCandidateDto {
+            scheme_code: r.get(0)?, scheme_name: r.get(1)?, amc_name: r.get(2)?, isin_growth: r.get(3)?,
+            isin_reinv: r.get(4)?, scheme_status: r.get(5)?, link_status: r.get(6)?, priority: r.get(7)?,
+            reason: r.get(8)?, min_nav_date: r.get(9)?, max_nav_date: r.get(10)?, latest_nav: r.get(11)?, nav_rows: r.get(12)?,
+        })).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        let reason = cands.first().map(|c| c.reason.clone()).unwrap_or_default();
+        out.push(PendingIsinLinkGroupDto { isin, reason, candidates: cands });
+    }
+    Ok(out)
+}
+
+pub fn resolve_isin_link(conn: &mut Connection, isin_raw: &str, inp: &ResolveIsinLinkInput, admin_id: &str) -> std::result::Result<(), String> {
+    let isin = isin_raw.trim().to_uppercase();
+    if isin.is_empty() || inp.ordered_scheme_codes.is_empty() {
+        return Err("Select at least one scheme code to confirm.".into());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let mut all_st = tx.prepare("SELECT scheme_code FROM schemes WHERE isin_growth = ?1 OR isin_reinv = ?1").map_err(|e| e.to_string())?;
+    let valid_codes: Vec<i64> = all_st.query_map(params![isin], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    drop(all_st);
+    if valid_codes.is_empty() { return Err(format!("No schemes found for ISIN '{isin}'")); }
+    for &c in &inp.ordered_scheme_codes {
+        if !valid_codes.contains(&c) { return Err(format!("Scheme code {c} does not belong to ISIN '{isin}'")); }
+    }
+    let chosen: Vec<i64> = if inp.mode.trim().eq_ignore_ascii_case("single") { vec![inp.ordered_scheme_codes[0]] } else { inp.ordered_scheme_codes.clone() };
+    let _ = tx.execute("DELETE FROM scheme_isin_links WHERE isin = ?1", params![isin]);
+    for (idx, &code) in chosen.iter().enumerate() {
+        tx.execute("INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, confirmed_by, updated_at) VALUES (?1, ?2, ?3, 'confirmed', 'admin_confirmed', ?4, datetime('now'))", params![isin, code, idx as i64, admin_id]).map_err(|e| e.to_string())?;
+    }
+    for code in valid_codes {
+        if !chosen.contains(&code) {
+            tx.execute("INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, confirmed_by, updated_at) VALUES (?1, ?2, 999999, 'ignored', 'admin_ignored', ?3, datetime('now'))", params![isin, code, admin_id]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
+}

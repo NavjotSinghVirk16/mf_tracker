@@ -108,7 +108,7 @@ export function renderTransactionsExplorer() {
     if (!listEl) return;
 
     const ro = isReadOnlyView();
-    document.querySelector('button[onclick="openTxModal()"]')?.classList.toggle('hidden', ro);
+    document.getElementById('btnAddTxTop')?.classList.toggle('hidden', ro);
     const sortMetric = document.getElementById('txSortSelect')?.value || 'date';
     const q = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
     const counts = { all: 0, purchase: 0, redemption: 0, reversal: 0, other: 0 };

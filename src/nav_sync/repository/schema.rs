@@ -83,5 +83,16 @@ pub fn ensure_scheme_lifecycle_columns(conn: &Connection) -> Result<()> {
         conn.execute("ALTER TABLE schemes ADD COLUMN status_updated_at TEXT NOT NULL DEFAULT '';", [])?;
         conn.execute("UPDATE schemes SET status_updated_at = datetime('now') WHERE status_updated_at = '';", [])?;
     }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS scheme_isin_links (
+            isin TEXT NOT NULL, scheme_code INTEGER NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'pending_review', 'ignored')),
+            reason TEXT NOT NULL DEFAULT '', confirmed_by TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (isin, scheme_code),
+            FOREIGN KEY (scheme_code) REFERENCES schemes(scheme_code) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_scheme_isin_links_status ON scheme_isin_links(status, isin);"
+    )?;
     Ok(())
 }

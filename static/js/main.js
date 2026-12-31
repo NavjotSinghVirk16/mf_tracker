@@ -10,7 +10,7 @@ import { toggleMobileActionMenu, closeMobileActionMenu } from './core/index.js';
 import { loadCapitalGains, switchTaxPane } from './tax/index.js';
 import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir } from './tax/index.js';
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './ledger/index.js';
-import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, checkPendingTxReviews, openHitlReviewModal, closeHitlReviewModal, submitHitlResolution } from './ledger/index.js';
+import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, checkPendingTxReviews, openHitlReviewModal, closeHitlReviewModal, submitHitlResolution, switchTxPane, refreshHitlHub, submitIsinLinkResolution } from './ledger/index.js';
 import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport } from './import/index.js';
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange } from './import/index.js';
 import { applyRolePermissions, loadAccountProfile, loadAboutInfo, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
@@ -83,6 +83,7 @@ export async function switchTab(tab) {
         await loadCapitalGains();
     } else if (tab === 'transactions') {
         await loadTransactionsExplorer();
+        await refreshHitlHub();
     } else if (tab === 'settings') {
         await switchSettingsSubtab('profile');
     }
@@ -114,7 +115,7 @@ Object.assign(window, {
     toggleTxBubbleMode,
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
-    openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, checkPendingTxReviews, openHitlReviewModal, closeHitlReviewModal, submitHitlResolution, exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport,
+    openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, checkPendingTxReviews, openHitlReviewModal, closeHitlReviewModal, submitHitlResolution, switchTxPane, refreshHitlHub, submitIsinLinkResolution, exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport,
     handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange,
     handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
