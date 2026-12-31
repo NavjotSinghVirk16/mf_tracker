@@ -11,6 +11,8 @@ pub struct UpdateProfileRequest {
     pub email: String,
     #[serde(default)]
     pub live_updates_enabled: Option<bool>,
+    #[serde(default)]
+    pub hitl_reversal_level: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -33,7 +35,7 @@ pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUs
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
     let updated = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
-        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled)
+        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled, p.hitl_reversal_level.as_deref())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     Ok(Json(updated))

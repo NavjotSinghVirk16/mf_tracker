@@ -66,6 +66,7 @@ pub struct UserCasCredentials {
 
 pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
+    fn get_user_hitl_level(&self, _user_id: &str) -> String { "always".to_string() }
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
     fn open_user_vault(
         &self,
@@ -115,6 +116,7 @@ pub struct CasImportBatchStats {
     pub total_parsed: usize,
     pub inserted_count: usize,
     pub skipped_duplicates: usize,
+    pub pending_review_count: usize,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -177,6 +179,7 @@ pub trait PortfolioLedgerProvider: Send + Sync {
         statement_to: &str,
         raw_pdf_bytes: &[u8],
         transactions: &[CasLedgerTx],
+        hitl_level: &str,
     ) -> Result<CasImportBatchStats, String>;
 
     fn find_unreconciled_holdings(

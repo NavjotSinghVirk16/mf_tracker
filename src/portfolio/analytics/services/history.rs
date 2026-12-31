@@ -151,6 +151,7 @@ pub fn calculate_portfolio_history(
         is_nav_up_to_date: last.update_status == "All Fund Values Updated",
         update_status: last.update_status.clone(),
         has_partial_history,
+        has_ambiguous_txs: false,
     };
     Ok(PortfolioHistoryResponse { applied_interval, summary, available_funds, series })
 }

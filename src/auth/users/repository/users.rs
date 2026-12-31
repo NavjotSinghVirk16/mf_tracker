@@ -54,12 +54,13 @@ pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile,
     }).map_err(|e| format!("Failed loading user profile: {e}"))
 }
 
-pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str, live_updates: Option<bool>) -> Result<UserProfile, String> {
+pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str, live_updates: Option<bool>, hitl_level: Option<&str>) -> Result<UserProfile, String> {
     let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
     let (name_clean, email_clean) = (display_name.trim(), email.trim());
     if name_clean.len() > cfg.max_display_name_length { return Err(format!("Display name must be {} characters or fewer", cfg.max_display_name_length)); }
     if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > cfg.max_email_length) { return Err("Please enter a valid email address".into()); }
-    conn.execute("UPDATE users SET display_name = ?1, email = ?2, live_updates_enabled = COALESCE(?3, live_updates_enabled), updated_at = datetime('now') WHERE user_id = ?4", params![name_clean, email_clean, live_updates.map(|b| b as i64), clean_id]).map_err(|e| e.to_string())?;
+    let norm_hitl = match hitl_level { Some(v) => Some(normalize_hitl_level(v)?), None => None };
+    conn.execute("UPDATE users SET display_name = ?1, email = ?2, live_updates_enabled = COALESCE(?3, live_updates_enabled), hitl_reversal_level = COALESCE(?4, hitl_reversal_level), updated_at = datetime('now') WHERE user_id = ?5", params![name_clean, email_clean, live_updates.map(|b| b as i64), norm_hitl, clean_id]).map_err(|e| e.to_string())?;
     get_user_profile(conn, &clean_id)
 }

@@ -46,7 +46,7 @@ pub fn query_transactions(conn: &Connection, days: Option<i64>, from_date: Optio
     let mut stmt = conn.prepare(
         "SELECT t.id, f.folio_no, f.amc_name, t.isin, t.scheme_code, t.fund_name, t.category, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.stamp_duty, t.stt, t.net_amount, t.balance_units
          FROM transactions t JOIN folios f ON f.id = t.folio_id
-         WHERE (?1 IS NULL OR t.tx_date >= ?1) AND (?2 IS NULL OR t.tx_date >= ?2) AND (?3 IS NULL OR t.tx_date <= ?3) AND (?4 IS NULL OR t.isin = UPPER(TRIM(?4))) AND (?5 IS NULL OR f.folio_no = TRIM(?5))
+         WHERE t.review_status = 'confirmed' AND (?1 IS NULL OR t.tx_date >= ?1) AND (?2 IS NULL OR t.tx_date >= ?2) AND (?3 IS NULL OR t.tx_date <= ?3) AND (?4 IS NULL OR t.isin = UPPER(TRIM(?4))) AND (?5 IS NULL OR f.folio_no = TRIM(?5))
          ORDER BY t.tx_date DESC, t.id DESC"
     ).map_err(|e| format!("Failed preparing transactions query: {e}"))?;
 
@@ -121,4 +121,65 @@ pub fn delete_transaction(conn: &mut Connection, tx_id: i64) -> Result<(), TxMut
         return Err(TxMutationError::NotFound("Transaction not found".into()));
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingReviewCandidate {
+    pub id: i64, pub tx_fingerprint: String, pub tx_date: String, pub tx_type: String,
+    pub units: f64, pub nav: f64, pub gross_amount: f64, pub net_amount: f64, pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingReviewItem {
+    pub id: i64, pub folio_no: String, pub isin: String, pub fund_name: String,
+    pub tx_date: String, pub tx_type: String, pub description: String,
+    pub units: f64, pub nav: f64, pub gross_amount: f64, pub net_amount: f64,
+    pub review_status: String, pub review_reason: String, pub confidence_level: String,
+    pub preselected_fingerprint: Option<String>, pub candidates: Vec<PendingReviewCandidate>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResolveReviewInput {
+    pub action: String,
+    #[serde(default)]
+    pub matched_tx_fingerprint: Option<String>,
+}
+
+pub fn list_pending_reviews(conn: &Connection) -> Result<Vec<PendingReviewItem>, String> {
+    let win = crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1);
+    let mut st = conn.prepare(
+        "SELECT t.id, t.folio_id, f.folio_no, t.isin, t.fund_name, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.net_amount, t.review_status, t.review_reason, t.confidence_level, t.reversed_tx_fingerprint
+         FROM transactions t JOIN folios f ON f.id = t.folio_id
+         WHERE t.review_status IN ('pending_review', 'hold') ORDER BY CASE t.review_status WHEN 'pending_review' THEN 0 ELSE 1 END ASC, t.tx_date DESC, t.id DESC",
+    ).map_err(|e| e.to_string())?;
+    let mut cand_st = conn.prepare(
+        "SELECT id, tx_fingerprint, tx_date, tx_type, units, nav, gross_amount, net_amount, description FROM transactions
+         WHERE folio_id = ?1 AND isin = ?2 AND id != ?3 AND review_status = 'confirmed' AND ABS(julianday(?4) - julianday(tx_date)) <= ?5
+         ORDER BY ABS(ABS(units) - ABS(?6)) ASC, ABS(julianday(?4) - julianday(tx_date)) ASC LIMIT 10",
+    ).map_err(|e| e.to_string())?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, f64>(8)?, r.get::<_, f64>(9)?, r.get::<_, f64>(10)?, r.get::<_, f64>(11)?, r.get::<_, String>(12)?, r.get::<_, String>(13)?, r.get::<_, String>(14)?, r.get::<_, Option<String>>(15)?))).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows.flatten() {
+        let cands: Vec<PendingReviewCandidate> = cand_st.query_map(params![row.1, row.3, row.0, row.5, win, row.8], |c| Ok(PendingReviewCandidate { id: c.get(0)?, tx_fingerprint: c.get(1)?, tx_date: c.get(2)?, tx_type: c.get(3)?, units: c.get(4)?, nav: c.get(5)?, gross_amount: c.get(6)?, net_amount: c.get(7)?, description: c.get(8)? })).map_err(|e| e.to_string())?.flatten().collect();
+        let presel = row.15.or_else(|| cands.first().map(|c| c.tx_fingerprint.clone()));
+        out.push(PendingReviewItem { id: row.0, folio_no: row.2, isin: row.3, fund_name: row.4, tx_date: row.5, tx_type: row.6, description: row.7, units: row.8, nav: row.9, gross_amount: row.10, net_amount: row.11, review_status: row.12, review_reason: row.13, confidence_level: row.14, preselected_fingerprint: presel, candidates: cands });
+    }
+    Ok(out)
+}
+
+pub fn resolve_review_tx(conn: &mut Connection, tx_id: i64, inp: &ResolveReviewInput) -> Result<String, TxMutationError> {
+    let act = inp.action.trim().to_ascii_lowercase();
+    let updated = match act.as_str() {
+        "confirm_reversal" => {
+            let fp = inp.matched_tx_fingerprint.as_deref().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| TxMutationError::BadRequest("Select a matching transaction to link reversal".into()))?;
+            conn.execute("UPDATE transactions SET tx_type = 'REVERSAL', reversed_tx_fingerprint = ?1, review_status = 'confirmed', review_reason = '' WHERE id = ?2", params![fp, tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))?
+        }
+        "confirm_genuine" => conn.execute("UPDATE transactions SET reversed_tx_fingerprint = NULL, review_status = 'confirmed', review_reason = '' WHERE id = ?1", params![tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))?,
+        "missing_outside_cas" => conn.execute("UPDATE transactions SET review_status = 'hold', review_reason = 'missing_outside_cas_period' WHERE id = ?1", params![tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))?,
+        "hold" | "later" => conn.execute("UPDATE transactions SET review_status = 'hold', review_reason = COALESCE(NULLIF(review_reason,''), 'deferred_by_user') WHERE id = ?1", params![tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))?,
+        "delete" => conn.execute("DELETE FROM transactions WHERE id = ?1", params![tx_id]).map_err(|e| TxMutationError::Internal(e.to_string()))?,
+        _ => return Err(TxMutationError::BadRequest("Unsupported review resolution action".into())),
+    };
+    if updated == 0 { return Err(TxMutationError::NotFound("Review item not found".into())); }
+    Ok(act)
 }

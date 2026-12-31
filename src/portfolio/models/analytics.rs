@@ -42,6 +42,7 @@ pub struct DashboardResponse {
     pub overall_xirr: f64,
     pub overall_todays_gain: f64,
     pub has_partial_history: bool,
+    pub has_ambiguous_txs: bool,
 }
 
 /// Indian Income Tax classification for a matched FIFO redemption lot.
@@ -138,6 +139,7 @@ pub struct CapitalGainsResponse {
     pub summary: CapitalGainsSummary,
     pub lots: Vec<CapitalGainLot>,
     pub tax_harvesting: TaxHarvestingSummary,
+    pub has_ambiguous_txs: bool,
 }
 
 /// Query parameters supported by `GET /api/portfolio-history` for slicing & dicing
@@ -214,6 +216,7 @@ pub struct PortfolioHistorySummary {
     pub update_status: String,
     pub is_nav_up_to_date: bool,
     pub has_partial_history: bool,
+    pub has_ambiguous_txs: bool,
 }
 
 /// Complete payload returned by `GET /api/portfolio-history`.

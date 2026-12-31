@@ -69,7 +69,7 @@ pub fn calculate_capital_gains(
         if tx.balance_units.is_some() { entry.latest_cas_bal = tx.balance_units; }
         if tx.units > 0.0 {
             let gross = tx.gross_amount.abs();
-            entry.lots.push_back(FifoLot { purchase_date: tx_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE" });
+            entry.lots.push_back(FifoLot { purchase_date: tx_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE", tx_fingerprint: tx.tx_fingerprint.clone() });
         } else if is_reversal_candidate(tx, tx_date, &entry.lots) {
             apply_reversal_to_fifo(&mut entry.lots, tx);
         } else if tx.units < 0.0 {
@@ -186,5 +186,5 @@ pub fn calculate_capital_gains(
     s.total_capital_gain = round2(s.total_stcg + s.total_ltcg);
     s.total_stt_paid = round2(s.total_stt_paid);
 
-    CapitalGainsResponse { financial_year_filter: normalized_fy, available_financial_years: fy_set.into_iter().rev().collect(), summary: s, lots, tax_harvesting }
+    CapitalGainsResponse { financial_year_filter: normalized_fy, available_financial_years: fy_set.into_iter().rev().collect(), summary: s, lots, tax_harvesting, has_ambiguous_txs: false }
 }

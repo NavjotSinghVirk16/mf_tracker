@@ -14,7 +14,9 @@ pub async fn get_capital_gains(State(state): State<AppState>, viewer: PortfolioV
         if !is_ro { let _ = backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
         let txs = load_all_portfolio_transactions(&pc)?;
         let (by_c, by_i) = fetch_nav_snapshots(nav_prov.as_ref(), &txs)?;
-        Ok(calculate_capital_gains(&txs, &by_c, &by_i, q.fy.as_deref(), q.limit))
+        let mut out = calculate_capital_gains(&txs, &by_c, &by_i, q.fy.as_deref(), q.limit);
+        out.has_ambiguous_txs = crate::portfolio::analytics::services::fifo::has_ambiguous_transactions(&pc);
+        Ok(out)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Tax worker panicked".into() })))?
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     Ok(Json(resp))

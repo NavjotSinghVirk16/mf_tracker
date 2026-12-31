@@ -10,11 +10,20 @@ pub struct SqliteIdentityProvider {
 impl IdentityProvider for SqliteIdentityProvider {
     fn get_user_contact(&self, user_id: &str) -> (String, String) {
         self.auth_db
-            .lock() 
+            .lock()
             .ok()
             .and_then(|c| get_user_profile(&c, user_id).ok())
             .map(|p| (p.display_name, p.email))
             .unwrap_or_default()
+    }
+
+    fn get_user_hitl_level(&self, user_id: &str) -> String {
+        self.auth_db
+            .lock()
+            .ok()
+            .and_then(|c| get_user_profile(&c, user_id).ok())
+            .map(|p| p.hitl_reversal_level)
+            .unwrap_or_else(|| crate::auth::config::AuthModuleConfig::load().default_hitl_reversal_level)
     }
 
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool {

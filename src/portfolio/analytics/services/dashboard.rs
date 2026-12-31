@@ -15,6 +15,7 @@ pub fn calculate_dashboard(
             funds: Vec::new(), exited_funds: Vec::new(), overall_invested: 0.0,
             overall_current_value: 0.0, overall_unrealised_gain: 0.0, overall_realised_gain: 0.0,
             overall_gain: 0.0, overall_xirr: 0.0, overall_todays_gain: 0.0, has_partial_history: false,
+            has_ambiguous_txs: false,
         };
     }
 
@@ -48,7 +49,7 @@ pub fn calculate_dashboard(
 
         let signed_cf = if tx.units > 0.0 {
             let gross = tx.gross_amount.abs();
-            entry.fifo_lots.push_back(FifoLot { purchase_date: fallback_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE" });
+            entry.fifo_lots.push_back(FifoLot { purchase_date: fallback_date, purchase_nav: gross / tx.units, units: tx.units, cost: gross, is_synthetic: tx.tx_type == "OPENING_BALANCE", tx_fingerprint: tx.tx_fingerprint.clone() });
             -gross
         } else if is_reversal_candidate(tx, fallback_date, &entry.fifo_lots) {
             let (_, cc, md) = apply_reversal_to_fifo(&mut entry.fifo_lots, tx);
@@ -147,7 +148,7 @@ pub fn calculate_dashboard(
         funds: active_funds, exited_funds, overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
         overall_unrealised_gain: round2(tot_unr), overall_realised_gain: round2(tot_real),
         overall_gain: round2(tot_unr + tot_real), overall_xirr: round2(overall_xirr), overall_todays_gain: round2(tot_1d),
-        has_partial_history: any_partial,
+        has_partial_history: any_partial, has_ambiguous_txs: false,
     }
 }
 

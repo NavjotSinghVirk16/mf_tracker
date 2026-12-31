@@ -14,6 +14,7 @@ fn make_tx(
         fund_name: fund.into(), category: cat.into(), tx_date: date.into(),
         tx_type: tx_type.into(), description: desc.into(), units, nav,
         gross_amount: gross, stamp_duty: stamp, stt, net_amount: net, balance_units: None,
+        tx_fingerprint: String::new(), reversed_tx_fingerprint: None,
     }
 }
 

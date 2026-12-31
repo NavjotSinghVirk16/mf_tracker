@@ -11,7 +11,9 @@ pub async fn get_portfolio_history(State(state): State<AppState>, viewer: Portfo
         if !is_ro { let _ = backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
         let txs = load_all_portfolio_transactions(&pc)?;
         let hists = fetch_full_nav_histories(nav_prov.as_ref(), &txs)?;
-        calculate_portfolio_history(&txs, &hists, &q)
+        let mut out = calculate_portfolio_history(&txs, &hists, &q)?;
+        out.summary.has_ambiguous_txs = crate::portfolio::analytics::services::fifo::has_ambiguous_transactions(&pc);
+        Ok(out)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "History worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     Ok(Json(resp))

@@ -87,3 +87,30 @@ pub async fn relink_schemes_handler(
         "message": format!("Scheme code & category relink complete: updated {updated} transaction rows.")
     })))
 }
+
+pub async fn get_pending_reviews_handler(auth: AuthenticatedUser) -> Result<Json<Vec<transactions::PendingReviewItem>>, (StatusCode, Json<ErrorResponse>)> {
+    let port_db = auth.portfolio_db.clone();
+    let items = tokio::task::spawn_blocking(move || -> Result<Vec<transactions::PendingReviewItem>, String> {
+        let pc = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        transactions::list_pending_reviews(&pc)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+    Ok(Json(items))
+}
+
+pub async fn resolve_pending_review_handler(
+    State(state): State<AppState>,
+    _g: OwnerWriteGuard,
+    auth: AuthenticatedUser,
+    Path(tx_id): Path<i64>,
+    Json(p): Json<transactions::ResolveReviewInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let port_db = auth.portfolio_db.clone();
+    let act = tokio::task::spawn_blocking(move || -> Result<String, TxMutationError> {
+        let mut pc = port_db.lock().map_err(|_| TxMutationError::Internal("Portfolio DB lock poisoned".into()))?;
+        transactions::resolve_review_tx(&mut pc, tx_id, &p)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(map_tx_err)?;
+    let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Review item resolved" }).to_string());
+    Ok(Json(serde_json::json!({ "action": act, "message": "Review item updated" })))
+}

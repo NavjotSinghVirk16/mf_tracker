@@ -10,7 +10,9 @@ pub async fn get_dashboard(State(state): State<AppState>, viewer: PortfolioViewe
         if !is_ro { let _ = backfill_missing_scheme_codes(&mut pc, nav_prov.as_ref()); }
         let txs = load_all_portfolio_transactions(&pc)?;
         let (by_c, by_i) = fetch_nav_snapshots(nav_prov.as_ref(), &txs)?;
-        Ok(calculate_dashboard(&txs, &by_c, &by_i))
+        let mut out = calculate_dashboard(&txs, &by_c, &by_i);
+        out.has_ambiguous_txs = crate::portfolio::analytics::services::fifo::has_ambiguous_transactions(&pc);
+        Ok(out)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Dashboard worker panicked".into() })))?
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     Ok(Json(data))

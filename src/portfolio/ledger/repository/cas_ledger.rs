@@ -124,6 +124,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         statement_to: &str,
         raw_pdf_bytes: &[u8],
         transactions: &[CasLedgerTx],
+        hitl_level: &str,
     ) -> Result<CasImportBatchStats, String> {
         let mut fh = Sha256::new();
         fh.update(raw_pdf_bytes);
@@ -133,7 +134,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         } else { investor_name.trim() };
         let inv_pan = transactions.iter().map(|t| t.pan.trim().to_uppercase()).find(|s| !s.is_empty()).unwrap_or_default();
         let tx = port_conn.transaction().map_err(|e| format!("Failed starting portfolio tx: {e}"))?;
-        let (mut inserted_count, mut skipped_duplicates) = (0usize, 0usize);
+        let (mut inserted_count, mut skipped_duplicates, mut pending_review_count) = (0usize, 0usize, 0usize);
         let mut occ_map: HashMap<String, usize> = HashMap::new();
         tx.execute(
             "INSERT INTO cas_imports (file_name, investor_name, investor_email, investor_pan, statement_from, statement_to, file_hash, inserted_count, skipped_count) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0)",
@@ -147,8 +148,8 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             ).map_err(|e| e.to_string())?;
             let mut sel_folio = tx.prepare_cached("SELECT id FROM folios WHERE folio_no = ?1 AND amc_id = ?2").map_err(|e| e.to_string())?;
             let mut ins_tx = tx.prepare_cached(
-                "INSERT OR IGNORE INTO transactions (folio_id, amc_id, isin, scheme_code, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, balance_units, cas_import_id, tx_fingerprint)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                "INSERT OR IGNORE INTO transactions (folio_id, amc_id, isin, scheme_code, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, balance_units, cas_import_id, tx_fingerprint, reversed_tx_fingerprint, review_status, review_reason, confidence_level)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)",
             ).map_err(|e| e.to_string())?;
             for item in transactions {
                 let (fc, ac, aid) = (item.folio_no.trim(), item.amc_name.trim(), item.amc_id);
@@ -157,21 +158,21 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                 let isin_up = item.isin.trim().to_uppercase();
                 let raw_amt = if item.units > 0.0 { item.net_amount } else { item.gross_amount };
                 let inst = crate::utils::extract_installment_marker(&item.description);
-                let base = format!(
-                    "{}|{}|{}|{}|{:.4}|{:.2}|{}",
-                    fc.to_uppercase(), isin_up, item.tx_date.trim(), item.tx_type.trim().to_uppercase(),
-                    item.units, raw_amt, inst
-                );
+                let base = format!("{}|{}|{}|{}|{:.4}|{:.2}|{}", fc.to_uppercase(), isin_up, item.tx_date.trim(), item.tx_type.trim().to_uppercase(), item.units, raw_amt, inst);
                 let occ = occ_map.entry(base).or_insert(0);
                 let fp = compute_cas_tx_fingerprint(item, *occ);
                 *occ += 1;
+                let (rev_fp, r_stat, r_reason, conf) = classify_imported_tx(&tx, folio_id, &isin_up, item, &inst, hitl_level);
                 let rows = ins_tx.execute(params![
                     folio_id, aid, isin_up, item.scheme_code, item.fund_name.trim(), item.category.trim(),
                     item.tx_date.trim(), item.tx_type.trim().to_uppercase(), item.description.trim(),
                     item.units, item.nav, item.gross_amount, item.stamp_duty, item.stt,
-                    item.net_amount, item.balance_units, import_id, fp
+                    item.net_amount, item.balance_units, import_id, fp, rev_fp, r_stat, r_reason, conf
                 ]).map_err(|e| e.to_string())?;
-                if rows == 1 { inserted_count += 1; } else { skipped_duplicates += 1; }
+                if rows == 1 {
+                    inserted_count += 1;
+                    if r_stat == "pending_review" { pending_review_count += 1; }
+                } else { skipped_duplicates += 1; }
             }
             let _ = tx.execute(
                 "DELETE FROM transactions WHERE tx_type = 'OPENING_BALANCE' AND EXISTS (
@@ -184,13 +185,20 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                 [],
             );
         }
+        let win = crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1);
+        let _ = tx.execute(
+            "UPDATE transactions SET review_status = 'pending_review', review_reason = 'matched_after_cas_upload'
+             WHERE review_status = 'hold' AND review_reason = 'missing_outside_cas_period'
+               AND EXISTS (SELECT 1 FROM transactions b WHERE b.folio_id = transactions.folio_id AND b.isin = transactions.isin AND b.units > 0 AND b.review_status = 'confirmed' AND ABS(julianday(transactions.tx_date) - julianday(b.tx_date)) <= ?1)",
+            params![win],
+        );
         tx.execute(
             "UPDATE cas_imports SET inserted_count = ?1, skipped_count = ?2 WHERE id = ?3",
             params![inserted_count as i64, skipped_duplicates as i64, import_id],
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
-        info!(%statement_from, %statement_to, inserted_count, skipped_duplicates, "Committed CAS import via PortfolioLedgerProvider");
-        Ok(CasImportBatchStats { total_parsed: transactions.len(), inserted_count, skipped_duplicates })
+        info!(%statement_from, %statement_to, inserted_count, skipped_duplicates, pending_review_count, "Committed CAS import via PortfolioLedgerProvider");
+        Ok(CasImportBatchStats { total_parsed: transactions.len(), inserted_count, skipped_duplicates, pending_review_count })
     }
     fn find_unreconciled_holdings(&self, port_conn: &Connection, tolerance: f64) -> Result<Vec<CasUnreconciledHolding>, String> {
         let tol = tolerance.max(0.0);
@@ -229,9 +237,64 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             .ok_or_else(|| format!("CAS import #{import_id} not found"))?;
         let tx = port_conn.transaction().map_err(|e| e.to_string())?;
         let deleted = tx.execute("DELETE FROM transactions WHERE cas_import_id = ?1", params![import_id]).map_err(|e| e.to_string())?;
+        let _ = tx.execute(
+            "UPDATE transactions SET reversed_tx_fingerprint = NULL, review_status = 'pending_review', review_reason = 'linked_leg_undone'
+             WHERE reversed_tx_fingerprint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM transactions p WHERE p.tx_fingerprint = transactions.reversed_tx_fingerprint)",
+            [],
+        );
         tx.execute("DELETE FROM cas_imports WHERE id = ?1", params![import_id]).map_err(|e| e.to_string())?;
         let _ = tx.execute("DELETE FROM folios WHERE id NOT IN (SELECT DISTINCT folio_id FROM transactions)", []);
         tx.commit().map_err(|e| e.to_string())?;
         Ok((deleted, from_dt, to_dt))
+    }
+}
+
+fn classify_imported_tx(
+    tx: &rusqlite::Transaction<'_>,
+    folio_id: i64,
+    isin_up: &str,
+    item: &CasLedgerTx,
+    inst_marker: &str,
+    hitl_level: &str,
+) -> (Option<String>, &'static str, &'static str, &'static str) {
+    let cfg = crate::portfolio::config::PortfolioConfig::load();
+    if item.units > 1e-9 && inst_marker.is_empty() {
+        let twin_exists: bool = tx.query_row(
+            "SELECT COUNT(*) > 0 FROM transactions WHERE folio_id = ?1 AND isin = ?2 AND tx_date = ?3 AND ABS(units - ?4) <= ?5 AND ABS(net_amount - ?6) <= ?7",
+            params![folio_id, isin_up, item.tx_date.trim(), item.units, cfg.reversal_unit_tolerance, item.net_amount, cfg.reversal_amount_tolerance],
+
+            |r| r.get(0),
+        ).unwrap_or(false);
+        if twin_exists {
+            return (None, "pending_review", "same_day_unnumbered_twin", "no_clear_match");
+        }
+    }
+    if item.units >= -1e-9 { return (None, "confirmed", "", ""); }
+    let has_kw = crate::utils::is_reversal_description(&item.tx_type, &item.description);
+    let win = cfg.reversal_match_window_days.max(1);
+    let mut st = tx.prepare_cached(
+        "SELECT tx_fingerprint FROM transactions WHERE folio_id = ?1 AND isin = ?2 AND units > 0 AND review_status = 'confirmed' AND ABS(julianday(?3) - julianday(tx_date)) <= ?4 AND ABS(units - ?5) <= ?6 AND ABS(gross_amount - ?7) <= ?8 AND tx_fingerprint NOT IN (SELECT COALESCE(reversed_tx_fingerprint,'') FROM transactions)",
+    ).ok();
+    let cands: Vec<String> = st.as_mut()
+        .and_then(|s| s.query_map(params![folio_id, isin_up, item.tx_date.trim(), win, item.units.abs(), cfg.reversal_unit_tolerance, item.gross_amount.abs(), cfg.reversal_amount_tolerance], |r| r.get(0)).ok())
+        .map(|rows| rows.flatten().collect()).unwrap_or_default();
+    if !has_kw && cands.is_empty() {
+        return (None, "confirmed", "", "");
+    }
+    let (conf, matched_fp) = match (has_kw, cands.len()) {
+        (true, 1) => ("high", Some(cands[0].clone())),
+        (false, 1) => ("medium", Some(cands[0].clone())),
+        _ => ("no_clear_match", None),
+    };
+    let auto_accept = match hitl_level {
+        "low" => matches!(conf, "high" | "medium" | "low"),
+        "medium" => matches!(conf, "high" | "medium"),
+        "high" => conf == "high",
+        _ => false,
+    };
+    if auto_accept && let Some(fp) = matched_fp {
+        (Some(fp), "confirmed", "", conf)
+    } else {
+        (matched_fp, "pending_review", if has_kw { "reversal_review" } else { "heuristic_reversal" }, conf)
     }
 }
