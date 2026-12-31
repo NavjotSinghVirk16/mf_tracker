@@ -333,10 +333,11 @@ export async function handleSaveCamsAuto(e) {
     } finally { setButtonBusy(btn, false, '', 'Save Settings'); }
 }
 
-export async function triggerCamsInboxSyncNow() {
+export async function triggerCamsInboxSyncNow(btnId = 'btnSyncCamsNow', idleLabel = 'Sync Inbox Now') {
     const box = document.getElementById('camsAutoStatusBox');
-    const btn = document.getElementById('btnSyncCamsNow');
-    setButtonBusy(btn, true, 'Saving & Scanning...', 'Save & Sync Now');
+    const btn = document.getElementById(btnId) || document.getElementById('btnSyncCamsNow');
+    const busyLabel = btnId === 'btnSaveImapAndSync' ? 'Saving IMAP & Scanning...' : 'Scanning Inbox...';
+    setButtonBusy(btn, true, busyLabel, idleLabel);
     showBoxSpinner(box, 'Saving settings and scanning IMAP inbox for CAMS CAS PDFs...');
     try {
         if (document.getElementById('camsImapUser').value.trim()) {
@@ -364,7 +365,7 @@ export async function triggerCamsInboxSyncNow() {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = err.message;
         box.classList.remove('hidden');
-    } finally { setButtonBusy(btn, false, '', 'Save & Sync Inbox Now'); }
+    } finally { setButtonBusy(btn, false, '', idleLabel); }
 }
 
 export function syncMaxEmailsHint() {

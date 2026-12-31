@@ -99,6 +99,11 @@
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0"><input id="camsReqIntervalDays" type="number" min="0" max="365" value="0" oninput="syncCamsAutoBadge()" class="w-16 px-2 py-1 rounded-xl bg-card border border-border text-center font-semibold" /><span class="text-slate-400 text-[11px]">days</span></div>
                     </div>
+                    <div class="pt-2 border-t border-border/60 space-y-1.5">
+                        <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow('btnSyncCamsNow', 'Sync Inbox Now')"
+                            class="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white shadow-md shadow-blue-950/40 transition">Sync Inbox Now</button>
+                        <div id="camsBtnSyncHint" class="text-center text-[11px] text-slate-400">Never synced yet</div>
+                    </div>
                     <div id="camsManualReqFrame" class="hidden rounded-xl bg-card/85 border border-indigo-500/35 p-3 space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-[11px] font-semibold text-indigo-300">Manual CAS Statement Period</span>
@@ -127,19 +132,14 @@
                             <div class="grid grid-cols-2 gap-1.5"><div><label class="block text-slate-400 mb-1">Port</label><input id="camsImapPort" type="number" required class="w-full px-2 py-1.5 rounded-xl bg-card border border-border text-center" /></div><div><label class="block text-slate-400 mb-1">Folder</label><input id="camsImapMailbox" type="text" class="w-full px-2 py-1.5 rounded-xl bg-card border border-border" /></div></div>
                         </div>
                         <div id="camsProviderHintBox" class="rounded-xl bg-card/90 border border-border/80 px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2"></div>
-                        <div class="flex justify-end"><button type="submit" id="btnSaveCamsAuto" class="px-3.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-blue-500/40 font-semibold text-blue-300">Save Settings Only</button></div>
+                        <div class="pt-1">
+                            <button type="button" id="btnSaveImapAndSync" onclick="triggerCamsInboxSyncNow('btnSaveImapAndSync', 'Save IMAP & Sync Now')"
+                                class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-xs text-white shadow-md shadow-emerald-950/40 transition">Save IMAP &amp; Sync Now</button>
+                        </div>
                     </div>
                 </div>
+                <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
             </form>
-        </div>
-        <div class="space-y-2 pt-2">
-            <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
-            <div class="flex flex-col sm:flex-row gap-2">
-                <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
-                    class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">Save
-                    &amp; Sync Inbox Now</button>
-            </div>
-            <div id="camsBtnSyncHint" class="text-center text-[11px] text-slate-400">Never synced yet</div>
         </div>
     </div>
     <div id="casDropCard" ondragenter="handleCasDragOver(event)" ondragover="handleCasDragOver(event)"
