@@ -130,11 +130,19 @@ pub struct PendingReviewCandidate {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct SnapshotTabDto {
+    pub tx_id: i64,
+    pub page_no: i64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct PendingReviewItem {
     pub id: i64, pub folio_no: String, pub isin: String, pub fund_name: String,
     pub tx_date: String, pub tx_type: String, pub description: String,
     pub units: f64, pub nav: f64, pub gross_amount: f64, pub net_amount: f64,
     pub review_status: String, pub review_reason: String, pub confidence_level: String,
+    pub has_snapshot: bool, pub snapshot_pages: Vec<SnapshotTabDto>,
     pub preselected_fingerprint: Option<String>, pub candidates: Vec<PendingReviewCandidate>,
 }
 
@@ -149,20 +157,27 @@ pub fn list_pending_reviews(conn: &Connection) -> Result<Vec<PendingReviewItem>,
     let win = crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1);
     let mut st = conn.prepare(
         "SELECT t.id, t.folio_id, f.folio_no, t.isin, t.fund_name, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.net_amount, t.review_status, t.review_reason, t.confidence_level, t.reversed_tx_fingerprint
-         FROM transactions t JOIN folios f ON f.id = t.folio_id
-         WHERE t.review_status IN ('pending_review', 'hold') ORDER BY CASE t.review_status WHEN 'pending_review' THEN 0 ELSE 1 END ASC, t.tx_date DESC, t.id DESC",
+         FROM transactions t JOIN folios f ON f.id = t.folio_id WHERE t.review_status IN ('pending_review', 'hold')
+         ORDER BY CASE t.review_status WHEN 'pending_review' THEN 0 ELSE 1 END ASC, CASE t.confidence_level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END ASC, t.tx_date DESC, t.id DESC",
     ).map_err(|e| e.to_string())?;
     let mut cand_st = conn.prepare(
         "SELECT id, tx_fingerprint, tx_date, tx_type, units, nav, gross_amount, net_amount, description FROM transactions
          WHERE folio_id = ?1 AND isin = ?2 AND id != ?3 AND review_status = 'confirmed' AND ABS(julianday(?4) - julianday(tx_date)) <= ?5
          ORDER BY ABS(ABS(units) - ABS(?6)) ASC, ABS(julianday(?4) - julianday(tx_date)) ASC LIMIT 10",
     ).map_err(|e| e.to_string())?;
+    let mut snap_st = conn.prepare("SELECT page_no FROM tx_review_snapshots WHERE tx_id = ?1 ORDER BY page_no ASC").map_err(|e| e.to_string())?;
     let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, f64>(8)?, r.get::<_, f64>(9)?, r.get::<_, f64>(10)?, r.get::<_, f64>(11)?, r.get::<_, String>(12)?, r.get::<_, String>(13)?, r.get::<_, String>(14)?, r.get::<_, Option<String>>(15)?))).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for row in rows.flatten() {
         let cands: Vec<PendingReviewCandidate> = cand_st.query_map(params![row.1, row.3, row.0, row.5, win, row.8], |c| Ok(PendingReviewCandidate { id: c.get(0)?, tx_fingerprint: c.get(1)?, tx_date: c.get(2)?, tx_type: c.get(3)?, units: c.get(4)?, nav: c.get(5)?, gross_amount: c.get(6)?, net_amount: c.get(7)?, description: c.get(8)? })).map_err(|e| e.to_string())?.flatten().collect();
+        let mut snapshot_pages: Vec<SnapshotTabDto> = snap_st.query_map([row.0], |s| { let p: i64 = s.get(0)?; Ok(SnapshotTabDto { tx_id: row.0, page_no: p, label: format!("Suspected PDF (Pg {p})") }) }).map_err(|e| e.to_string())?.flatten().collect();
+        for c in &cands {
+            for p in snap_st.query_map([c.id], |s| s.get::<_, i64>(0)).map_err(|e| e.to_string())?.flatten() {
+                snapshot_pages.push(SnapshotTabDto { tx_id: c.id, page_no: p, label: format!("Match {} PDF (Pg {p})", c.tx_date) });
+            }
+        }
         let presel = row.15.or_else(|| cands.first().map(|c| c.tx_fingerprint.clone()));
-        out.push(PendingReviewItem { id: row.0, folio_no: row.2, isin: row.3, fund_name: row.4, tx_date: row.5, tx_type: row.6, description: row.7, units: row.8, nav: row.9, gross_amount: row.10, net_amount: row.11, review_status: row.12, review_reason: row.13, confidence_level: row.14, preselected_fingerprint: presel, candidates: cands });
+        out.push(PendingReviewItem { id: row.0, folio_no: row.2, isin: row.3, fund_name: row.4, tx_date: row.5, tx_type: row.6, description: row.7, units: row.8, nav: row.9, gross_amount: row.10, net_amount: row.11, review_status: row.12, review_reason: row.13, confidence_level: row.14, has_snapshot: !snapshot_pages.is_empty(), snapshot_pages, preselected_fingerprint: presel, candidates: cands });
     }
     Ok(out)
 }
@@ -181,5 +196,18 @@ pub fn resolve_review_tx(conn: &mut Connection, tx_id: i64, inp: &ResolveReviewI
         _ => return Err(TxMutationError::BadRequest("Unsupported review resolution action".into())),
     };
     if updated == 0 { return Err(TxMutationError::NotFound("Review item not found".into())); }
+    if matches!(act.as_str(), "confirm_reversal" | "confirm_genuine" | "delete") {
+        let _ = conn.execute("DELETE FROM tx_review_snapshots WHERE tx_id = ?1", params![tx_id]);
+        if let Some(fp) = inp.matched_tx_fingerprint.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let _ = conn.execute("DELETE FROM tx_review_snapshots WHERE tx_id IN (SELECT id FROM transactions WHERE tx_fingerprint = ?1)", params![fp]);
+        }
+    }
     Ok(act)
+}
+
+pub fn get_review_snapshot(conn: &Connection, tx_id: i64, page_opt: Option<i64>) -> Result<(String, Vec<u8>), TxMutationError> {
+    match page_opt {
+        Some(pg) => conn.query_row("SELECT image_mime, image_blob FROM tx_review_snapshots WHERE tx_id = ?1 AND page_no = ?2", params![tx_id, pg], |r| Ok((r.get(0)?, r.get(1)?))),
+        None => conn.query_row("SELECT image_mime, image_blob FROM tx_review_snapshots WHERE tx_id = ?1 ORDER BY page_no ASC LIMIT 1", params![tx_id], |r| Ok((r.get(0)?, r.get(1)?))),
+    }.map_err(|_| TxMutationError::NotFound("No PDF snapshot stored for this item".into()))
 }

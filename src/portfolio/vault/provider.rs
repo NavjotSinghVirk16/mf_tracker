@@ -36,6 +36,11 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(db_path: P, hex_key: &str) -> Resu
         let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
         if !cols.iter().any(|c| c == col) { let _ = conn.execute(ddl, []); }
     }
+    let snap_sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name='tx_review_snapshots'", [], |r| r.get(0)).unwrap_or_default();
+    if snap_sql.contains("tx_id               INTEGER PRIMARY KEY") || snap_sql.contains("tx_id INTEGER PRIMARY KEY") {
+        let _ = conn.execute_batch("DROP TABLE IF EXISTS tx_review_snapshots;");
+    }
+    let _ = conn.execute_batch("CREATE TABLE IF NOT EXISTS tx_review_snapshots (tx_id INTEGER NOT NULL, page_no INTEGER NOT NULL DEFAULT 1, image_mime TEXT NOT NULL DEFAULT 'image/jpeg', image_blob BLOB NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (tx_id, page_no), FOREIGN KEY (tx_id) REFERENCES transactions(id) ON DELETE CASCADE);");
     let folios_sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name='folios'", [], |r| r.get(0)).unwrap_or_default();
     if folios_sql.contains("UNIQUE(folio_no, amc_name)") {
         conn.execute_batch(

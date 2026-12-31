@@ -13,6 +13,7 @@ interface HTMLElement {
     min?: string;
     max?: string;
     href?: string;
+    src?: string;
     placeholder?: string;
     autocomplete?: string;
     files?: FileList | null;

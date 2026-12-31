@@ -14,4 +14,5 @@ pub fn router() -> Router<AppState> {
         .route("/api/portfolio/relink-schemes", axum::routing::post(relink_schemes_handler))
         .route("/api/portfolio/reviews/pending", get(get_pending_reviews_handler))
         .route("/api/portfolio/reviews/{id}/resolve", axum::routing::post(resolve_pending_review_handler))
+        .route("/api/portfolio/reviews/{id}/snapshot", get(get_review_snapshot_handler))
 }

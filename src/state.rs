@@ -112,11 +112,21 @@ pub struct CasLedgerTx {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingReviewTarget {
+    pub tx_id: i64,
+    pub folio_no: String,
+    pub isin: String,
+    pub tx_date: String,
+    pub counterpart_tx_date: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CasImportBatchStats {
     pub total_parsed: usize,
     pub inserted_count: usize,
     pub skipped_duplicates: usize,
     pub pending_review_count: usize,
+    pub pending_targets: Vec<PendingReviewTarget>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -199,6 +209,15 @@ pub trait PortfolioLedgerProvider: Send + Sync {
         port_conn: &mut Connection,
         import_id: i64,
     ) -> Result<(usize, String, String), String>;
+
+    fn save_review_snapshot(
+        &self,
+        _port_conn: &Connection,
+        _tx_id: i64,
+        _page_no: usize,
+        _mime: &str,
+        _bytes: &[u8],
+    ) -> Result<(), String> { Ok(()) }
 }
 
 pub trait PortfolioMaintenanceProvider: Send + Sync {
@@ -473,6 +492,19 @@ impl AppState {
             .filter(|e| e.expires_at > now && seen.insert(e.user_id.clone()))
             .map(|e| (e.user_id.clone(), e.portfolio_db.clone()))
             .collect()
+    }
+
+    pub fn subscribed_isin_counts(&self) -> HashMap<String, usize> {
+        let mut counts = HashMap::new();
+        for (_, db_arc) in self.unlocked_session_vaults() {
+            if let Ok(conn) = db_arc.lock()
+                && let Ok(mut st) = conn.prepare("SELECT DISTINCT UPPER(TRIM(isin)) FROM transactions WHERE TRIM(isin) != ''")
+                && let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0))
+            {
+                for isin in rows.flatten() { *counts.entry(isin).or_insert(0) += 1; }
+            }
+        }
+        counts
     }
 
     pub fn relink_all_unlocked_sessions(&self) -> usize {

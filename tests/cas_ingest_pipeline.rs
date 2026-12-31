@@ -61,6 +61,11 @@ fn test_cas_deduplication_same_day_occurrences_and_undo() {
     bounce.description = "NACH return".into();
     let s_rev = ledger.import_cas_batch(&mut conn, "rev.pdf", "NAVJOT SINGH", "n@t.com", "2026-01-01", "2026-01-31", b"pdf3", &[bounce], "always").unwrap();
     assert_eq!(s_rev.pending_review_count, 1);
+    assert_eq!(s_rev.pending_targets.len(), 1);
+    let tid = s_rev.pending_targets[0].tx_id;
+    ledger.save_review_snapshot(&conn, tid, 2, "image/jpeg", b"fake_jpeg_bytes").unwrap();
+    let snap_cnt: i64 = conn.query_row("SELECT COUNT(*) FROM tx_review_snapshots WHERE tx_id = ?1", [tid], |r| r.get(0)).unwrap();
+    assert_eq!(snap_cnt, 1);
     assert!(mf_tracker::portfolio::has_ambiguous_transactions(&conn));
     let _ = std::fs::remove_dir_all(&dir);
 }

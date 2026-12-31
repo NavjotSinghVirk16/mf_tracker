@@ -65,3 +65,13 @@ CREATE INDEX IF NOT EXISTS idx_tx_isin        ON transactions(isin);
 CREATE INDEX IF NOT EXISTS idx_tx_scheme_code ON transactions(scheme_code);
 CREATE INDEX IF NOT EXISTS idx_tx_date        ON transactions(tx_date);
 CREATE INDEX IF NOT EXISTS idx_tx_folio_date  ON transactions(folio_id, tx_date);
+
+CREATE TABLE IF NOT EXISTS tx_review_snapshots (
+    tx_id               INTEGER NOT NULL,
+    page_no             INTEGER NOT NULL DEFAULT 1,
+    image_mime          TEXT NOT NULL DEFAULT 'image/jpeg',
+    image_blob          BLOB NOT NULL,
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (tx_id, page_no),
+    FOREIGN KEY (tx_id) REFERENCES transactions(id) ON DELETE CASCADE
+);

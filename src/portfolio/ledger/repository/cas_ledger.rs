@@ -135,6 +135,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         let inv_pan = transactions.iter().map(|t| t.pan.trim().to_uppercase()).find(|s| !s.is_empty()).unwrap_or_default();
         let tx = port_conn.transaction().map_err(|e| format!("Failed starting portfolio tx: {e}"))?;
         let (mut inserted_count, mut skipped_duplicates, mut pending_review_count) = (0usize, 0usize, 0usize);
+        let mut pending_targets = Vec::new();
         let mut occ_map: HashMap<String, usize> = HashMap::new();
         tx.execute(
             "INSERT INTO cas_imports (file_name, investor_name, investor_email, investor_pan, statement_from, statement_to, file_hash, inserted_count, skipped_count) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0)",
@@ -171,7 +172,22 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                 ]).map_err(|e| e.to_string())?;
                 if rows == 1 {
                     inserted_count += 1;
-                    if r_stat == "pending_review" { pending_review_count += 1; }
+                    let new_tx_id = tx.last_insert_rowid();
+                    if r_stat == "pending_review" {
+                        pending_review_count += 1;
+                        let cp_date = rev_fp.as_deref().and_then(|fp_link| {
+                            tx.query_row("SELECT tx_date FROM transactions WHERE tx_fingerprint = ?1", params![fp_link], |r| r.get::<_, String>(0)).ok()
+                        });
+                        pending_targets.push(crate::state::PendingReviewTarget {
+                            tx_id: new_tx_id, folio_no: fc.to_string(), isin: isin_up.clone(),
+                            tx_date: item.tx_date.trim().to_string(), counterpart_tx_date: cp_date,
+                        });
+                    } else if item.units > 1e-9 && is_near_statement_end(item.tx_date.trim(), statement_to) {
+                        pending_targets.push(crate::state::PendingReviewTarget {
+                            tx_id: new_tx_id, folio_no: fc.to_string(), isin: isin_up.clone(),
+                            tx_date: item.tx_date.trim().to_string(), counterpart_tx_date: None,
+                        });
+                    }
                 } else { skipped_duplicates += 1; }
             }
             let _ = tx.execute(
@@ -196,9 +212,22 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             "UPDATE cas_imports SET inserted_count = ?1, skipped_count = ?2 WHERE id = ?3",
             params![inserted_count as i64, skipped_duplicates as i64, import_id],
         ).map_err(|e| e.to_string())?;
+        let keep_days = (crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1)) * 2;
+        let _ = tx.execute(
+            "DELETE FROM tx_review_snapshots WHERE tx_id IN (SELECT id FROM transactions WHERE review_status = 'confirmed' AND reversed_tx_fingerprint IS NULL AND julianday('now') - julianday(tx_date) > ?1)",
+            params![keep_days],
+        );
         tx.commit().map_err(|e| e.to_string())?;
         info!(%statement_from, %statement_to, inserted_count, skipped_duplicates, pending_review_count, "Committed CAS import via PortfolioLedgerProvider");
-        Ok(CasImportBatchStats { total_parsed: transactions.len(), inserted_count, skipped_duplicates, pending_review_count })
+        Ok(CasImportBatchStats { total_parsed: transactions.len(), inserted_count, skipped_duplicates, pending_review_count, pending_targets })
+    }
+
+    fn save_review_snapshot(&self, port_conn: &Connection, tx_id: i64, page_no: usize, mime: &str, bytes: &[u8]) -> Result<(), String> {
+        port_conn.execute(
+            "INSERT OR REPLACE INTO tx_review_snapshots (tx_id, page_no, image_mime, image_blob, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'))",
+            params![tx_id, page_no as i64, mime, bytes],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
     }
     fn find_unreconciled_holdings(&self, port_conn: &Connection, tolerance: f64) -> Result<Vec<CasUnreconciledHolding>, String> {
         let tol = tolerance.max(0.0);
@@ -246,6 +275,14 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         let _ = tx.execute("DELETE FROM folios WHERE id NOT IN (SELECT DISTINCT folio_id FROM transactions)", []);
         tx.commit().map_err(|e| e.to_string())?;
         Ok((deleted, from_dt, to_dt))
+    }
+}
+
+fn is_near_statement_end(tx_date: &str, statement_to: &str) -> bool {
+    let win = crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1);
+    match (chrono::NaiveDate::parse_from_str(tx_date, "%Y-%m-%d"), chrono::NaiveDate::parse_from_str(statement_to.trim(), "%Y-%m-%d")) {
+        (Ok(td), Ok(end_d)) => (end_d - td).num_days() <= win,
+        _ => false,
     }
 }
 

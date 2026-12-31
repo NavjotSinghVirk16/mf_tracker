@@ -114,3 +114,17 @@ pub async fn resolve_pending_review_handler(
     let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "tx_updated", "user_id": auth.user_id, "message": "Review item resolved" }).to_string());
     Ok(Json(serde_json::json!({ "action": act, "message": "Review item updated" })))
 }
+
+#[derive(Deserialize)]
+pub struct SnapshotPageQuery { pub page: Option<i64> }
+
+pub async fn get_review_snapshot_handler(auth: AuthenticatedUser, Path(tx_id): Path<i64>, Query(q): Query<SnapshotPageQuery>) -> Result<axum::response::Response, (StatusCode, Json<ErrorResponse>)> {
+    use axum::response::IntoResponse;
+    let port_db = auth.portfolio_db.clone();
+    let (mime, bytes) = tokio::task::spawn_blocking(move || -> Result<(String, Vec<u8>), TxMutationError> {
+        let pc = port_db.lock().map_err(|_| TxMutationError::Internal("Portfolio DB lock poisoned".into()))?;
+        transactions::get_review_snapshot(&pc, tx_id, q.page)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(map_tx_err)?;
+    Ok((StatusCode::OK, [(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
+}

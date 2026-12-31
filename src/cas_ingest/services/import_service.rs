@@ -140,6 +140,23 @@ pub fn process_and_import_cams_pdf(
         &enriched_inputs,
         hitl_level,
     )?;
+    for target in &summary.pending_targets {
+        let mut first_pg = None;
+        if let Some((page_no, img)) = crate::cas_ingest::parsers::cli_runner::render_pdf_page_snapshot(
+            pdf_bytes, pdf_password, &target.isin, &target.folio_no, &target.tx_date,
+        ) {
+            first_pg = Some(page_no);
+            let _ = ledger_provider.save_review_snapshot(portfolio_conn, target.tx_id, page_no, "image/jpeg", &img);
+        }
+        if let Some(ref cp_dt) = target.counterpart_tx_date
+            && let Some((cp_pg, cp_img)) = crate::cas_ingest::parsers::cli_runner::render_pdf_page_snapshot(
+                pdf_bytes, pdf_password, &target.isin, &target.folio_no, cp_dt,
+            )
+            && first_pg != Some(cp_pg)
+        {
+            let _ = ledger_provider.save_review_snapshot(portfolio_conn, target.tx_id, cp_pg, "image/jpeg", &cp_img);
+        }
+    }
     Ok(CasImportOutcome::Imported(CasImportReport { summary, statement_from: min_date, parse_warnings: parsed_stmt.parse_warnings, scheme_meta: parsed_stmt.scheme_meta }))
 }
 
