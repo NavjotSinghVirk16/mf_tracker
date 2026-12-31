@@ -86,11 +86,12 @@ pub fn create_manual_transaction(conn: &mut Connection, inp: &ManualTransactionI
     let fp = compute_fingerprint_parts(folio_clean, &inp.isin, &inp.tx_date, &inp.tx_type, units, gross, inp.stamp_duty.abs(), inp.stt.abs(), occ);
 
     let tx = conn.transaction().map_err(|e| TxMutationError::Internal(e.to_string()))?;
-    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
-    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let amc_id: i64 = tx.query_row("SELECT amc_id FROM folios WHERE folio_no = ?1 AND amc_id != 0 LIMIT 1", params![folio_clean], |r| r.get(0)).unwrap_or(0);
+    tx.execute("INSERT INTO folios (folio_no, amc_id, amc_name, registrar, updated_at) VALUES (?1, ?2, ?3, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_id) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_id, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_id = ?2", params![folio_clean, amc_id], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     tx.execute(
-        "INSERT INTO transactions (folio_id, isin, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, tx_fingerprint) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-        params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, fp],
+        "INSERT INTO transactions (folio_id, amc_id, isin, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, tx_fingerprint) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        params![folio_id, amc_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, fp],
     ).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     let id = tx.last_insert_rowid();
     tx.commit().map_err(|e| TxMutationError::Internal(e.to_string()))?;
@@ -102,11 +103,12 @@ pub fn update_transaction(conn: &mut Connection, tx_id: i64, inp: &ManualTransac
     let (units, gross, net) = normalize_manual_amounts(inp).map_err(TxMutationError::BadRequest)?;
     let (folio_clean, amc_clean) = (inp.folio_no.trim(), inp.amc_name.trim());
     let tx = conn.transaction().map_err(|e| TxMutationError::Internal(e.to_string()))?;
-    tx.execute("INSERT INTO folios (folio_no, amc_name, registrar, updated_at) VALUES (?1, ?2, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_name) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
-    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2", params![folio_clean, amc_clean], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let amc_id: i64 = tx.query_row("SELECT amc_id FROM folios WHERE folio_no = ?1 AND amc_id != 0 LIMIT 1", params![folio_clean], |r| r.get(0)).unwrap_or(0);
+    tx.execute("INSERT INTO folios (folio_no, amc_id, amc_name, registrar, updated_at) VALUES (?1, ?2, ?3, 'MANUAL', datetime('now')) ON CONFLICT(folio_no, amc_id) DO UPDATE SET updated_at = datetime('now')", params![folio_clean, amc_id, amc_clean]).map_err(|e| TxMutationError::Internal(e.to_string()))?;
+    let folio_id: i64 = tx.query_row("SELECT id FROM folios WHERE folio_no = ?1 AND amc_id = ?2", params![folio_clean, amc_id], |r| r.get(0)).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     let rows = tx.execute(
-        "UPDATE transactions SET folio_id=?1, isin=?2, scheme_code=NULL, fund_name=?3, category=?4, tx_date=?5, tx_type=?6, description=?7, units=?8, nav=?9, gross_amount=?10, stamp_duty=?11, stt=?12, net_amount=?13 WHERE id=?14",
-        params![folio_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, tx_id],
+        "UPDATE transactions SET folio_id=?1, amc_id=?2, isin=?3, scheme_code=NULL, fund_name=?4, category=?5, tx_date=?6, tx_type=?7, description=?8, units=?9, nav=?10, gross_amount=?11, stamp_duty=?12, stt=?13, net_amount=?14 WHERE id=?15",
+        params![folio_id, amc_id, inp.isin.trim().to_uppercase(), inp.fund_name.trim(), inp.category.trim(), inp.tx_date.trim(), inp.tx_type.trim().to_uppercase(), inp.description.trim(), units, inp.nav, gross, inp.stamp_duty.abs(), inp.stt.abs(), net, tx_id],
     ).map_err(|e| TxMutationError::Internal(e.to_string()))?;
     if rows == 0 { return Err(TxMutationError::NotFound("Transaction not found".into())); }
     tx.commit().map_err(|e| TxMutationError::Internal(e.to_string()))?;

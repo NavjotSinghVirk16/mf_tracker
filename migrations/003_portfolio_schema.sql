@@ -21,13 +21,14 @@ CREATE INDEX IF NOT EXISTS idx_cas_imports_period ON cas_imports(statement_from,
 CREATE TABLE IF NOT EXISTS folios (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     folio_no            TEXT NOT NULL,
+    amc_id              INTEGER NOT NULL DEFAULT 0,
     amc_name            TEXT NOT NULL DEFAULT '',
     registrar           TEXT NOT NULL DEFAULT '',
     investor_name       TEXT NOT NULL DEFAULT '',
     pan                 TEXT NOT NULL DEFAULT '',
     kyc_status          TEXT NOT NULL DEFAULT '',
     updated_at          TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(folio_no, amc_name)
+    UNIQUE(folio_no, amc_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_folios_folio_no ON folios(folio_no);
@@ -35,6 +36,7 @@ CREATE INDEX IF NOT EXISTS idx_folios_folio_no ON folios(folio_no);
 CREATE TABLE IF NOT EXISTS transactions (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     folio_id            INTEGER NOT NULL,
+    amc_id              INTEGER NOT NULL DEFAULT 0,
     isin                TEXT NOT NULL,
     scheme_code         INTEGER,
     fund_name           TEXT NOT NULL,

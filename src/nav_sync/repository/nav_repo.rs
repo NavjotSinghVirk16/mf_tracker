@@ -49,15 +49,16 @@ pub fn upsert_nav_batch(
             "
             INSERT INTO schemes (
                 scheme_code, isin_growth, isin_reinv, scheme_name, plan, option,
-                amc_name, category, raw_category, raw_json, updated_at
+                amc_id, amc_name, category, raw_category, raw_json, updated_at
             )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))
             ON CONFLICT(scheme_code) DO UPDATE SET
                 isin_growth  = CASE WHEN excluded.isin_growth  != '' THEN excluded.isin_growth  ELSE schemes.isin_growth  END,
                 isin_reinv   = CASE WHEN excluded.isin_reinv   != '' THEN excluded.isin_reinv   ELSE schemes.isin_reinv   END,
                 scheme_name  = CASE WHEN excluded.scheme_name  != '' THEN excluded.scheme_name  ELSE schemes.scheme_name  END,
                 plan         = CASE WHEN excluded.plan         != '' THEN excluded.plan         ELSE schemes.plan         END,
                 option       = CASE WHEN excluded.option       != '' THEN excluded.option       ELSE schemes.option       END,
+                amc_id       = CASE WHEN excluded.amc_id       != 0  THEN excluded.amc_id       ELSE schemes.amc_id       END,
                 amc_name     = CASE WHEN excluded.amc_name     != '' THEN excluded.amc_name     ELSE schemes.amc_name     END,
                 category     = CASE WHEN excluded.category     != 'Other' THEN excluded.category ELSE schemes.category     END,
                 raw_category = CASE WHEN excluded.raw_category != '' THEN excluded.raw_category ELSE schemes.raw_category END,
@@ -67,7 +68,8 @@ pub fn upsert_nav_batch(
         )?;
 
         for s in unique_schemes.values() {
-            upsert_scheme.execute(params![s.0, s.1, s.2, s.3, s.4, s.5, s.6, s.7, s.8, s.9])?;
+            let amc_id = crate::utils::compute_amc_id(&s.6);
+            upsert_scheme.execute(params![s.0, s.1, s.2, s.3, s.4, s.5, amc_id, s.6, s.7, s.8, s.9])?;
         }
     }
 

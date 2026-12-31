@@ -20,6 +20,8 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(db_path: P, hex_key: &str) -> Resu
         .map_err(|e| format!("Failed applying 003_portfolio_schema.sql: {e}"))?;
 
     for (tbl, col, ddl) in [
+        ("folios", "amc_id", "ALTER TABLE folios ADD COLUMN amc_id INTEGER NOT NULL DEFAULT 0;"),
+        ("transactions", "amc_id", "ALTER TABLE transactions ADD COLUMN amc_id INTEGER NOT NULL DEFAULT 0;"),
         ("transactions", "cas_import_id", "ALTER TABLE transactions ADD COLUMN cas_import_id INTEGER;"),
         ("cas_imports", "file_name", "ALTER TABLE cas_imports ADD COLUMN file_name TEXT NOT NULL DEFAULT '';"),
         ("cas_imports", "investor_name", "ALTER TABLE cas_imports ADD COLUMN investor_name TEXT NOT NULL DEFAULT '';"),
@@ -29,6 +31,21 @@ pub fn init_user_portfolio_db<P: AsRef<Path>>(db_path: P, hex_key: &str) -> Resu
         let mut st = conn.prepare(&format!("PRAGMA table_info({tbl});")).map_err(|e| e.to_string())?;
         let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
         if !cols.iter().any(|c| c == col) { let _ = conn.execute(ddl, []); }
+    }
+    let folios_sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name='folios'", [], |r| r.get(0)).unwrap_or_default();
+    if folios_sql.contains("UNIQUE(folio_no, amc_name)") {
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             BEGIN IMMEDIATE;
+             CREATE TABLE folios_v2 (id INTEGER PRIMARY KEY AUTOINCREMENT, folio_no TEXT NOT NULL, amc_id INTEGER NOT NULL DEFAULT 0, amc_name TEXT NOT NULL DEFAULT '', registrar TEXT NOT NULL DEFAULT '', investor_name TEXT NOT NULL DEFAULT '', pan TEXT NOT NULL DEFAULT '', kyc_status TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(folio_no, amc_id));
+             INSERT OR IGNORE INTO folios_v2 (folio_no, amc_id, amc_name, registrar, investor_name, pan, kyc_status, updated_at) SELECT folio_no, amc_id, amc_name, registrar, investor_name, pan, kyc_status, updated_at FROM folios ORDER BY id ASC;
+             UPDATE transactions SET folio_id = (SELECT f2.id FROM folios_v2 f2 JOIN folios f1 ON f1.folio_no = f2.folio_no AND f1.amc_id = f2.amc_id WHERE f1.id = transactions.folio_id);
+             DROP TABLE folios;
+             ALTER TABLE folios_v2 RENAME TO folios;
+             CREATE INDEX IF NOT EXISTS idx_folios_folio_no ON folios(folio_no);
+             COMMIT;
+             PRAGMA foreign_keys = ON;"
+        ).map_err(|e| format!("Failed migrating folios table to UNIQUE(folio_no, amc_id): {e}"))?;
     }
     Ok(conn)
 }

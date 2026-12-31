@@ -141,18 +141,18 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         let import_id = tx.last_insert_rowid();
         {
             let mut upsert_folio = tx.prepare_cached(
-                "INSERT INTO folios (folio_no, amc_name, registrar, investor_name, pan, kyc_status, updated_at) VALUES (?1,?2,?3,?4,?5,?6,datetime('now'))
-                 ON CONFLICT(folio_no, amc_name) DO UPDATE SET registrar=CASE WHEN excluded.registrar!='' THEN excluded.registrar ELSE folios.registrar END, investor_name=CASE WHEN excluded.investor_name!='' THEN excluded.investor_name ELSE folios.investor_name END, pan=CASE WHEN excluded.pan!='' THEN excluded.pan ELSE folios.pan END, kyc_status=CASE WHEN excluded.kyc_status!='' THEN excluded.kyc_status ELSE folios.kyc_status END, updated_at=datetime('now')",
+                "INSERT INTO folios (folio_no, amc_id, amc_name, registrar, investor_name, pan, kyc_status, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,datetime('now'))
+                 ON CONFLICT(folio_no, amc_id) DO UPDATE SET amc_name=CASE WHEN folios.amc_name='' AND excluded.amc_name!='' THEN excluded.amc_name ELSE folios.amc_name END, registrar=CASE WHEN excluded.registrar!='' THEN excluded.registrar ELSE folios.registrar END, investor_name=CASE WHEN excluded.investor_name!='' THEN excluded.investor_name ELSE folios.investor_name END, pan=CASE WHEN excluded.pan!='' THEN excluded.pan ELSE folios.pan END, kyc_status=CASE WHEN excluded.kyc_status!='' THEN excluded.kyc_status ELSE folios.kyc_status END, updated_at=datetime('now')",
             ).map_err(|e| e.to_string())?;
-            let mut sel_folio = tx.prepare_cached("SELECT id FROM folios WHERE folio_no = ?1 AND amc_name = ?2").map_err(|e| e.to_string())?;
+            let mut sel_folio = tx.prepare_cached("SELECT id FROM folios WHERE folio_no = ?1 AND amc_id = ?2").map_err(|e| e.to_string())?;
             let mut ins_tx = tx.prepare_cached(
-                "INSERT OR IGNORE INTO transactions (folio_id, isin, scheme_code, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, balance_units, cas_import_id, tx_fingerprint)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+                "INSERT OR IGNORE INTO transactions (folio_id, amc_id, isin, scheme_code, fund_name, category, tx_date, tx_type, description, units, nav, gross_amount, stamp_duty, stt, net_amount, balance_units, cas_import_id, tx_fingerprint)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
             ).map_err(|e| e.to_string())?;
             for item in transactions {
-                let (fc, ac) = (item.folio_no.trim(), item.amc_name.trim());
-                upsert_folio.execute(params![fc, ac, item.registrar.trim(), item.investor_name.trim(), item.pan.trim(), item.kyc_status.trim()]).map_err(|e| e.to_string())?;
-                let folio_id: i64 = sel_folio.query_row(params![fc, ac], |r| r.get(0)).map_err(|e| e.to_string())?;
+                let (fc, ac, aid) = (item.folio_no.trim(), item.amc_name.trim(), item.amc_id);
+                upsert_folio.execute(params![fc, aid, ac, item.registrar.trim(), item.investor_name.trim(), item.pan.trim(), item.kyc_status.trim()]).map_err(|e| e.to_string())?;
+                let folio_id: i64 = sel_folio.query_row(params![fc, aid], |r| r.get(0)).map_err(|e| e.to_string())?;
                 let isin_up = item.isin.trim().to_uppercase();
                 let base = format!(
                     "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}",
@@ -163,7 +163,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                 let fp = compute_cas_tx_fingerprint(item, *occ);
                 *occ += 1;
                 let rows = ins_tx.execute(params![
-                    folio_id, isin_up, item.scheme_code, item.fund_name.trim(), item.category.trim(),
+                    folio_id, aid, isin_up, item.scheme_code, item.fund_name.trim(), item.category.trim(),
                     item.tx_date.trim(), item.tx_type.trim().to_uppercase(), item.description.trim(),
                     item.units, item.nav, item.gross_amount, item.stamp_duty, item.stt,
                     item.net_amount, item.balance_units, import_id, fp

@@ -58,6 +58,24 @@ pub fn round4(v: f64) -> f64 {
     (v * 10000.0).round() / 10000.0
 }
 
+pub fn compute_amc_id(amc_name: &str) -> i64 {
+    let norm = amc_name
+        .split_whitespace()
+        .collect::<Vec<&str>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    if norm.is_empty() {
+        return 0;
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in norm.as_bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let masked = (hash & 0x7FFF_FFFF_FFFF_FFFF) as i64;
+    if masked == 0 { 1 } else { masked }
+}
+
 pub fn configured_tz() -> chrono_tz::Tz {
     static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let raw = std::env::var("TZ").unwrap_or_default();

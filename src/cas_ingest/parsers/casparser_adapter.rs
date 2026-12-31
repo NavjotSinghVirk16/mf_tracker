@@ -134,6 +134,7 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
 
                 transactions.push(CasLedgerTx {
                     folio_no: folio_no.clone(),
+                    amc_id: 0,
                     amc_name: amc_name.clone(),
                     registrar: "CAMS/KFINTECH".to_string(),
                     investor_name: investor_name.clone(),

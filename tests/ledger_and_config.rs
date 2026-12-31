@@ -90,6 +90,9 @@ fn test_manual_ledger_crud_filters_and_scheme_linker() {
     delete_transaction(&mut port, id2).unwrap();
     assert!(delete_transaction(&mut port, 99999).is_err());
     assert_eq!(mf_tracker::utils::configured_tz(), chrono_tz::Asia::Kolkata);
+
+    assert_eq!(mf_tracker::utils::compute_amc_id("  HDFC   Mutual Fund "), mf_tracker::utils::compute_amc_id("hdfc mutual fund"));
+    assert_ne!(mf_tracker::utils::compute_amc_id("HDFC Mutual Fund"), mf_tracker::utils::compute_amc_id("SBI Mutual Fund"));
     let _ = fs::remove_dir_all(&dir);
 }
 #[test]

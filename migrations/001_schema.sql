@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS schemes (
     scheme_name       TEXT NOT NULL,
     plan              TEXT NOT NULL DEFAULT '',
     option            TEXT NOT NULL DEFAULT '',
+    amc_id            INTEGER NOT NULL DEFAULT 0,
     amc_name          TEXT NOT NULL DEFAULT '',
     category          TEXT NOT NULL DEFAULT 'Other',
     raw_category      TEXT NOT NULL DEFAULT '',
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS schemes (
 CREATE INDEX IF NOT EXISTS idx_schemes_name     ON schemes(scheme_name);
 CREATE INDEX IF NOT EXISTS idx_schemes_plan     ON schemes(plan) WHERE plan != '';
 CREATE INDEX IF NOT EXISTS idx_schemes_option   ON schemes(option) WHERE option != '';
+CREATE INDEX IF NOT EXISTS idx_schemes_amc_id   ON schemes(amc_id);
 CREATE INDEX IF NOT EXISTS idx_schemes_amc      ON schemes(amc_name);
 CREATE INDEX IF NOT EXISTS idx_schemes_category ON schemes(category);
 CREATE INDEX IF NOT EXISTS idx_schemes_status   ON schemes(status);

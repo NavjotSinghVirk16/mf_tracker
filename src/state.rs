@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Debug, Clone)]
 pub struct ResolvedSchemeInfo {
     pub scheme_code: i64,
+    pub amc_id: i64,
     pub amc_name: String,
     pub category: String,
     pub canonical_name: String,
@@ -87,6 +88,7 @@ pub trait CasIngestProvider: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct CasLedgerTx {
     pub folio_no: String,
+    pub amc_id: i64,
     pub amc_name: String,
     pub registrar: String,
     pub investor_name: String,

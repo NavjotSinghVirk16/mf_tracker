@@ -63,6 +63,18 @@ pub fn init_db<P: AsRef<Path>>(db_path: P) -> Result<Connection> {
 pub fn ensure_scheme_lifecycle_columns(conn: &Connection) -> Result<()> {
     let mut stmt = conn.prepare("PRAGMA table_info(schemes);")?;
     let cols: Vec<String> = stmt.query_map([], |r| r.get::<_, String>(1))?.filter_map(Result::ok).collect();
+    if !cols.iter().any(|c| c == "amc_id") {
+        conn.execute("ALTER TABLE schemes ADD COLUMN amc_id INTEGER NOT NULL DEFAULT 0;", [])?;
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_schemes_amc_id ON schemes(amc_id);", [])?;
+    }
+    let mut amc_st = conn.prepare("SELECT DISTINCT amc_name FROM schemes WHERE amc_id = 0 AND TRIM(amc_name) != ''")?;
+    let unhashed: Vec<String> = amc_st.query_map([], |r| r.get::<_, String>(0))?.filter_map(Result::ok).collect();
+    for name in unhashed {
+        let id = crate::utils::compute_amc_id(&name);
+        if id != 0 {
+            conn.execute("UPDATE schemes SET amc_id = ?1 WHERE amc_name = ?2 AND amc_id = 0", rusqlite::params![id, name])?;
+        }
+    }
     if !cols.iter().any(|c| c == "status") {
         conn.execute("ALTER TABLE schemes ADD COLUMN status TEXT NOT NULL DEFAULT 'active';", [])?;
         conn.execute("CREATE INDEX IF NOT EXISTS idx_schemes_status ON schemes(status);", [])?;

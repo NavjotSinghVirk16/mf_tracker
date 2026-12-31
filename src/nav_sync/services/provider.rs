@@ -15,10 +15,15 @@ impl NavProvider for SqliteNavProvider {
         if clean.is_empty() { return Ok(None); }
         let conn = open_readonly_nav_db(&self.nav_db_path).map_err(|e| e.to_string())?;
         conn.query_row(
-            "SELECT scheme_code, amc_name, category, scheme_name FROM schemes WHERE isin_growth = ?1 OR isin_reinv = ?1 ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'reactivated' THEN 1 ELSE 2 END ASC, updated_at DESC LIMIT 1",
+            "SELECT scheme_code, amc_id, amc_name, category, scheme_name FROM schemes WHERE isin_growth = ?1 OR isin_reinv = ?1 ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'reactivated' THEN 1 ELSE 2 END ASC, updated_at DESC LIMIT 1",
             [&clean],
 
-            |r| Ok(ResolvedSchemeInfo { scheme_code: r.get(0)?, amc_name: r.get(1)?, category: r.get(2)?, canonical_name: r.get(3)? }),
+            |r| {
+                let raw_id: i64 = r.get(1)?;
+                let amc_name: String = r.get(2)?;
+                let amc_id = if raw_id != 0 { raw_id } else { crate::utils::compute_amc_id(&amc_name) };
+                Ok(ResolvedSchemeInfo { scheme_code: r.get(0)?, amc_id, amc_name, category: r.get(3)?, canonical_name: r.get(4)? })
+            },
         ).optional().map_err(|e| e.to_string())
     }
 

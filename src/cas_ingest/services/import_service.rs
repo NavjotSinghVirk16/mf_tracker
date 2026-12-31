@@ -87,6 +87,7 @@ pub fn process_and_import_cams_pdf(
 
         if let Some(meta) = resolved {
             tx.scheme_code = Some(meta.scheme_code);
+            tx.amc_id = meta.amc_id;
             if tx.amc_name.trim().is_empty() {
                 tx.amc_name = meta.amc_name.clone();
             }
@@ -118,7 +119,7 @@ pub fn process_and_import_cams_pdf(
             let cost = sm.pre_period_cost.map(|pc| (pc - prior_cost).max(0.0)).unwrap_or_else(|| delta_u * sm.first_tx_nav);
             let nav = if delta_u > 0.0 { cost / delta_u } else { sm.first_tx_nav };
             enriched_inputs.push(CasLedgerTx {
-                folio_no: sm.folio_no.clone(), amc_name: if sm.amc_name.is_empty() { meta.map(|m| m.amc_name.clone()).unwrap_or_default() } else { sm.amc_name.clone() },
+                folio_no: sm.folio_no.clone(), amc_id: meta.map(|m| m.amc_id).unwrap_or(0), amc_name: if sm.amc_name.is_empty() { meta.map(|m| m.amc_name.clone()).unwrap_or_default() } else { sm.amc_name.clone() },
                 registrar: "CAMS/KFINTECH".into(), investor_name: parsed_stmt.investor_name.clone(), pan: sm.pan.clone(), kyc_status: sm.kyc_status.clone(),
                 isin: isin_up, scheme_code: meta.map(|m| m.scheme_code).or(sm.scheme_code), fund_name: sm.fund_name.clone(),
                 category: meta.map(|m| m.category.clone()).filter(|c| c != "Other").unwrap_or_else(|| sm.category.clone()),

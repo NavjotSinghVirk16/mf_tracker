@@ -11,7 +11,7 @@ use tower::ServiceExt;
 
 fn sample_cas_tx(date: &str, units: f64, gross: f64, bal: Option<f64>) -> CasLedgerTx {
     CasLedgerTx {
-        folio_no: "11517224/19".into(), amc_name: "HDFC Mutual Fund".into(),
+        folio_no: "11517224/19".into(), amc_id: mf_tracker::utils::compute_amc_id("HDFC Mutual Fund"), amc_name: "HDFC Mutual Fund".into(),
         registrar: "CAMS".into(), investor_name: "NAVJOT SINGH".into(),
         pan: "ABCDE1234F".into(), kyc_status: "OK".into(),
         isin: "INF179K01XQ0".into(), scheme_code: Some(118989),
@@ -160,7 +160,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     // 1. Seed partial-period CAS: open=40u (cost 4000), period buy=10u (cost 1500), close=50u
     let partial_rows = vec![
         CasLedgerTx {
-            folio_no: "F99".into(), amc_name: "PPFAS".into(), registrar: "CAMS".into(), investor_name: "USER".into(),
+            folio_no: "F99".into(), amc_id: 0, amc_name: "PPFAS".into(), registrar: "CAMS".into(), investor_name: "USER".into(),
             pan: "ABCDE1234F".into(), kyc_status: "OK".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
             fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(), tx_date: "2026-03-31".into(),
             tx_type: "OPENING_BALANCE".into(), description: "Opening".into(), units: 40.0, nav: 100.0,
