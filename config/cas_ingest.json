@@ -3,6 +3,14 @@
   "casparser_bin": "/opt/casparser/bin/casparser",
   "history_limit": 25,
   "reconciliation_tolerance": 0.001,
+  "stamp_duty_tolerance": 0.05,
+  "stt_tolerance": 1.0,
+  "stamp_duty_rates": [
+    { "from": "2020-07-01", "rate": 0.00005 }
+  ],
+  "stt_rates": [
+    { "from": "2013-06-01", "rate": 0.00001 }
+  ],
   "equity_keywords": [
     "equity",
     "elss",

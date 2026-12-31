@@ -21,6 +21,17 @@ pub struct SchemeOpeningMeta {
     pub pdf_math_ok: bool,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UnmatchedTaxNotice {
+    pub folio_no: String,
+    pub isin: String,
+    pub fund_name: String,
+    pub tx_date: String,
+    pub tax_kind: String,
+    pub amount: f64,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedCasStatement {
     pub statement_from: String,
@@ -28,8 +39,17 @@ pub struct ParsedCasStatement {
     pub investor_name: String,
     pub investor_email: String,
     pub parse_warnings: Vec<String>,
+    pub unmatched_taxes: Vec<UnmatchedTaxNotice>,
     pub scheme_meta: Vec<SchemeOpeningMeta>,
     pub transactions: Vec<CasLedgerTx>,
+}
+
+fn applicable_tax_rate(slabs: &[crate::cas_ingest::config::TaxRateSlab], tx_date: &str) -> f64 {
+    slabs.iter()
+        .filter(|s| s.from.trim() <= tx_date)
+        .max_by(|a, b| a.from.trim().cmp(b.from.trim()))
+        .map(|s| s.rate.max(0.0))
+        .unwrap_or(0.0)
 }
 
 /// Parses `casparser` JSON output into enriched `CasTransactionInput` records, pairing
@@ -48,7 +68,9 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
     let statement_to = normalize_date_str(&root.statement_period.to)
         .unwrap_or_else(|| root.statement_period.to.trim().to_string());
 
+    let cfg = crate::cas_ingest::config::CasIngestConfig::load();
     let mut transactions: Vec<CasLedgerTx> = Vec::new();
+    let mut unmatched_taxes: Vec<UnmatchedTaxNotice> = Vec::new();
     let mut scheme_meta: Vec<SchemeOpeningMeta> = Vec::new();
 
     for folio in &root.folios {
@@ -83,31 +105,21 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
                 let desc_clean = tx.description.trim().to_string();
                 let desc_lower = desc_clean.to_ascii_lowercase();
 
-                // Pair statutory charges (Stamp Duty / STT / TDS) with the preceding
-                // financial transaction in the same scheme on the same date.
-                if matches!(
-                    kind_upper.as_str(),
-                    "STAMP_DUTY_TAX" | "STT_TAX" | "TDS_TAX"
-                ) {
-                    if let Some(fee_raw) = tx.amount {
-                        let fee_val = fee_raw.abs();
-                        if let Some(parent) = transactions[scheme_start_idx..]
-                            .iter_mut()
-                            .rev()
-                            .find(|p| p.tx_date == tx_date && p.units.abs() > 1e-9)
-                        {
-                            if kind_upper == "STAMP_DUTY_TAX" {
-                                parent.stamp_duty = round2(parent.stamp_duty + fee_val);
-                                parent.gross_amount = round2(parent.net_amount + parent.stamp_duty);
-                            } else if kind_upper == "STT_TAX" {
-                                parent.stt = round2(parent.stt + fee_val);
-                                let net_mag = (parent.gross_amount.abs() - parent.stt).max(0.0);
-                                parent.net_amount = if parent.gross_amount < 0.0 {
-                                    -round2(net_mag)
-                                } else {
-                                    round2(net_mag)
-                                };
-                            }
+                if matches!(kind_upper.as_str(), "STAMP_DUTY_TAX" | "STT_TAX" | "TDS_TAX") {
+                    if let Some(fee_raw) = tx.amount.filter(|v| v.abs() > 1e-9) {
+                        let fee_val = round2(fee_raw.abs());
+                        let matched = pair_statutory_tax(
+                            &mut transactions[scheme_start_idx..],
+                            &tx_date,
+                            &kind_upper,
+                            fee_val,
+                            &cfg,
+                        );
+                        if let Err(reason) = matched {
+                            unmatched_taxes.push(UnmatchedTaxNotice {
+                                folio_no: folio_no.clone(), isin: isin.clone(), fund_name: fund_name.clone(),
+                                tx_date, tax_kind: kind_upper, amount: fee_val, reason,
+                            });
                         }
                     }
                     continue;
@@ -215,9 +227,61 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
         investor_name,
         investor_email,
         parse_warnings: root.parse_warnings,
+        unmatched_taxes,
         scheme_meta,
         transactions,
     })
+}
+
+fn pair_statutory_tax(
+    slice: &mut [CasLedgerTx],
+    tx_date: &str,
+    kind: &str,
+    fee_val: f64,
+    cfg: &crate::cas_ingest::config::CasIngestConfig,
+) -> Result<(), String> {
+    let is_elig = |p: &CasLedgerTx| -> bool {
+        if p.tx_date != tx_date || p.tx_type == "Reversal" { return false; }
+        match kind {
+            "STAMP_DUTY_TAX" => p.units > 1e-9,
+            "STT_TAX" => p.units < -1e-9 && matches!(p.category.as_str(), "Equity" | "Hybrid"),
+            "TDS_TAX" => p.units < -1e-9 || p.tx_type == "DIVIDEND",
+            _ => false,
+        }
+    };
+    let (rate, tol) = match kind {
+        "STAMP_DUTY_TAX" => (applicable_tax_rate(&cfg.stamp_duty_rates, tx_date), cfg.stamp_duty_tolerance),
+        "STT_TAX" => (applicable_tax_rate(&cfg.stt_rates, tx_date), cfg.stt_tolerance),
+        _ => (0.0, f64::INFINITY),
+    };
+    let mut best_idx: Option<usize> = None;
+    let mut best_score = (true, f64::INFINITY);
+    for (idx, p) in slice.iter().enumerate() {
+        if !is_elig(p) { continue; }
+        let untaxed = match kind {
+            "STAMP_DUTY_TAX" => p.stamp_duty.abs() <= 1e-9,
+            "STT_TAX" => p.stt.abs() <= 1e-9,
+            _ => true,
+        };
+        let raw_mag = p.net_amount.abs();
+        let diff = if rate > 0.0 { (raw_mag * rate - fee_val).abs() } else { 0.0 };
+        if rate > 0.0 && diff > tol && untaxed { continue; }
+        let score = (!untaxed, diff);
+        if score < best_score { best_score = score; best_idx = Some(idx); }
+    }
+    let Some(idx) = best_idx else {
+        return Err(format!("No eligible same-day parent transaction matched {kind} ₹{fee_val:.2}"));
+    };
+    let parent = &mut slice[idx];
+    if kind == "STAMP_DUTY_TAX" {
+        parent.stamp_duty = round2(parent.stamp_duty + fee_val);
+        parent.gross_amount = round2(parent.net_amount + parent.stamp_duty);
+    } else {
+        parent.stt = round2(parent.stt + fee_val);
+        let net_mag = (parent.gross_amount.abs() - parent.stt).max(0.0);
+        parent.net_amount = if parent.gross_amount < 0.0 { -round2(net_mag) } else { round2(net_mag) };
+    }
+    Ok(())
 }
 
 fn map_casparser_tx_type(kind: &str, description: &str, units: f64) -> &'static str {

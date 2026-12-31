@@ -35,8 +35,8 @@ pub struct ManualTransactionInput {
 }
 fn default_eq_cat() -> String { "Equity".to_string() }
 
-pub fn compute_fingerprint_parts(folio: &str, isin: &str, date: &str, tx_type: &str, units: f64, gross: f64, stamp: f64, stt: f64, occ: usize) -> String {
-    crate::utils::compute_canonical_tx_fingerprint(folio, isin, date, tx_type, units, gross, stamp, stt, occ)
+pub fn compute_fingerprint_parts(folio: &str, isin: &str, date: &str, tx_type: &str, units: f64, gross: f64, _stamp: f64, _stt: f64, occ: usize) -> String {
+    crate::utils::compute_canonical_tx_fingerprint(folio, isin, date, tx_type, units, gross, occ)
 }
 pub fn query_transactions(conn: &Connection, days: Option<i64>, from_date: Option<&str>, to_date: Option<&str>, isin: Option<&str>, folio: Option<&str>) -> Result<Vec<TransactionRow>, String> {
     let cutoff_str = match days {

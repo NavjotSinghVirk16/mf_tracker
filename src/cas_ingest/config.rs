@@ -2,12 +2,22 @@ use serde::Deserialize;
 use std::env;
 
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
+pub struct TaxRateSlab {
+    pub from: String,
+    pub rate: f64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(default)]
 pub struct CasIngestConfig {
     pub max_upload_mb: usize,
     pub casparser_bin: String,
     pub history_limit: usize,
     pub reconciliation_tolerance: f64,
+    pub stamp_duty_tolerance: f64,
+    pub stt_tolerance: f64,
+    pub stamp_duty_rates: Vec<TaxRateSlab>,
+    pub stt_rates: Vec<TaxRateSlab>,
     pub equity_keywords: Vec<String>,
     pub debt_keywords: Vec<String>,
     pub hybrid_keywords: Vec<String>,
@@ -22,6 +32,10 @@ impl Default for CasIngestConfig {
             casparser_bin: "/opt/casparser/bin/casparser".to_string(),
             history_limit: 25,
             reconciliation_tolerance: 0.001,
+            stamp_duty_tolerance: 0.05,
+            stt_tolerance: 1.0,
+            stamp_duty_rates: vec![TaxRateSlab { from: "2020-07-01".into(), rate: 0.00005 }],
+            stt_rates: vec![TaxRateSlab { from: "2013-06-01".into(), rate: 0.00001 }],
             equity_keywords: to_vec(&["equity", "elss", "index", "etf", "mid cap", "small cap", "large cap", "flexi cap"]),
             debt_keywords: to_vec(&["debt", "liquid", "gilt", "money market", "overnight", "corporate bond"]),
             hybrid_keywords: to_vec(&["hybrid", "balanced", "arbitrage", "multi asset"]),

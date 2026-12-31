@@ -26,21 +26,17 @@ pub fn compute_canonical_tx_fingerprint(
     tx_date: &str,
     tx_type: &str,
     units: f64,
-    gross_amount: f64,
-    stamp_duty: f64,
-    stt: f64,
+    raw_amount: f64,
     occurrence: usize,
 ) -> String {
     let canonical = format!(
-        "{}|{}|{}|{}|{:.4}|{:.2}|{:.2}|{:.2}#{}",
+        "{}|{}|{}|{}|{:.4}|{:.2}#{}",
         folio.trim().to_uppercase(),
         isin.trim().to_uppercase(),
         tx_date.trim(),
         tx_type.trim().to_uppercase(),
         units,
-        gross_amount,
-        stamp_duty,
-        stt,
+        raw_amount,
         occurrence
     );
     let mut hasher = Sha256::new();
