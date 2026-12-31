@@ -1,10 +1,11 @@
-import { apiFetch, fmtINR, escHtml, isReadOnlyView, showAppToast, state } from '../core/index.js';
+import { apiFetch, fmtINR, escHtml, isReadOnlyView, showAppToast, showBoxSpinner, state } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 
 let reviewQueue = [];
 let isinLinkQueue = [];
 let hitlCategoryFilter = 'all';
 let unsubscribedIsinDrawerOpen = false;
+let isHitlLoading = false;
 
 export function updateHitlTreeBadges(totalCount) {
     const n = Math.max(0, Number(totalCount) || 0);
@@ -38,15 +39,24 @@ export async function refreshHitlHub() {
         renderHitlHubSections();
         return [];
     }
-    const reqs = [apiFetch('/api/portfolio/reviews/pending')];
-    if (state.user?.role === 'admin') reqs.push(apiFetch('/api/admin/isin-links/pending'));
-    const [txRes, isinRes] = await Promise.all(reqs);
-    reviewQueue = txRes?.ok ? await txRes.json() : [];
-    isinLinkQueue = isinRes?.ok ? await isinRes.json() : [];
-    const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
-    const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + subIsinCount;
-    updateHitlTreeBadges(activeCount || reviewQueue.length);
-    renderHitlHubSections();
+    isHitlLoading = true;
+    const txBox = document.getElementById('hitlTxReviewSection');
+    if (txBox && reviewQueue.length === 0 && isinLinkQueue.length === 0) {
+        showBoxSpinner(txBox, 'Loading pending reviews and multi-scheme ISINs...');
+    }
+    try {
+        const reqs = [apiFetch('/api/portfolio/reviews/pending')];
+        if (state.user?.role === 'admin') reqs.push(apiFetch('/api/admin/isin-links/pending'));
+        const [txRes, isinRes] = await Promise.all(reqs);
+        reviewQueue = txRes?.ok ? await txRes.json() : [];
+        isinLinkQueue = isinRes?.ok ? await isinRes.json() : [];
+        const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
+        const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + subIsinCount;
+        updateHitlTreeBadges(activeCount || reviewQueue.length);
+    } finally {
+        isHitlLoading = false;
+        renderHitlHubSections();
+    }
     return reviewQueue;
 }
 
@@ -153,7 +163,8 @@ function renderHitlHubSections() {
         };
         const orderHelper = `<div class="rounded-xl bg-blue-950/25 border border-blue-500/25 px-3 py-2 text-[11px] text-slate-300"><b class="text-blue-300">How Lookup Order Works:</b> <span class="font-semibold text-slate-100">1st (Current / Primary)</span> is checked first for current and recent NAVs. <span class="font-semibold text-slate-100">2nd, 3rd, etc. (Older Fallback)</span> are predecessor codes stitched chronologically behind it for older history—use <b>▲ / ▼</b> to adjust the order.</div>`;
         const aiToolbar = `<div class="flex flex-wrap items-center justify-between gap-2 bg-bg/80 border border-purple-500/30 rounded-xl p-2.5 text-xs"><span class="text-slate-300">✨ Gemini AI Disambiguation (public AMFI metadata only)</span><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-white">1-Click Fetch All Hints (${isinLinkQueue.length})</button>${highConfCount > 0 ? `<button type="button" onclick="approveAllHighConfidenceIsinHints()" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">✓ Approve High-Confidence (${highConfCount})</button>` : ''}<button type="button" onclick="copyGeminiPromptForIsins()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Copy Prompt</button><button type="button" onclick="promptPasteGeminiHints()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Paste JSON</button></div></div>`;
-        const otherDrawer = otherGroups.length ? `<details ${unsubscribedIsinDrawerOpen ? 'open' : ''} ontoggle="setUnsubscribedIsinDrawerOpen(this.open)" class="pt-1"><summary class="cursor-pointer text-xs font-bold text-indigo-300 hover:text-indigo-200 select-none">Other Unsubscribed AMFI Multi-Scheme ISINs (${otherGroups.length}) — click to expand</summary><div class="mt-2 space-y-2.5">${otherGroups.map(renderIsinCard).join('')}</div></details>` : '';
+        const otherBody = unsubscribedIsinDrawerOpen ? otherGroups.map(renderIsinCard).join('') : '';
+        const otherDrawer = otherGroups.length ? `<details ${unsubscribedIsinDrawerOpen ? 'open' : ''} ontoggle="setUnsubscribedIsinDrawerOpen(this.open)" class="pt-1"><summary class="cursor-pointer text-xs font-bold text-indigo-300 hover:text-indigo-200 select-none">Other Unsubscribed AMFI Multi-Scheme ISINs (${otherGroups.length}) — click to expand</summary><div id="unsubIsinDrawerBody" class="mt-2 space-y-2.5">${otherBody}</div></details>` : '';
         isinBox.innerHTML = !showIsin ? '' : `${aiToolbar}${orderHelper}${subGroups.length ? `<div class="text-xs font-bold text-emerald-300">Subscribed by Active Portfolios (${subGroups.length})</div>${subGroups.map(renderIsinCard).join('')}` : ''}${otherDrawer}`;
     }
 }
@@ -167,7 +178,10 @@ export async function submitHitlResolution(txId, action) {
 }
 
 export function setUnsubscribedIsinDrawerOpen(isOpen) {
-    unsubscribedIsinDrawerOpen = Boolean(isOpen);
+    const next = Boolean(isOpen);
+    if (unsubscribedIsinDrawerOpen === next) return;
+    unsubscribedIsinDrawerOpen = next;
+    renderHitlHubSections();
 }
 
 export function moveIsinCandidateRow(isin, btnEl, delta) {

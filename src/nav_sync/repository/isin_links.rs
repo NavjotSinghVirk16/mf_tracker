@@ -84,6 +84,10 @@ pub fn evaluate_isin_links_for_set(conn: &mut Connection, isins: &BTreeSet<Strin
                 }
             }
         }
+        let prev_hint: String = tx.query_row(
+            "SELECT ai_hint_json FROM scheme_isin_links WHERE isin = ?1 AND status = 'pending_review' AND ai_hint_json != '' LIMIT 1",
+            params![isin], |r| r.get(0),
+        ).unwrap_or_default();
         let _ = tx.execute("DELETE FROM scheme_isin_links WHERE isin = ?1 AND status = 'pending_review'", params![isin]);
         if non_overlapping {
             for (idx, r) in rows.iter().rev().enumerate() {
@@ -96,8 +100,8 @@ pub fn evaluate_isin_links_for_set(conn: &mut Connection, isins: &BTreeSet<Strin
             flagged += 1;
             for (idx, r) in rows.iter().rev().enumerate() {
                 tx.execute(
-                    "INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, confirmed_by, updated_at) VALUES (?1, ?2, ?3, 'pending_review', ?4, '', datetime('now'))",
-                    params![isin, r.0, idx as i64, reason],
+                    "INSERT INTO scheme_isin_links (isin, scheme_code, priority, status, reason, ai_hint_json, confirmed_by, updated_at) VALUES (?1, ?2, ?3, 'pending_review', ?4, ?5, '', datetime('now'))",
+                    params![isin, r.0, idx as i64, reason, prev_hint],
                 )?;
             }
         }
@@ -107,36 +111,44 @@ pub fn evaluate_isin_links_for_set(conn: &mut Connection, isins: &BTreeSet<Strin
 }
 
 pub fn list_pending_isin_links(conn: &Connection, sub_counts: &std::collections::HashMap<String, usize>) -> std::result::Result<Vec<PendingIsinLinkGroupDto>, String> {
-    let mut isin_st = conn.prepare("SELECT DISTINCT isin FROM scheme_isin_links WHERE status = 'pending_review' ORDER BY isin ASC").map_err(|e| e.to_string())?;
-    let isins: Vec<String> = isin_st.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
-    let mut cand_st = conn.prepare(
-        "SELECT s.scheme_code, s.scheme_name, s.amc_name, s.plan, s.option, s.category, s.raw_category, s.raw_json,
-                s.isin_growth, s.isin_reinv, s.status, l.status, l.priority, l.reason, l.ai_hint_json,
-                (SELECT MIN(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
-                (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code),
-                (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code ORDER BY nav_date DESC LIMIT 1),
-                (SELECT COUNT(*) FROM nav_history WHERE scheme_code = s.scheme_code)
-         FROM scheme_isin_links l JOIN schemes s ON s.scheme_code = l.scheme_code
-         WHERE l.isin = ?1 ORDER BY l.priority ASC, s.scheme_code DESC"
+    let mut st = conn.prepare(
+        "WITH pending AS (
+            SELECT isin, scheme_code, status, priority, reason, ai_hint_json
+            FROM scheme_isin_links WHERE status = 'pending_review'
+         ), stats AS (
+            SELECT h.scheme_code, MIN(h.nav_date) AS min_d, MAX(h.nav_date) AS max_d, COUNT(*) AS cnt
+            FROM nav_history h WHERE h.scheme_code IN (SELECT scheme_code FROM pending) GROUP BY h.scheme_code
+         )
+         SELECT p.isin, s.scheme_code, s.scheme_name, s.amc_name, s.plan, s.option, s.category, s.raw_category, s.raw_json,
+                s.isin_growth, s.isin_reinv, s.status, p.status, p.priority, p.reason, p.ai_hint_json,
+                st.min_d, st.max_d,
+                (SELECT nav FROM nav_history WHERE scheme_code = s.scheme_code AND nav_date = st.max_d LIMIT 1),
+                COALESCE(st.cnt, 0)
+         FROM pending p JOIN schemes s ON s.scheme_code = p.scheme_code LEFT JOIN stats st ON st.scheme_code = s.scheme_code
+         ORDER BY p.isin ASC, p.priority ASC, s.scheme_code DESC"
     ).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    for isin in isins {
-        let mut raw_hint = String::new();
-        let cands: Vec<IsinLinkCandidateDto> = cand_st.query_map(params![isin], |r| {
-            let h: String = r.get(14)?;
-            if !h.trim().is_empty() && raw_hint.is_empty() { raw_hint = h; }
-            Ok(IsinLinkCandidateDto {
-                scheme_code: r.get(0)?, scheme_name: r.get(1)?, amc_name: r.get(2)?, plan: r.get(3)?, option: r.get(4)?,
-                category: r.get(5)?, raw_category: r.get(6)?, raw_json: r.get(7)?, isin_growth: r.get(8)?,
-                isin_reinv: r.get(9)?, scheme_status: r.get(10)?, link_status: r.get(11)?, priority: r.get(12)?,
-                reason: r.get(13)?, min_nav_date: r.get(15)?, max_nav_date: r.get(16)?, latest_nav: r.get(17)?, nav_rows: r.get(18)?,
-            })
-        }).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
-        let reason = cands.first().map(|c| c.reason.clone()).unwrap_or_default();
+    let mut grouped: std::collections::BTreeMap<String, (String, String, Vec<IsinLinkCandidateDto>)> = std::collections::BTreeMap::new();
+    let rows = st.query_map([], |r| {
+        let isin: String = r.get(0)?;
+        let h: String = r.get(15)?;
+        let cand = IsinLinkCandidateDto {
+            scheme_code: r.get(1)?, scheme_name: r.get(2)?, amc_name: r.get(3)?, plan: r.get(4)?, option: r.get(5)?,
+            category: r.get(6)?, raw_category: r.get(7)?, raw_json: r.get(8)?, isin_growth: r.get(9)?,
+            isin_reinv: r.get(10)?, scheme_status: r.get(11)?, link_status: r.get(12)?, priority: r.get(13)?,
+            reason: r.get(14)?, min_nav_date: r.get(16)?, max_nav_date: r.get(17)?, latest_nav: r.get(18)?, nav_rows: r.get(19)?,
+        };
+        Ok((isin, h, cand))
+    }).map_err(|e| e.to_string())?;
+    for (isin, h, cand) in rows.flatten() {
+        let entry = grouped.entry(isin).or_insert_with(|| (cand.reason.clone(), String::new(), Vec::new()));
+        if !h.trim().is_empty() && entry.1.is_empty() { entry.1 = h; }
+        entry.2.push(cand);
+    }
+    let mut out: Vec<PendingIsinLinkGroupDto> = grouped.into_iter().map(|(isin, (reason, raw_hint, candidates))| {
         let subscriber_count = *sub_counts.get(&isin).unwrap_or(&0);
         let ai_hint = serde_json::from_str::<IsinAiHint>(&raw_hint).ok();
-        out.push(PendingIsinLinkGroupDto { isin, reason, subscriber_count, ai_hint, candidates: cands });
-    }
+        PendingIsinLinkGroupDto { isin, reason, subscriber_count, ai_hint, candidates }
+    }).collect();
     out.sort_by(|a, b| b.subscriber_count.cmp(&a.subscriber_count).then_with(|| a.isin.cmp(&b.isin)));
     Ok(out)
 }
