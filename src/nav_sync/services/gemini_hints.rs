@@ -60,7 +60,7 @@ pub async fn fetch_gemini_isin_hints(cfg: &NavSyncConfig, groups: &[PendingIsinL
         return Err("Gemini API key is not configured (set NAV_GEMINI_API_KEY in .env or Settings -> Configs).".into());
     }
     if groups.is_empty() { return Ok(HashMap::new()); }
-    let model = if cfg.gemini_model.trim().is_empty() { "gemini-2.5-flash" } else { cfg.gemini_model.trim() };
+    let model = if cfg.gemini_model.trim().is_empty() { "gemini-3.5-flash-lite" } else { cfg.gemini_model.trim() };
     let host = concat!("generativelanguage", ".", "googleapis", ".", "com");
     let url = format!("{}{}{}/v1beta/models/{}:generateContent", "https:", "//", host, model);
     let body = serde_json::json!({

@@ -145,7 +145,7 @@ function renderHitlHubSections() {
             const isChecked = (c, idx) => recCodes.size > 0 ? recCodes.has(c.scheme_code) : idx === 0;
             return `<div class="bg-bg border ${g.subscriber_count > 0 ? 'border-emerald-500/50' : 'border-indigo-500/40'} rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="font-mono font-bold text-slate-100">ISIN: ${escHtml(g.isin)}</span>${g.subscriber_count > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">★ ${g.subscriber_count} Active Portfolio(s)</span>` : ''}</div><div class="flex items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('${escHtml(g.isin)}')" class="px-2 py-0.5 rounded bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-[10px] font-semibold">✨ Hint</button><span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px] font-mono">${escHtml(g.reason)}</span></div></div>${renderHintBox(g.ai_hint)}<div class="space-y-1.5">${g.candidates.map((c, idx) => `<label class="flex items-start gap-2 p-2 rounded-xl bg-card border border-border text-[11px]"><input type="checkbox" name="isinCode_${escHtml(g.isin)}" value="${c.scheme_code}" ${isChecked(c, idx) ? 'checked' : ''} class="mt-0.5" /><div class="flex-1 min-w-0"><div><b>${c.scheme_code}</b> — ${escHtml(c.scheme_name)} <span class="text-slate-400">(${escHtml(c.scheme_status)} • ${escHtml(c.min_nav_date || '?')} → ${escHtml(c.max_nav_date || '?')} • NAV ₹${(c.latest_nav || 0).toFixed(2)})</span></div>${formatAmfiHintsHtml(c)}</div></label>`).join('')}</div><div class="flex flex-wrap gap-1.5"><button type="button" onclick="toggleSelectAllIsinCodes('${escHtml(g.isin)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-border text-slate-200 font-semibold">Select All / Both</button><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'single')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Use Top Selected Only</button><button type="button" onclick="submitIsinLinkResolution('${escHtml(g.isin)}', 'stitch')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Stitch Selected Order</button></div></div>`;
         };
-        const aiToolbar = `<div class="flex flex-wrap items-center justify-between gap-2 bg-bg/80 border border-purple-500/30 rounded-xl p-2.5 text-xs"><span class="text-slate-300">✨ Gemini AI Disambiguation (public AMFI metadata only)</span><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-white">1-Click Fetch Hints (Subscribed)</button><button type="button" onclick="copyGeminiPromptForIsins()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Copy Prompt</button><button type="button" onclick="promptPasteGeminiHints()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Paste JSON</button></div></div>`;
+        const aiToolbar = `<div class="flex flex-wrap items-center justify-between gap-2 bg-bg/80 border border-purple-500/30 rounded-xl p-2.5 text-xs"><span class="text-slate-300">✨ Gemini AI Disambiguation (public AMFI metadata only)</span><div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="generateGeminiIsinHints('')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-white">1-Click Fetch All Hints (${isinLinkQueue.length})</button><button type="button" onclick="copyGeminiPromptForIsins()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Copy Prompt</button><button type="button" onclick="promptPasteGeminiHints()" class="px-2.5 py-1 rounded-lg bg-card hover:bg-cardHover border border-border text-slate-200">Paste JSON</button></div></div>`;
         const otherDrawer = otherGroups.length ? `<details class="pt-1"><summary class="cursor-pointer text-xs font-bold text-indigo-300 hover:text-indigo-200 select-none">Other Unsubscribed AMFI Multi-Scheme ISINs (${otherGroups.length}) — click to expand</summary><div class="mt-2 space-y-2.5">${otherGroups.map(renderIsinCard).join('')}</div></details>` : '';
         isinBox.innerHTML = !showIsin ? '' : `${aiToolbar}${subGroups.length ? `<div class="text-xs font-bold text-emerald-300">Subscribed by Active Portfolios (${subGroups.length})</div>${subGroups.map(renderIsinCard).join('')}` : ''}${otherDrawer}`;
     }
@@ -166,13 +166,17 @@ export function toggleSelectAllIsinCodes(isin) {
 }
 
 export async function generateGeminiIsinHints(isin = '') {
-    showAppToast('Requesting Gemini disambiguation hints...', 'info');
+    showAppToast(isin ? `Requesting Gemini hint for ${isin}...` : 'Fetching Gemini hints for all pending ISINs...', 'info');
     const res = await apiFetch('/api/admin/isin-links/ai-hints', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isin: isin || null, include_unsubscribed: Boolean(isin) }),
+        body: JSON.stringify({ isin: isin || null, force_refresh: Boolean(isin) }),
     });
     const d = await res.json().catch(() => ({}));
-    if (!res.ok) { showAppToast(d.error || 'Failed generating Gemini hints', 'warn'); return; }
+    if (!res.ok) {
+        console.error('[GeminiHints]', d.error || res.statusText);
+        showAppToast(d.error || 'Failed generating Gemini hints', 'warn');
+        return;
+    }
     showAppToast(d.message || 'Gemini hints updated.', 'success');
     await refreshHitlHub();
 }

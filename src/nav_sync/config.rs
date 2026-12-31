@@ -55,7 +55,7 @@ impl Default for NavSyncConfig {
             sse_keepalive_secs: 25,
             isin_stitch_max_nav_jump_ratio: 2.0,
             gemini_api_key: String::new(),
-            gemini_model: "gemini-2.5-flash".to_string(),
+            gemini_model: "gemini-3.5-flash-lite".to_string(),
             gemini_auto_hint_subscribed: false,
         }
     }

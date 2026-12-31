@@ -21,6 +21,6 @@
   "sse_keepalive_secs": 25,
   "isin_stitch_max_nav_jump_ratio": 2.0,
   "gemini_api_key": "",
-  "gemini_model": "gemini-2.5-flash",
+  "gemini_model": "gemini-3.5-flash-lite",
   "gemini_auto_hint_subscribed": false
 }

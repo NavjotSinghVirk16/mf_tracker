@@ -71,7 +71,7 @@ pub struct GenerateAiHintsParams {
     #[serde(default)]
     pub isin: Option<String>,
     #[serde(default)]
-    pub include_unsubscribed: bool,
+    pub force_refresh: bool,
 }
 
 pub async fn generate_isin_ai_hints_handler(
@@ -90,22 +90,25 @@ pub async fn generate_isin_ai_hints_handler(
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     if let Some(target) = params.isin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         groups.retain(|g| g.isin.eq_ignore_ascii_case(target));
-    } else if !params.include_unsubscribed {
-        groups.retain(|g| g.subscriber_count > 0);
+    } else if !params.force_refresh {
+        groups.retain(|g| g.ai_hint.is_none());
     }
-    groups.truncate(25);
     if groups.is_empty() {
-        return Ok(Json(serde_json::json!({ "updated": 0, "message": "No matching subscribed pending ISINs need hints." })));
+        return Ok(Json(serde_json::json!({ "updated": 0, "message": "All pending ISINs already have Gemini hints." })));
     }
-    let hints = crate::nav_sync::services::gemini_hints::fetch_gemini_isin_hints(&cfg, &groups).await
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    let nav_db2 = state.nav_db.clone();
-    let saved = tokio::task::spawn_blocking(move || -> Result<usize, String> {
-        let mut n = nav_db2.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
-        crate::nav_sync::repository::isin_links::save_isin_ai_hints(&mut n, &hints)
-    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
-      .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
-    Ok(Json(serde_json::json!({ "updated": saved, "message": format!("Generated Gemini hints for {saved} ISIN(s).") })))
+    let mut total_saved = 0usize;
+    for chunk in groups.chunks(60) {
+        let hints = crate::nav_sync::services::gemini_hints::fetch_gemini_isin_hints(&cfg, chunk).await
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+        let db_ref = state.nav_db.clone();
+        let saved = tokio::task::spawn_blocking(move || -> Result<usize, String> {
+            let mut n = db_ref.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+            crate::nav_sync::repository::isin_links::save_isin_ai_hints(&mut n, &hints)
+        }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+          .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
+        total_saved += saved;
+    }
+    Ok(Json(serde_json::json!({ "updated": total_saved, "message": format!("Generated Gemini hints for {total_saved} ISIN(s).") })))
 }
 
 #[derive(serde::Deserialize)]
