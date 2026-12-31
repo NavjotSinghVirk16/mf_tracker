@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     db_salt_hex        TEXT NOT NULL,
     portfolio_key_hex  TEXT NOT NULL DEFAULT '',
     hitl_reversal_level TEXT NOT NULL DEFAULT 'always',
+    gemini_api_key     TEXT NOT NULL DEFAULT '',
+    ai_features_json   TEXT NOT NULL DEFAULT '{}',
     created_at         TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );

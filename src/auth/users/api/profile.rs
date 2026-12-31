@@ -13,6 +13,19 @@ pub struct UpdateProfileRequest {
     pub live_updates_enabled: Option<bool>,
     #[serde(default)]
     pub hitl_reversal_level: Option<String>,
+    #[serde(default)]
+    pub gemini_api_key: Option<String>,
+    #[serde(default)]
+    pub clear_gemini_api_key: bool,
+    #[serde(default)]
+    pub ai_features: Option<crate::auth::users::repository::users::AiFeaturePrefs>,
+}
+
+#[derive(serde::Serialize)]
+pub struct UserProfileResponse {
+    #[serde(flatten)]
+    pub profile: UserProfile,
+    pub ai_status: Option<crate::state::AiStatusInfo>,
 }
 
 #[derive(Deserialize)]
@@ -21,24 +34,26 @@ pub struct ChangePasswordRequest { pub current_password: String, pub new_passwor
 #[derive(Deserialize)]
 pub struct DeleteOwnAccountRequest { pub password: String }
 
-pub async fn get_profile(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<UserProfile>, (StatusCode, Json<ErrorResponse>)> {
+pub async fn get_profile(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<UserProfileResponse>, (StatusCode, Json<ErrorResponse>)> {
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
     let profile = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
         let aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         get_user_profile(&aconn, &uid)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    Ok(Json(profile))
+    let ai_status = state.ai_provider.as_ref().map(|ai| ai.status_for_user(&state, &auth.user_id));
+    Ok(Json(UserProfileResponse { profile, ai_status }))
 }
 
-pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<UpdateProfileRequest>) -> Result<Json<UserProfile>, (StatusCode, Json<ErrorResponse>)> {
+pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<UpdateProfileRequest>) -> Result<Json<UserProfileResponse>, (StatusCode, Json<ErrorResponse>)> {
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
-    let updated = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
+    let profile = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
-        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled, p.hitl_reversal_level.as_deref())
+        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled, p.hitl_reversal_level.as_deref(), p.gemini_api_key.as_deref(), p.clear_gemini_api_key, p.ai_features.as_ref())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    Ok(Json(updated))
+    let ai_status = state.ai_provider.as_ref().map(|ai| ai.status_for_user(&state, &auth.user_id));
+    Ok(Json(UserProfileResponse { profile, ai_status }))
 }
 
 pub async fn change_password(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<ChangePasswordRequest>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {

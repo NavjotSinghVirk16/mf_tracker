@@ -6,8 +6,12 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
 pub fn list_all_users(conn: &Connection) -> Result<Vec<UserProfile>, String> {
-    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |r| Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, created_at: r.get(6)?, updated_at: r.get(7)? })).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, gemini_api_key, ai_features_json, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| {
+        let rk: String = r.get(6)?;
+        let ra: String = r.get(7)?;
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, has_gemini_api_key: !rk.trim().is_empty(), ai_features: serde_json::from_str(&ra).unwrap_or_default(), created_at: r.get(8)?, updated_at: r.get(9)? })
+    }).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 

@@ -26,6 +26,11 @@ impl IdentityProvider for SqliteIdentityProvider {
             .unwrap_or_else(|| crate::auth::config::AuthModuleConfig::load().default_hitl_reversal_level)
     }
 
+    fn get_user_gemini_key(&self, user_id: &str) -> Option<String> {
+        let c = self.auth_db.lock().ok()?;
+        crate::auth::users::repository::users::get_user_gemini_api_key(&c, user_id)
+    }
+
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool {
         let Ok(c) = self.auth_db.lock() else { return false };
         let live_on = get_user_profile(&c, listener_user_id)
