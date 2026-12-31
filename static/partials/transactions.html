@@ -21,9 +21,9 @@
                 <button type="button" onclick="setTxPeriod('3650')" data-days="3650" class="tx-day-btn px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-white">10Y</button>
                 <button type="button" onclick="setTxPeriod('0')" data-days="0" class="tx-day-btn px-1.5 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-white">ALL</button>
             </div>
-            <input id="txFromDate" type="date" onchange="loadTransactionsExplorer()" title="From Date"
+            <input id="txFromDate" type="date" min="1970-01-01" onchange="loadTransactionsExplorer()" title="From Date" style="color-scheme: dark;"
                 class="px-1.5 py-0.5 rounded-lg bg-bg border border-border text-[11px] text-slate-200 focus:outline-none focus:border-blue-500 shrink-0" />
-            <input id="txToDate" type="date" onchange="loadTransactionsExplorer()" title="To Date"
+            <input id="txToDate" type="date" min="1970-01-01" onchange="loadTransactionsExplorer()" title="To Date" style="color-scheme: dark;"
                 class="px-1.5 py-0.5 rounded-lg bg-bg border border-border text-[11px] text-slate-200 focus:outline-none focus:border-blue-500 shrink-0" />
         </div>
     </div>
@@ -83,7 +83,7 @@
                 <div><label class="block text-slate-400 mb-1">ISIN *</label><input id="txInIsin" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border uppercase" /></div>
                 <div><label class="block text-slate-400 mb-1">Folio Number *</label><input id="txInFolio" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
                 <div><label class="block text-slate-400 mb-1">AMC Name</label><input id="txInAmc" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
-                <div><label class="block text-slate-400 mb-1">Date *</label><input id="txInDate" type="date" required class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border" /></div>
+                <div><label class="block text-slate-400 mb-1">Date *</label><input id="txInDate" type="date" min="1970-01-01" required style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border text-slate-100 focus:outline-none focus:border-blue-500" /></div>
                 <div><label class="block text-slate-400 mb-1">Type *</label>
                     <select id="txInType" style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border">
                         <option>Purchase</option><option>SIP</option><option>Redemption</option><option>Switch-In</option><option>Switch-Out</option><option>DIVIDEND</option><option>Reversal</option>

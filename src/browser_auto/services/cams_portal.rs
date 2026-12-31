@@ -28,16 +28,40 @@ pub struct CamsPortalResponse {
     pub email: String,
     pub message: String,
 }
+fn parse_cas_req_date(raw: &str, label: &str) -> Result<chrono::NaiveDate, String> {
+    let s = raw.trim();
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .or_else(|_| chrono::NaiveDate::parse_from_str(s, "%d-%b-%Y"))
+        .map_err(|_| format!("Invalid {label} '{s}': expected YYYY-MM-DD or DD-MMM-YYYY"))
+}
+
 pub async fn submit_cams_portal_form(cfg: &BrowserAutoConfig, req: &CamsPortalRequest) -> Result<CamsPortalResponse, String> {
     let today = crate::utils::today_configured_tz();
-    let default_from = (today - chrono::Duration::days(cfg.lookback_days.max(1))).format("%d-%b-%Y").to_string();
-    let default_to = today.format("%d-%b-%Y").to_string();
+    let min_from = chrono::NaiveDate::parse_from_str(cfg.min_from_date.trim(), "%Y-%m-%d")
+        .unwrap_or_else(|_| chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap());
+    let from_d = match req.from_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => parse_cas_req_date(s, "From Date")?,
+        None => today - chrono::Duration::days(cfg.lookback_days.max(1)),
+    };
+    let to_d = match req.to_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => parse_cas_req_date(s, "To Date")?,
+        None => today,
+    };
+    if from_d < min_from {
+        return Err(format!("From Date ({from_d}) cannot be earlier than {}.", min_from.format("%Y-%m-%d")));
+    }
+    if to_d > today {
+        return Err(format!("To Date ({to_d}) cannot be after today ({}).", today.format("%Y-%m-%d")));
+    }
+    if from_d > to_d {
+        return Err(format!("From Date ({from_d}) cannot be after To Date ({to_d})."));
+    }
     let resolved = CamsPortalRequest {
         email: req.email.trim().to_string(),
         pan: req.pan.trim().to_uppercase(),
         pdf_password: req.pdf_password.trim().to_string(),
-        from_date: Some(req.from_date.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_from).to_string()),
-        to_date: Some(req.to_date.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_to).to_string()),
+        from_date: Some(from_d.format("%d-%b-%Y").to_string()),
+        to_date: Some(to_d.format("%d-%b-%Y").to_string()),
         dry_run: Some(req.dry_run.unwrap_or(cfg.dry_run)),
     };
     if resolved.email.is_empty() || resolved.pan.len() != 10 || resolved.pdf_password.is_empty() {

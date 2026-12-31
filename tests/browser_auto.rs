@@ -81,6 +81,16 @@ async fn test_browser_driver_validation_and_cdp_endpoint_discovery() {
     let err_pan = submit_cams_portal_form(&missing_bin_cfg, &bad_req).await.err().unwrap();
     assert!(err_pan.contains("10-character PAN"));
 
+    let mut date_req = bad_req.clone();
+    date_req.pan = "ABCDE1234F".into();
+    date_req.from_date = Some("1969-12-31".into());
+    assert!(submit_cams_portal_form(&missing_bin_cfg, &date_req).await.err().unwrap().contains("1970-01-01"));
+    date_req.from_date = Some("2025-05-01".into());
+    date_req.to_date = Some("2025-04-01".into());
+    assert!(submit_cams_portal_form(&missing_bin_cfg, &date_req).await.err().unwrap().contains("cannot be after To Date"));
+    date_req.to_date = Some("2099-01-01".into());
+    assert!(submit_cams_portal_form(&missing_bin_cfg, &date_req).await.err().unwrap().contains("cannot be after today"));
+
     use chrono::{TimeZone, Utc};
     use chrono_tz::Asia::Kolkata;
     use mf_tracker::browser_auto::{BrowserScheduleRecord, is_schedule_due_at};

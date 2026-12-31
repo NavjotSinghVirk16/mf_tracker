@@ -1,4 +1,4 @@
-import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal } from '../core/index.js';
+import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal, localTodayIso, syncDatePickerBounds } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from '../core/index.js';
@@ -10,6 +10,7 @@ let hasSavedImapAppPassword = false;
 let portalBackendAvailable = false;
 let lastNonZeroReqDays = 7;
 let rememberedAutoGenOn = false;
+let imapDrawerExpanded = false;
 
 function isImapReady() {
     const email = (document.getElementById('camsImapUser')?.value || '').trim();
@@ -165,12 +166,38 @@ export function syncCamsAutoBadge(explicitAutoGen) {
     }
 }
 
-export function toggleCamsAutomationDrawer() {
+function applyImapDrawerState() {
     const drawer = document.getElementById('camsAutomationDrawer');
     const chev = document.getElementById('camsDrawerChevron');
-    if (!drawer) return;
-    const open = drawer.classList.toggle('hidden') === false;
-    if (chev) chev.textContent = open ? '▲' : '▼';
+    if (drawer) drawer.classList.toggle('hidden', !imapDrawerExpanded);
+    if (chev) chev.textContent = imapDrawerExpanded ? '▲' : '▼';
+}
+
+export function toggleCamsAutomationDrawer() {
+    imapDrawerExpanded = !imapDrawerExpanded;
+    applyImapDrawerState();
+}
+
+export function validateCamsReqDates() {
+    const fromEl = document.getElementById('camsReqFromDate');
+    const toEl = document.getElementById('camsReqToDate');
+    const errEl = document.getElementById('camsReqDateErr');
+    const today = localTodayIso();
+    if (fromEl) { fromEl.min = '1970-01-01'; fromEl.max = (toEl?.value && toEl.value <= today) ? toEl.value : today; }
+    if (toEl) { toEl.min = (fromEl?.value && fromEl.value >= '1970-01-01') ? fromEl.value : '1970-01-01'; toEl.max = today; }
+    const fVal = (fromEl?.value || '').trim();
+    const tVal = (toEl?.value || '').trim();
+    let msg = '';
+    if (fVal && fVal < '1970-01-01') msg = 'From Date cannot be earlier than 1970-01-01.';
+    else if (fVal && fVal > today) msg = `From Date cannot be after today (${today}).`;
+    else if (tVal && tVal < '1970-01-01') msg = 'To Date cannot be earlier than 1970-01-01.';
+    else if (tVal && tVal > today) msg = `To Date cannot be after today (${today}).`;
+    else if (fVal && tVal && fVal > tVal) msg = 'From Date cannot be after To Date.';
+    if (errEl) {
+        errEl.textContent = msg;
+        errEl.classList.toggle('hidden', !msg);
+    }
+    return !msg;
 }
 
 export async function loadCamsAutoSettings() {
@@ -193,6 +220,9 @@ export async function loadCamsAutoSettings() {
     const autoAllowed = Boolean(d.server_auto_enabled);
     portalBackendAvailable = Boolean(browserSt.enabled);
     const reqEnabled = portalBackendAvailable;
+    syncDatePickerBounds();
+    validateCamsReqDates();
+    document.getElementById('camsManualReqFrame')?.classList.toggle('hidden', !reqEnabled);
     document.getElementById('btnRequestCamsCas')?.classList.toggle('hidden', !reqEnabled);
     document.getElementById('camsPortalUnavailTag')?.classList.toggle('hidden', reqEnabled);
     document.getElementById('pipeStepRequestCard')?.classList.toggle('hidden', !reqEnabled);
@@ -229,11 +259,7 @@ export async function loadCamsAutoSettings() {
     hasSavedImapAppPassword = Boolean(d.has_imap_app_password);
     const sumTag = document.getElementById('camsImapSummaryTag');
     if (sumTag) sumTag.textContent = hasSavedImapAppPassword ? `(${hostVal || 'Configured'})` : '(Setup required)';
-    if (!hasSavedImapAppPassword) {
-        document.getElementById('camsAutomationDrawer')?.classList.remove('hidden');
-        const chev = document.getElementById('camsDrawerChevron');
-        if (chev) chev.textContent = '▲';
-    }
+    applyImapDrawerState();
     syncProviderUi(matchedKey);
     syncCamsAutoBadge();
     document.getElementById('camsImapMailbox').value = d.imap_mailbox || '';
@@ -353,6 +379,15 @@ export async function triggerCamsCasRequest() {
     const email = document.getElementById('camsImapUser').value.trim();
     const pan = document.getElementById('camsPanInput').value.trim().toUpperCase();
     const pdf_password = document.getElementById('camsPdfPwd').value.trim();
+    const from_date = (document.getElementById('camsReqFromDate')?.value || '').trim() || null;
+    const to_date = (document.getElementById('camsReqToDate')?.value || '').trim() || null;
+    const dry_run = Boolean(document.getElementById('camsReqDryRun')?.checked);
+    if (!validateCamsReqDates()) {
+        box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
+        box.textContent = document.getElementById('camsReqDateErr')?.textContent || 'Please fix the CAS statement date range.';
+        box.classList.remove('hidden');
+        return;
+    }
     if (!isImapReady()) {
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = 'Please configure and save your IMAP Server & App Password first so CAS statements can be received.';
@@ -365,13 +400,13 @@ export async function triggerCamsCasRequest() {
         box.classList.remove('hidden');
         return;
     }
-    setButtonBusy(btn, true, 'Requesting CAS...', 'Request New CAS');
-    showBoxSpinner(box, 'Submitting Detailed CAS request on CAMS portal...');
+    setButtonBusy(btn, true, dry_run ? 'Running Dry Run...' : 'Requesting CAS...', 'Request New CAS');
+    showBoxSpinner(box, dry_run ? 'Running CAMS portal dry run (screenshot only)...' : 'Submitting Detailed CAS request on CAMS portal...');
     try {
         if (email) await persistCamsSettingsFromForm();
         const res = await apiFetch('/api/browser/cams-cas-request', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, pan, pdf_password }),
+            body: JSON.stringify({ email, pan, pdf_password, from_date, to_date, dry_run }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `CAS request failed (HTTP ${res.status})`);

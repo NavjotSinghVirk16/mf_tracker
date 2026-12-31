@@ -99,6 +99,18 @@
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0"><input id="camsReqIntervalDays" type="number" min="0" max="365" value="0" oninput="syncCamsAutoBadge()" class="w-16 px-2 py-1 rounded-xl bg-card border border-border text-center font-semibold" /><span class="text-slate-400 text-[11px]">days</span></div>
                     </div>
+                    <div id="camsManualReqFrame" class="hidden rounded-xl bg-card/85 border border-indigo-500/35 p-3 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-[11px] font-semibold text-indigo-300">Manual CAS Statement Period</span>
+                            <label class="inline-flex items-center gap-2 cursor-pointer select-none" title="Fill CAMS portal and save screenshot without submitting"><span class="relative inline-flex items-center"><input id="camsReqDryRun" type="checkbox" class="sr-only peer" /><span class="w-8 h-4 bg-slate-700 peer-checked:bg-amber-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span><span class="text-[11px] text-slate-300">Dry Run</span></label>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div><label class="block text-slate-400 mb-1">From Date <span class="text-[10px] text-slate-500">(optional)</span></label><input id="camsReqFromDate" type="date" min="1970-01-01" oninput="validateCamsReqDates()" onchange="validateCamsReqDates()" style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-indigo-500" /></div>
+                            <div><label class="block text-slate-400 mb-1">To Date <span class="text-[10px] text-slate-500">(defaults today)</span></label><input id="camsReqToDate" type="date" min="1970-01-01" oninput="validateCamsReqDates()" onchange="validateCamsReqDates()" style="color-scheme: dark;" class="w-full px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-indigo-500" /></div>
+                        </div>
+                        <div id="camsReqDateErr" class="hidden text-[11px] text-rose-400"></div>
+                        <button type="button" id="btnRequestCamsCas" onclick="triggerCamsCasRequest()" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-xs text-white shadow-md shadow-indigo-950/40 transition">Request New CAS</button>
+                    </div>
                 </div>
                  <div class="rounded-2xl bg-bg/90 border border-blue-500/35 overflow-hidden">
                     <button type="button" id="btnToggleCamsDrawer" onclick="toggleCamsAutomationDrawer()" class="w-full px-3.5 py-2.5 hover:bg-cardHover/60 flex items-center justify-between gap-2 text-left transition">
@@ -123,9 +135,6 @@
         <div class="space-y-2 pt-2">
             <div id="camsAutoStatusBox" class="hidden rounded-xl p-2.5 text-xs border"></div>
             <div class="flex flex-col sm:flex-row gap-2">
-                <button type="button" id="btnRequestCamsCas" onclick="triggerCamsCasRequest()"
-                    class="hidden flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white shadow-md shadow-indigo-950/40 transition">Request
-                    New CAS</button>
                 <button type="button" id="btnSyncCamsNow" onclick="triggerCamsInboxSyncNow()"
                     class="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-sm text-white shadow-md shadow-blue-950/40 transition">Save
                     &amp; Sync Inbox Now</button>

@@ -106,6 +106,8 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
     };
     const mkEl = (extra = {}) => ({ value: '', textContent: '', innerHTML: '', className: '', checked: false, dataset: {}, classList: mkClasses(['hidden']), ...extra });
     const els = new Map([
+        ['camsManualReqFrame', mkEl()], ['camsReqFromDate', mkEl({ value: '2024-04-01' })], ['camsReqToDate', mkEl({ value: '2025-03-31' })],
+        ['camsReqDryRun', mkEl({ checked: true })], ['camsReqDateErr', mkEl()],
         ['btnRequestCamsCas', mkEl()], ['btnToggleCamsDrawer', mkEl()], ['camsAutomationDrawer', mkEl()],
         ['camsAutoReqIntervalWrap', mkEl()], ['camsReqIntervalDays', mkEl({ value: '7' })], ['camsAutoGenToggle', mkEl()],
         ['camsAutoEnabled', mkEl()], ['camsImapHost', mkEl()], ['camsImapPort', mkEl()],
@@ -134,14 +136,20 @@ test('cams-auto: toggles Request New CAS button from /api/browser/status and sub
         }
         return { ok: false, status: 404, json: async () => ({}) };
     };
-    const { loadCamsAutoSettings, triggerCamsCasRequest } = await import('../static/js/import/index.js');
+    const { loadCamsAutoSettings, triggerCamsCasRequest, toggleCamsAutomationDrawer } = await import('../static/js/import/index.js');
     await loadCamsAutoSettings();
-    assert.equal(els.get('btnRequestCamsCas').classList.contains('hidden'), false);
+    assert.equal(els.get('camsManualReqFrame').classList.contains('hidden'), false);
+    assert.equal(els.get('camsAutomationDrawer').classList.contains('hidden'), true);
+    toggleCamsAutomationDrawer();
+    assert.equal(els.get('camsAutomationDrawer').classList.contains('hidden'), false);
 
     await triggerCamsCasRequest();
     assert.equal(postedCasBody.email, 'navjot@example.com');
     assert.equal(postedCasBody.pan, 'ABCDE1234F');
     assert.equal(postedCasBody.pdf_password, 'MyCasPwd1!');
+    assert.equal(postedCasBody.from_date, '2024-04-01');
+    assert.equal(postedCasBody.to_date, '2025-03-31');
+    assert.equal(postedCasBody.dry_run, true);
     assert.ok(els.get('camsAutoStatusBox').textContent.includes('CAS request submitted'));
 
     els.get('camsPdfPwd').value = '';

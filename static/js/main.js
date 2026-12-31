@@ -1,4 +1,4 @@
-import { apiFetch, state, mfLog, isReadOnlyView } from './core/index.js';
+import { apiFetch, state, mfLog, isReadOnlyView, syncDatePickerBounds } from './core/index.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth/index.js';
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
 import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
@@ -12,7 +12,7 @@ import { setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGrou
 import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir } from './ledger/index.js';
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './ledger/index.js';
 import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport } from './import/index.js';
-import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange } from './import/index.js';
+import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange } from './import/index.js';
 import { applyRolePermissions, loadAccountProfile, loadAboutInfo, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, hasUnsavedConfigs } from './admin/index.js';
 import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } from './core/index.js';
@@ -43,6 +43,7 @@ async function ensurePartialLoaded(tab) {
     if (res.ok) {
         container.innerHTML = await res.text();
         loadedPartials.add(tab);
+        syncDatePickerBounds(container);
         if (tab === 'settings') applyRolePermissions();
     } else {
         mfLog.error('UI', `Failed loading partial /partials/${tab}.html (${res.status})`);
@@ -114,7 +115,7 @@ Object.assign(window, {
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
     loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setTxTypeFilter, toggleTxFundGroup, toggleAllTxFundGroups, onTxSortMetricChange, toggleTxSortDir,
     openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset, exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport,
-    handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange,
+    handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange,
     handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
     loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview,

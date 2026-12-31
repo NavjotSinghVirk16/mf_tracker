@@ -10,6 +10,8 @@ interface HTMLElement {
     disabled?: boolean;
     required?: boolean;
     type?: string;
+    min?: string;
+    max?: string;
     href?: string;
     placeholder?: string;
     autocomplete?: string;
@@ -26,6 +28,8 @@ interface Element {
     value?: any;
     checked?: boolean;
     disabled?: boolean;
+    min?: string;
+    max?: string;
 }
 
 declare var rqScChart: HTMLElement;

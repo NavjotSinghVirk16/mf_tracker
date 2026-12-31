@@ -17,6 +17,7 @@ pub struct BrowserAutoConfig {
     pub page_render_wait_secs: u64,
     pub post_submit_wait_secs: u64,
     pub lookback_days: i64,
+    pub min_from_date: String,
     pub request_ist_hour: u32,
     pub request_ist_minute: u32,
     pub poll_interval_secs: u64,
@@ -54,6 +55,7 @@ impl Default for BrowserAutoConfig {
             page_render_wait_secs: 3,
             post_submit_wait_secs: 4,
             lookback_days: 365,
+            min_from_date: "1970-01-01".to_string(),
             request_ist_hour: 8,
             request_ist_minute: 0,
             poll_interval_secs: 900,
@@ -91,6 +93,7 @@ impl BrowserAutoConfig {
         if let Some(v) = env::var("BROWSER_RENDER_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.page_render_wait_secs = v; }
         if let Some(v) = env::var("BROWSER_SUBMIT_WAIT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.post_submit_wait_secs = v; }
         if let Some(v) = env::var("BROWSER_CAS_LOOKBACK_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.lookback_days = v; }
+        if let Some(v) = env::var("BROWSER_MIN_FROM_DATE").ok().filter(|s| !s.trim().is_empty()) { cfg.min_from_date = v.trim().to_string(); }
         if let Some(v) = env::var("BROWSER_REQUEST_IST_HOUR").ok().and_then(|s| s.parse::<u32>().ok()).filter(|&h| h < 24) { cfg.request_ist_hour = v; }
         if let Some(v) = env::var("BROWSER_REQUEST_IST_MINUTE").ok().and_then(|s| s.parse::<u32>().ok()).filter(|&m| m < 60) { cfg.request_ist_minute = v; }
         if let Some(v) = env::var("BROWSER_POLL_INTERVAL_SECS").ok().and_then(|s| s.parse().ok()) { cfg.poll_interval_secs = v; }

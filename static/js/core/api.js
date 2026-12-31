@@ -18,6 +18,20 @@ export function escHtml(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+export function localTodayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** @param {ParentNode} [root] */
+export function syncDatePickerBounds(root = document) {
+    const today = localTodayIso();
+    root?.querySelectorAll?.('input[type="date"]').forEach(el => {
+        if (!el.min) el.min = '1970-01-01';
+        if (!el.dataset?.allowFuture) el.max = today;
+    });
+}
+
 export function formatBytes(bytes) {
     if (!bytes) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB'];
