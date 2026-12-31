@@ -4,6 +4,7 @@ import { loadDashboard } from '../overview/index.js';
 let reviewQueue = [];
 let isinLinkQueue = [];
 let hitlCategoryFilter = 'all';
+let hitlConfidenceFilter = 'all';
 let unsubscribedIsinDrawerOpen = false;
 let isHitlLoading = false;
 
@@ -17,6 +18,11 @@ export function updateHitlTreeBadges(totalCount) {
 
 export function setHitlCategoryFilter(cat) {
     hitlCategoryFilter = cat || 'all';
+    renderHitlHubSections();
+}
+
+export function setHitlConfidenceFilter(conf) {
+    hitlConfidenceFilter = conf || 'all';
     renderHitlHubSections();
 }
 
@@ -128,7 +134,33 @@ function renderHitlHubSections() {
         if (!tabs.some(t => t.id === hitlCategoryFilter)) hitlCategoryFilter = 'all';
         bar.innerHTML = tabs.map(t => `<button type="button" onclick="setHitlCategoryFilter('${t.id}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap transition ${hitlCategoryFilter === t.id ? 'bg-blue-600 text-white border-blue-500' : 'bg-bg text-slate-400 border-border hover:text-white'}">${t.label} <span class="opacity-75">(${t.cnt})</span></button>`).join('');
     }
-    const visTxs = hitlCategoryFilter === 'isin' ? [] : (hitlCategoryFilter === 'tx_pending' ? pendingTxs : (hitlCategoryFilter === 'tx_hold' ? heldTxs : reviewQueue));
+    const matchTxConf = (r) => {
+        if (hitlConfidenceFilter === 'all') return true;
+        const c = (r.confidence_level || '').toLowerCase();
+        if (hitlConfidenceFilter === 'low') return c === 'low' || c === 'no_clear_match';
+        if (hitlConfidenceFilter === 'none') return !c;
+        return c === hitlConfidenceFilter;
+    };
+    const matchIsinConf = (g) => {
+        if (hitlConfidenceFilter === 'all') return true;
+        const c = (g.ai_hint?.confidence || '').toLowerCase();
+        if (hitlConfidenceFilter === 'none') return !c;
+        return c === hitlConfidenceFilter;
+    };
+    if (bar) {
+        const confTabs = [
+            { id: 'all', label: 'Any Confidence' },
+            { id: 'high', label: 'High' },
+            { id: 'medium', label: 'Medium' },
+            { id: 'low', label: 'Low / Unclear' },
+            { id: 'none', label: 'No AI Hint' },
+        ];
+        const confRow = `<div class="w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1.5 mt-1.5 border-t border-border/60"><span class="text-[10px] text-slate-400 uppercase font-semibold shrink-0">Confidence:</span>${confTabs.map(ct => `<button type="button" onclick="setHitlConfidenceFilter('${ct.id}')" class="px-2 py-0.5 rounded-lg border text-[10px] font-medium whitespace-nowrap transition ${hitlConfidenceFilter === ct.id ? 'bg-purple-600 text-white border-purple-500' : 'bg-bg text-slate-400 border-border hover:text-white'}">${ct.label}</button>`).join('')}</div>`;
+        bar.className = 'flex flex-wrap items-center gap-1.5';
+        bar.innerHTML += confRow;
+    }
+    const rawVisTxs = hitlCategoryFilter === 'isin' ? [] : (hitlCategoryFilter === 'tx_pending' ? pendingTxs : (hitlCategoryFilter === 'tx_hold' ? heldTxs : reviewQueue));
+    const visTxs = rawVisTxs.filter(matchTxConf);
     if (txBox) {
         txBox.classList.toggle('hidden', hitlCategoryFilter === 'isin');
         txBox.innerHTML = visTxs.length === 0 ? `<div class="rounded-xl bg-bg border border-border p-4 text-xs text-slate-400">No portfolio transactions in this filter.</div>` : visTxs.map(item => {
@@ -140,11 +172,12 @@ function renderHitlHubSections() {
             return `<div class="bg-bg border border-amber-500/40 rounded-xl p-3 space-y-2 text-xs"><div class="flex flex-wrap items-center justify-between gap-2"><span class="font-bold text-slate-100">${escHtml(item.fund_name)}</span><div class="flex items-center gap-1.5">${snapBtn}<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-mono">${escHtml(item.review_reason || item.review_status)}</span></div></div><div class="text-[11px] text-slate-300">${escHtml(item.tx_date)} • <b>${escHtml(item.tx_type)}</b> • ${item.units.toFixed(4)}u @ ₹${item.nav.toFixed(2)} • <b>${fmtINR(Math.abs(item.gross_amount))}</b> • Folio ${escHtml(item.folio_no)}</div>${candHtml ? `<div class="space-y-1.5">${candHtml}</div>` : ''}<div class="flex flex-wrap gap-1.5 pt-1">${cands.length ? `<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_reversal')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Confirm Reversal</button>` : ''}<button type="button" onclick="submitHitlResolution(${item.id}, 'confirm_genuine')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-white">Genuine Tx</button><button type="button" onclick="submitHitlResolution(${item.id}, 'missing_outside_cas')" class="px-2.5 py-1 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-200">Missing CAS (Hold)</button><button type="button" onclick="submitHitlResolution(${item.id}, 'delete')" class="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-300">Delete</button></div></div>`;
         }).join('');
     }
+    const filteredIsinQueue = isinLinkQueue.filter(matchIsinConf);
     const showIsin = isinLinkQueue.length > 0 && (hitlCategoryFilter === 'all' || hitlCategoryFilter === 'isin');
     if (isinBox) {
         isinBox.classList.toggle('hidden', !showIsin);
-        const subGroups = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0);
-        const otherGroups = isinLinkQueue.filter(g => !(g.subscriber_count > 0));
+        const subGroups = filteredIsinQueue.filter(g => (g.subscriber_count || 0) > 0);
+        const otherGroups = filteredIsinQueue.filter(g => !(g.subscriber_count > 0));
         const highConfCount = isinLinkQueue.filter(g => (g.ai_hint?.confidence || '').toLowerCase() === 'high' && (g.ai_hint?.recommended_codes || []).length > 0).length;
         const ordinalLabel = (idx) => idx === 0 ? '1st • Current / Primary' : (idx === 1 ? '2nd • Older Fallback' : (idx === 2 ? '3rd • Older Fallback' : `${idx + 1}th • Older Fallback`));
         const renderHintBox = (h) => {

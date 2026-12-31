@@ -66,8 +66,15 @@ pub fn render_pdf_page_snapshot(pdf_bytes: &[u8], password: Option<&str>, isin: 
     let cas_bin = resolve_casparser_bin();
     let py_bin = std::path::Path::new(&cas_bin).parent().map(|p| p.join("python3")).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from("python3"));
     let py_code = "import sys, io, pypdfium2 as pdfium\npdf = pdfium.PdfDocument(sys.argv[1], password=sys.argv[2] or None)\nisin, folio, dt = sys.argv[3].upper(), sys.argv[4], sys.argv[5]\nmatch_idx = 0\nfor i in range(len(pdf)):\n    txt = pdf[i].get_textpage().get_text_range().upper()\n    if isin in txt and (not folio or folio.upper() in txt):\n        match_idx = i\n        if dt in txt: break\nbmp = pdf[match_idx].render(scale=1.6).to_pil()\nbuf = io.BytesIO(); bmp.save(buf, format='JPEG', quality=78)\nsys.stdout.write(f'{match_idx+1}\\n'); sys.stdout.flush(); sys.stdout.buffer.write(buf.getvalue())";
-    let out = Command::new(&py_bin).args(["-c", py_code, ws.pdf_path.to_str()?, password.unwrap_or(""), isin, folio, tx_date]).output().ok()?;
-    if !out.status.success() { return None; }
+    let out = match Command::new(&py_bin).args(["-c", py_code, ws.pdf_path.to_str()?, password.unwrap_or(""), isin, folio, tx_date]).output() {
+        Ok(o) => o,
+        Err(e) => { tracing::warn!(error = %e, "Failed launching Python for CAS PDF snapshot"); return None; }
+    };
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        tracing::warn!(%isin, %folio, stderr = %stderr.trim(), "CAS PDF page snapshot rendering failed");
+        return None;
+    }
     let nl = out.stdout.iter().position(|&b| b == b'\n')?;
     let page_no = std::str::from_utf8(&out.stdout[..nl]).ok()?.trim().parse::<usize>().ok()?;
     let img = out.stdout[nl + 1..].to_vec();
