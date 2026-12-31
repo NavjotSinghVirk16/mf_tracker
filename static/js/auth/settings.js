@@ -119,6 +119,7 @@ export async function loadAccountProfile() {
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
     state.user.live_updates_enabled = p.live_updates_enabled !== false;
+    syncAiAssistantCard(p);
     document.getElementById('accMetaDates').textContent = `Created: ${formatUtcToLocal(p.created_at)} • Updated: ${formatUtcToLocal(p.updated_at)}`;
 
     document.getElementById('accStatsGrid').innerHTML = `
@@ -168,6 +169,82 @@ export async function toggleUserLiveUpdates(enabled) {
     if (msg) {
         msg.className = 'text-xs text-emerald-400';
         msg.textContent = enabled ? 'Live UI updates enabled.' : 'Live UI updates paused.';
+    }
+}
+
+function syncAiAssistantCard(p) {
+    const st = p.ai_status || {};
+    const pill = document.getElementById('aiAssistantStatusPill');
+    if (pill) {
+        if (st.source === 'user_key' || p.has_gemini_api_key) {
+            pill.textContent = 'Personal Key Active';
+            pill.className = 'px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold';
+        } else if (st.source === 'server_fallback' || st.server_fallback_available) {
+            pill.textContent = 'Using Server Key';
+            pill.className = 'px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/35 text-[11px] font-semibold';
+        } else {
+            pill.textContent = 'Not Configured (Copy/Paste Mode)';
+            pill.className = 'px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold';
+        }
+    }
+    const keyIn = document.getElementById('accGeminiKeyInput');
+    if (keyIn) {
+        keyIn.value = '';
+        keyIn.placeholder = p.has_gemini_api_key
+            ? '•••••••• (Personal key saved — leave blank to keep)'
+            : (st.server_fallback_available ? 'Optional — server fallback key is active' : 'AIza... (paste free Google AI Studio key)');
+    }
+    document.getElementById('btnClearGeminiKey')?.classList.toggle('hidden', !p.has_gemini_api_key);
+    const feats = p.ai_features || {};
+    const isinChk = document.getElementById('aiFeatIsinToggle');
+    const txChk = document.getElementById('aiFeatTxToggle');
+    const taxChk = document.getElementById('aiFeatTaxToggle');
+    if (isinChk) isinChk.checked = feats.isin_disambiguation !== false;
+    if (txChk) txChk.checked = Boolean(feats.tx_reversal_review);
+    if (taxChk) taxChk.checked = Boolean(feats.tax_harvest_insights);
+}
+
+export async function handleSaveAiAssistant(e) {
+    e.preventDefault();
+    const msg = document.getElementById('aiAssistantMsg');
+    if (msg) msg.textContent = 'Saving...';
+    const payload = {
+        display_name: document.getElementById('accDisplayName')?.value ?? state.user.display_name,
+        email: document.getElementById('accEmail')?.value ?? state.user.email,
+        gemini_api_key: document.getElementById('accGeminiKeyInput')?.value.trim() || null,
+        ai_features: {
+            isin_disambiguation: Boolean(document.getElementById('aiFeatIsinToggle')?.checked),
+            tx_reversal_review: Boolean(document.getElementById('aiFeatTxToggle')?.checked),
+            tax_harvest_insights: Boolean(document.getElementById('aiFeatTaxToggle')?.checked),
+        },
+    };
+    const res = await apiFetch('/api/auth/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (res.ok) syncAiAssistantCard(data);
+    if (msg) {
+        msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';
+        msg.textContent = res.ok ? 'Gemini AI Assistant settings saved.' : (data.error || 'Failed saving AI settings');
+    }
+}
+
+export async function clearUserGeminiKey() {
+    if (!confirm('Remove your personal Gemini API key?')) return;
+    const msg = document.getElementById('aiAssistantMsg');
+    const res = await apiFetch('/api/auth/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            display_name: document.getElementById('accDisplayName')?.value ?? state.user.display_name,
+            email: document.getElementById('accEmail')?.value ?? state.user.email,
+            clear_gemini_api_key: true,
+        }),
+    });
+    const data = await res.json();
+    if (res.ok) syncAiAssistantCard(data);
+    if (msg) {
+        msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';
+        msg.textContent = res.ok ? 'Personal Gemini API key removed.' : (data.error || 'Failed clearing key');
     }
 }
 

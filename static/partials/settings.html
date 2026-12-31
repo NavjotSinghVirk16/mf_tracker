@@ -83,8 +83,55 @@
         </form>
     </div>
 
+    <!-- Gemini AI Assistant Card -->
+    <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+                <h3 class="text-base font-bold">Gemini AI Assistant</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Personal free Google AI Studio key (stored AES-256 encrypted) and granular feature toggles.</p>
+            </div>
+            <span id="aiAssistantStatusPill" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold">Not Configured</span>
+        </div>
+
+        <form onsubmit="handleSaveAiAssistant(event)" class="space-y-3 text-xs">
+            <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label class="text-slate-400">Personal Gemini API Key</label>
+                    <div class="flex items-center gap-2.5">
+                        <a href="https:||||aistudio****google****com||apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] text-emerald-400 hover:underline">Get Free Key ↗</a>
+                        <button type="button" onclick="togglePassVisibility('accGeminiKeyInput', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
+                        <button type="button" id="btnClearGeminiKey" onclick="clearUserGeminiKey()" class="hidden text-[11px] text-rose-400 hover:underline">Clear Key</button>
+                    </div>
+                </div>
+                <input id="accGeminiKeyInput" type="password" autocomplete="new-password" placeholder="AIza... (optional — uses server fallback if available)" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm font-mono focus:outline-none focus:border-purple-500" />
+            </div>
+
+            <div class="space-y-2 pt-1">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">AI Feature Toggles</div>
+                <div class="flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5">
+                    <div><div class="font-semibold text-slate-100">Multi-Scheme ISIN Disambiguation Hints</div><div class="text-[11px] text-slate-400">Suggest primary vs. chronologically stitched AMFI scheme codes using public metadata only.</div></div>
+                    <label class="inline-flex items-center cursor-pointer shrink-0"><input id="aiFeatIsinToggle" type="checkbox" checked class="sr-only peer" /><span class="w-9 h-5 bg-slate-700 peer-checked:bg-purple-600 rounded-full transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></label>
+                </div>
+                <div class="flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5 opacity-85">
+                    <div><div class="font-semibold text-slate-100 flex items-center gap-1.5">Transaction &amp; Reversal Review Hints <span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 text-[10px]">Upcoming</span></div><div class="text-[11px] text-slate-400">Assist with ambiguous reversal / twin transaction review (masked amounts &amp; dates only).</div></div>
+                    <label class="inline-flex items-center cursor-pointer shrink-0"><input id="aiFeatTxToggle" type="checkbox" class="sr-only peer" /><span class="w-9 h-5 bg-slate-700 peer-checked:bg-purple-600 rounded-full transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></label>
+                </div>
+                <div class="flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5 opacity-85">
+                    <div><div class="font-semibold text-slate-100 flex items-center gap-1.5">Section 112A Tax-Harvesting Insights <span class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 text-[10px]">Upcoming</span></div><div class="text-[11px] text-slate-400">Summarize LTCG harvesting trade-offs and reinvestment options.</div></div>
+                    <label class="inline-flex items-center cursor-pointer shrink-0"><input id="aiFeatTaxToggle" type="checkbox" class="sr-only peer" /><span class="w-9 h-5 bg-slate-700 peer-checked:bg-purple-600 rounded-full transition-colors relative after:content-[''] after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></label>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <span id="aiAssistantMsg" class="text-xs text-emerald-400"></span>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 font-semibold text-xs text-white">Save AI Settings</button>
+            </div>
+        </form>
+    </div>
+
     <!-- Change SQLCipher Vault Password Card -->
     <div class="bg-card border border-border rounded-2xl p-5 space-y-4">
+
         <div>
             <h3 class="text-base font-bold">Change Vault Password</h3>
             <p class="text-xs text-slate-400 mt-0.5">Re-keys your SQLCipher encrypted portfolio database in place using a new Argon2id salt.</p>
