@@ -93,6 +93,10 @@ async fn main() {
             mf_tracker::portfolio::DirectPortfolioMaintProvider,
         ))
         .with_cams_auto_provider(Arc::new(cams_automation::DirectCamsAutoProvider));
+    let relink_state = shared_state.clone();
+    shared_state.sync_coordinator.set_post_sync_hook(Arc::new(move || {
+        let _ = relink_state.relink_all_unlocked_sessions();
+    }));
 
     // 5. Spawn background workers (AMFI NAV sync, CAMS IMAP poller, browser CAS scheduler)
     tokio::spawn(nav_sync::start_background_sync_worker(

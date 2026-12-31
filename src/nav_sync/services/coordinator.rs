@@ -19,15 +19,19 @@ pub struct BackfillSummary {
     pub reactivated_schemes: usize, pub closed_schemes: usize, pub message: String,
 }
 
+pub type PostSyncHook = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 pub struct SyncCoordinator {
     pub nav_db: Arc<Mutex<Connection>>,
     pub lock: Arc<Semaphore>,
     pub events_tx: Option<broadcast::Sender<String>>,
+    pub post_sync_hook: Option<PostSyncHook>,
 }
 impl SyncCoordinator {
-    pub fn new(nav_db: Arc<Mutex<Connection>>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: None } }
-    pub fn new_with_events(nav_db: Arc<Mutex<Connection>>, tx: broadcast::Sender<String>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: Some(tx) } }
+    pub fn new(nav_db: Arc<Mutex<Connection>>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: None, post_sync_hook: None } }
+    pub fn new_with_events(nav_db: Arc<Mutex<Connection>>, tx: broadcast::Sender<String>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: Some(tx), post_sync_hook: None } }
+    pub fn set_post_sync_hook(&mut self, hook: PostSyncHook) { self.post_sync_hook = Some(hook); }
     pub fn today_ist() -> NaiveDate { crate::utils::today_configured_tz() }
 
     pub async fn refresh_lifecycle(&self) -> Result<LifecycleTransitionStats, String> {
@@ -109,6 +113,11 @@ impl SyncCoordinator {
             Ok((total_parsed, counts, lifecycle)) => {
                 let (db_fin, fi, ti) = (self.nav_db.clone(), from_iso.clone(), to_iso.clone());
                 let _ = tokio::task::spawn_blocking(move || { if let Ok(c) = db_fin.lock() { let _ = nav_repo::finish_sync_run(&c, run_id, Some(&fi), Some(&ti), total_parsed, counts, None); } }).await;
+                if counts.inserted > 0
+                    && let Some(hook) = self.post_sync_hook.clone()
+                {
+                    let _ = tokio::task::spawn_blocking(move || hook()).await;
+                }
                 let msg = format!("[{trigger}] Synced {from_iso} -> {to_iso}: parsed={total_parsed}, inserted={}, updated={}, reactivated={}, closed={}", counts.inserted, counts.updated, lifecycle.reactivated_count, lifecycle.closed_count);
                 if let Some(tx) = &self.events_tx {
                     let toast = if counts.inserted + counts.updated > 0 {

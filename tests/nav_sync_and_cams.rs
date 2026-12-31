@@ -23,6 +23,7 @@ use tower::ServiceExt;
 fn test_amfi_payload_validation_and_semicolon_parser() {
     assert!(!validate_amfi_payload("   \n  ").unwrap());
     assert!(!validate_amfi_payload("No data found on the basis of selected parameters").unwrap());
+    assert!(!validate_amfi_payload("Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date\n").unwrap());
     assert!(validate_amfi_payload("<!DOCTYPE html><html><body>Maintenance</body></html>").is_err());
     assert!(validate_amfi_payload("122639;INF879O01027;-;Parag Parikh;Direct;Growth;96.44;20-Dec-2026\n122639;truncated").is_err());
 

@@ -22,6 +22,10 @@ pub fn validate_amfi_payload(raw_text: &str) -> Result<bool, String> {
     if let Some(last_line) = raw_text.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
         if last_line.starts_with('<') { return Err("AMFI response ended with unexpected HTML error markup".into()); }
         if last_line.contains(';') {
+            let lower = last_line.to_ascii_lowercase();
+            if lower.starts_with("scheme code;") && (lower.contains("net asset value") || lower.ends_with(";date")) {
+                return Ok(false);
+            }
             let cols: Vec<&str> = last_line.split(';').collect();
             let last_col = cols.last().map(|s| s.trim()).unwrap_or("");
             if cols.len() < 6 || NaiveDate::parse_from_str(last_col, "%d-%b-%Y").is_err() {

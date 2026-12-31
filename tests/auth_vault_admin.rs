@@ -127,6 +127,11 @@ fn test_app_state_sessions_and_startup_ready_flag() {
 
     let mut seeded = nav_sync::init_db(":memory:").unwrap();
     nav_sync::upsert_nav_batch(&mut seeded, &[(122639, "INF879O01027".into(), String::new(), "PPFAS".into(), "Direct".into(), "Growth".into(), "PPFAS".into(), "Equity".into(), "Open".into(), "{}".into())], &[(122639, "2026-12-20".into(), 96.44, None, None)]).unwrap();
-    let st2 = AppState::new("/tmp/mf_st_2".into(), "/tmp/mf_st_2/n.db".into(), seeded, rusqlite::Connection::open_in_memory().unwrap());
+    let st2 = AppState::new("/tmp/mf_st_2".into(), "/tmp/mf_st_2/n.db".into(), seeded, rusqlite::Connection::open_in_memory().unwrap())
+        .with_portfolio_maint_provider(Arc::new(mf_tracker::portfolio::DirectPortfolioMaintProvider));
     assert!(st2.is_startup_ready());
+    let _t1 = st2.create_session("navjot".into(), rusqlite::Connection::open_in_memory().unwrap());
+    let _t2 = st2.create_session("navjot".into(), rusqlite::Connection::open_in_memory().unwrap());
+    let _t3 = st2.create_session("alice".into(), rusqlite::Connection::open_in_memory().unwrap());
+    assert_eq!(st2.unlocked_session_vaults().len(), 2);
 }

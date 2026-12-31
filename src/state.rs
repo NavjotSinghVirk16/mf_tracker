@@ -459,5 +459,31 @@ impl AppState {
             }
         }
     }
+
+    pub fn unlocked_session_vaults(&self) -> Vec<(String, Arc<Mutex<Connection>>)> {
+        let now = Instant::now();
+        let Ok(map) = self.sessions.read() else { return Vec::new() };
+        let mut seen = std::collections::HashSet::new();
+        map.values()
+            .filter(|e| e.expires_at > now && seen.insert(e.user_id.clone()))
+            .map(|e| (e.user_id.clone(), e.portfolio_db.clone()))
+            .collect()
+    }
+
+    pub fn relink_all_unlocked_sessions(&self) -> usize {
+        let Some(prov) = self.portfolio_maint_provider.clone() else { return 0 };
+        let targets = self.unlocked_session_vaults();
+        let mut total_updated = 0usize;
+        for (uid, port_db) in targets {
+            match prov.relink_schemes(self, &port_db) {
+                Ok(n) => total_updated += n,
+                Err(e) => warn!(user_id = %uid, error = %e, "Post-sync scheme relink failed for unlocked session"),
+            }
+        }
+        if total_updated > 0 {
+            info!(total_updated, "Relinked schemes across active unlocked sessions post-sync");
+        }
+        total_updated
+    }
 }
 
