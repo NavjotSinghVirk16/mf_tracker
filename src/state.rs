@@ -268,6 +268,8 @@ pub struct AppState {
     pub auth_db: Arc<Mutex<Connection>>,
     pub sync_coordinator: SyncCoordinator,
     pub nav_events_tx: broadcast::Sender<String>,
+    pub shutdown_tx: tokio::sync::watch::Sender<bool>,
+    pub shutdown_rx: tokio::sync::watch::Receiver<bool>,
     pub startup_ready: Arc<AtomicBool>,
     pub log_reload_fn: Option<LogReloadFn>,
     pub active_log_filter: Arc<RwLock<String>>,
@@ -292,6 +294,7 @@ impl AppState {
     ) -> Self {
         let nav_arc = Arc::new(Mutex::new(nav_db));
         let (nav_events_tx, _) = broadcast::channel(32);
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let has_navs = nav_arc
             .lock()
             .ok()
@@ -310,6 +313,8 @@ impl AppState {
             auth_db: Arc::new(Mutex::new(auth_db)),
             sync_coordinator,
             nav_events_tx,
+            shutdown_tx,
+            shutdown_rx,
             startup_ready,
             log_reload_fn: None,
             active_log_filter: Arc::new(RwLock::new(initial_filter)),

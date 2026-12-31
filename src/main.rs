@@ -175,11 +175,15 @@ async fn main() {
         .await
         .expect("Failed to bind to port");
 
+    let sig_tx = shutdown_state.shutdown_tx.clone();
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = sig_tx.send(true);
+    })
     .await
     .expect("Server crashed unexpectedly");
 
