@@ -11,5 +11,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/isin-links/pending", get(get_pending_isin_links_handler))
         .route("/api/admin/isin-links/ai-hints", post(generate_isin_ai_hints_handler))
         .route("/api/admin/isin-links/import-hints", post(import_isin_ai_hints_handler))
+        .route("/api/admin/isin-links/approve-high-confidence", post(approve_high_confidence_isin_links_handler))
         .route("/api/admin/isin-links/{isin}/resolve", post(resolve_isin_link_handler))
 }

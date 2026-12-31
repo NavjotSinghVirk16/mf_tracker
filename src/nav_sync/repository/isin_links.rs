@@ -180,3 +180,22 @@ pub fn save_isin_ai_hints(conn: &mut Connection, hints: &std::collections::HashM
     tx.commit().map_err(|e| e.to_string())?;
     Ok(saved)
 }
+
+pub fn approve_high_confidence_isin_links(conn: &mut Connection, confirmed_by: &str) -> std::result::Result<usize, String> {
+    let rows: Vec<(String, String)> = {
+        let mut st = conn.prepare("SELECT DISTINCT isin, ai_hint_json FROM scheme_isin_links WHERE status = 'pending_review' AND ai_hint_json != ''").map_err(|e| e.to_string())?;
+        let mapped = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+        mapped.filter_map(Result::ok).collect()
+    };
+    let mut approved = 0usize;
+    for (isin, raw_hint) in rows {
+        let Ok(hint) = serde_json::from_str::<IsinAiHint>(&raw_hint) else { continue; };
+        if !hint.confidence.trim().eq_ignore_ascii_case("high") || hint.recommended_codes.is_empty() { continue; }
+        let mode = if hint.recommended_mode.trim().eq_ignore_ascii_case("stitch") { "stitch".to_string() } else { "single".to_string() };
+        let inp = ResolveIsinLinkInput { mode, ordered_scheme_codes: hint.recommended_codes };
+        if resolve_isin_link(conn, &isin, &inp, confirmed_by).is_ok() {
+            approved += 1;
+        }
+    }
+    Ok(approved)
+}

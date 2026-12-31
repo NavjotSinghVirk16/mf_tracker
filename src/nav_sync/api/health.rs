@@ -129,3 +129,21 @@ pub async fn import_isin_ai_hints_handler(
       .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: e })))?;
     Ok(Json(serde_json::json!({ "updated": saved, "message": format!("Imported Gemini hints for {saved} ISIN(s).") })))
 }
+
+pub async fn approve_high_confidence_isin_links_handler(
+    State(state): State<AppState>,
+    admin: AdminUser,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+    let nav_db = state.nav_db.clone();
+    let actor = admin.auth.user_id.clone();
+    let approved = tokio::task::spawn_blocking(move || -> Result<usize, String> {
+        let mut n = nav_db.lock().map_err(|_| "NAV DB lock poisoned".to_string())?;
+        crate::nav_sync::repository::isin_links::approve_high_confidence_isin_links(&mut n, &actor)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    if approved > 0 {
+        let _ = state.relink_all_unlocked_sessions();
+        let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "nav_updated", "message": format!("Approved {approved} high-confidence ISIN link(s)") }).to_string());
+    }
+    Ok(Json(serde_json::json!({ "approved": approved, "message": format!("Approved {approved} high-confidence ISIN link(s).") })))
+}
