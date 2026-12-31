@@ -13,7 +13,7 @@ import { loadTransactionsExplorer, renderTransactionsExplorer, setTxPeriod, setT
 import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFromUnitsNav, applyTxFundPreset } from './ledger/index.js';
 import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport } from './import/index.js';
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange } from './import/index.js';
-import { applyRolePermissions, loadAccountProfile, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
+import { applyRolePermissions, loadAccountProfile, loadAboutInfo, handleSaveProfile, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
 import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, hasUnsavedConfigs } from './admin/index.js';
 import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } from './core/index.js';
 
@@ -85,7 +85,7 @@ export async function switchTab(tab) {
 export async function switchSettingsSubtab(sub) {
     const curSub = document.querySelector('.subtab-btn.bg-blue-600')?.dataset.subtab;
     if (curSub === 'configs' && sub !== 'configs' && hasUnsavedConfigs() && !confirm('You have unsaved configuration changes. Switch subtab without saving?')) return;
-    ['profile', 'users', 'configs', 'maintenance'].forEach(s => {
+    ['profile', 'users', 'configs', 'maintenance', 'about'].forEach(s => {
         document.getElementById(`subtab-${s}`)?.classList.toggle('hidden', s !== sub);
     });
     document.querySelectorAll('.subtab-btn').forEach(b => {
@@ -98,6 +98,7 @@ export async function switchSettingsSubtab(sub) {
     else if (sub === 'users') await loadAdminUsers();
     else if (sub === 'configs') await loadAdminConfigs();
     else if (sub === 'maintenance') await loadSyncHealth();
+    else if (sub === 'about') await loadAboutInfo();
 }
 
 Object.assign(window, {

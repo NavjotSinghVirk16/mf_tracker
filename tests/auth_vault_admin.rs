@@ -92,6 +92,12 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     let (_, bob) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
     let b_tok = bob["token"].as_str().unwrap();
 
+    assert_eq!(call(&app, "GET", "/api/about", None, None).await.0, StatusCode::UNAUTHORIZED);
+    let (about_st, about_v) = call(&app, "GET", "/api/about", Some(b_tok), None).await;
+    assert_eq!(about_st, StatusCode::OK);
+    assert_eq!(about_v["version"], env!("CARGO_PKG_VERSION"));
+    assert!(!about_v["disclaimers"].as_array().unwrap().is_empty());
+
     assert_eq!(call(&app, "GET", "/api/admin/users", Some(b_tok), None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(call(&app, "GET", "/api/admin/users", Some(a_tok), None).await.1.as_array().unwrap().len(), 2);
     assert_eq!(call(&app, "POST", "/api/admin/users/bob/role", Some(a_tok), Some(json!({"role":"admin"}))).await.0, StatusCode::OK);

@@ -1,9 +1,10 @@
-use super::api::{configs::*, log_level::*, maintenance::*, sql_console::*};
+use super::api::{about::*, configs::*, log_level::*, maintenance::*, sql_console::*};
 use crate::state::AppState;
 use axum::{Router, routing::{get, post}};
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/about", get(get_about_metadata))
         .route("/api/admin/configs", get(get_all_configs_handler))
         .route("/api/admin/configs/{module}", post(update_module_config_handler))
         .route("/api/admin/maintenance/action", post(run_maintenance_action))

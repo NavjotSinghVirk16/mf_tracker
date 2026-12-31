@@ -377,6 +377,43 @@ export async function submitDeleteSelfAccount(e) {
 export async function declineOrCancelRequest(userId) {
     if ((await apiFetch(`/api/auth/share-requests/${encodeURIComponent(userId)}`, { method: 'DELETE' })).ok) await refreshVaultSwitcher();
 }
+
+export async function loadAboutInfo() {
+    const box = document.getElementById('aboutContentContainer');
+    if (!box) return;
+    const res = await apiFetch('/api/about');
+    if (!res.ok) {
+        box.innerHTML = `<div class="bg-card border border-border rounded-2xl p-5 text-xs text-red-400">Failed loading application details.</div>`;
+        return;
+    }
+    const d = await res.json();
+    const depsHtml = (d.dependencies || []).map(dep => `
+        <div class="bg-bg border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div><div class="font-semibold text-slate-100">${escHtml(dep.name)}</div><div class="text-[11px] text-slate-400">${escHtml(dep.role)}</div></div>
+            <span class="px-2 py-0.5 rounded bg-card border border-border font-mono text-[10px] text-slate-300">${escHtml(dep.license)}</span>
+        </div>`).join('');
+    const discHtml = (d.disclaimers || []).map(txt => `<li>${escHtml(txt)}</li>`).join('');
+    box.innerHTML = `
+        <div class="bg-card border border-border rounded-2xl p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div><h2 class="text-base font-bold">${escHtml(d.name)}</h2><p class="text-xs text-slate-400 mt-0.5">${escHtml(d.architecture_summary)}</p></div>
+                <div class="flex items-center gap-2"><span class="px-2.5 py-1 rounded-lg bg-blue-600/20 text-blue-300 border border-blue-500/30 font-mono text-xs font-bold">v${escHtml(d.version)}</span><span class="px-2.5 py-1 rounded-lg bg-bg border border-border font-mono text-[11px] text-slate-300">TZ: ${escHtml(d.server_tz)}</span></div>
+            </div>
+        </div>
+        <div class="bg-card border border-border rounded-2xl p-5 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-bold">License &amp; Open-Source Attributions</h3>
+                <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-semibold">${escHtml(d.license_title)}</span>
+            </div>
+            <p class="text-slate-200 font-medium">${escHtml(d.copyright)}</p>
+            <p class="text-slate-400 leading-relaxed">${escHtml(d.license_summary)}</p>
+            <div class="space-y-2 pt-1">${depsHtml}</div>
+        </div>
+        <div class="bg-card border border-border rounded-2xl p-5 space-y-2.5 text-xs">
+            <h3 class="text-sm font-bold text-amber-300">Financial &amp; Tax Calculation Disclaimers</h3>
+            <ul class="space-y-2 pl-4 list-disc text-slate-300 leading-relaxed">${discHtml}</ul>
+        </div>`;
+}
 export async function switchViewingVault(ownerId) {
     state.viewingOwner = ownerId || '';
     if (state.viewingOwner) sessionStorage.setItem('mf_viewing_owner', state.viewingOwner);
