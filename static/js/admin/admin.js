@@ -32,7 +32,7 @@ export async function loadAdminUsers() {
               <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${roleBadgeClass}">${escHtml(u.role)}</span>
               ${selfTag}
             </div>
-            <div class="text-[11px] text-slate-400">${u.email ? escHtml(u.email) + ' • ' : ''}Vault Size: <b>${formatBytes(u.db_size_bytes)}</b> • Joined: ${escHtml(u.created_at)}</div>
+            <div class="text-[11px] text-slate-400">${u.email ? escHtml(u.email) + ' • ' : ''}Vault Size: <b>${formatBytes(u.db_size_bytes)}</b> • Joined: ${escHtml(formatUtcToLocal(u.created_at))}</div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button type="button" onclick="toggleUserRole('${escHtml(u.user_id)}', '${nextRole}')" class="px-2.5 py-1.5 rounded-lg bg-card hover:bg-cardHover border border-border text-[11px] font-medium">${isAdmin ? 'Make Standard User' : 'Promote to Admin'}</button>

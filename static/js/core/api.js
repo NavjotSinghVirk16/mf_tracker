@@ -32,7 +32,28 @@ export function formatUtcToLocal(utcStr) {
     const dt = new Date(iso);
     return isNaN(dt.getTime())
         ? `${utcStr} UTC`
-        : dt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        : dt.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+}
+
+export function formatServerWallClockToLocal(hour, minute, serverTz = 'Asia/Kolkata') {
+    const hh = String(hour ?? 8).padStart(2, '0');
+    const mm = String(minute ?? 0).padStart(2, '0');
+    try {
+        const now = new Date();
+        const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: serverTz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+        const utcGuess = new Date(`${ymd}T${hh}:${mm}:00Z`);
+        const parts = new Intl.DateTimeFormat('en-US', { timeZone: serverTz, timeZoneName: 'shortOffset' }).formatToParts(utcGuess);
+        const offStr = parts.find(p => p.type === 'timeZoneName')?.value || 'GMT+05:30';
+        const m = offStr.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+        const sign = m?.[1] === '-' ? -1 : 1;
+        const offMins = m ? sign * (parseInt(m[2], 10) * 60 + parseInt(m[3] || '0', 10)) : 330;
+        const localDt = new Date(utcGuess.getTime() - offMins * 60000);
+        const localTxt = localDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+        const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        return viewerTz && viewerTz !== serverTz ? `${localTxt} (${hh}:${mm} ${serverTz})` : localTxt;
+    } catch {
+        return `${hh}:${mm} (${serverTz})`;
+    }
 }
 
 const LOG_LEVELS = { debug: 0, info: 1, warn: 2, error: 3, silent: 4 };

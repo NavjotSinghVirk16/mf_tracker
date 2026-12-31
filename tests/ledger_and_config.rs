@@ -83,8 +83,13 @@ fn test_manual_ledger_crud_filters_and_scheme_linker() {
     }).unwrap();
     assert_eq!(get_portfolio_account_stats(&port).unwrap().total_transactions, 2);
 
+    let recent_rows = query_transactions(&port, Some(36500), None, None, Some("INF879O01027"), Some("F10")).unwrap();
+    assert_eq!(recent_rows.len(), 2);
+    assert!(query_transactions(&port, Some(30), None, None, Some("INF879O01027"), Some("F10")).unwrap().is_empty());
+
     delete_transaction(&mut port, id2).unwrap();
     assert!(delete_transaction(&mut port, 99999).is_err());
+    assert_eq!(mf_tracker::utils::configured_tz(), chrono_tz::Asia::Kolkata);
     let _ = fs::remove_dir_all(&dir);
 }
 #[test]

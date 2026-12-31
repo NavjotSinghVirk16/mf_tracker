@@ -1,4 +1,4 @@
-import { apiFetch, escHtml, formatUtcToLocal } from '../core/index.js';
+import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from '../core/index.js';
@@ -212,9 +212,8 @@ export async function loadCamsAutoSettings() {
     const pipeReqMeta = document.getElementById('pipeReqMeta');
     const pipeReqBadge = document.getElementById('pipeReqBadge');
     if (pipeReqMeta) {
-        const hh = String(browserSt.request_ist_hour ?? 8).padStart(2, '0');
-        const mm = String(browserSt.request_ist_minute ?? 0).padStart(2, '0');
-        pipeReqMeta.textContent = ivDays > 0 ? `Every ${ivDays}d @ ${hh}:${mm} IST` : 'Manual trigger ready';
+        const schedTxt = formatServerWallClockToLocal(browserSt.request_ist_hour ?? 8, browserSt.request_ist_minute ?? 0, browserSt.server_tz || 'Asia/Kolkata');
+        pipeReqMeta.textContent = ivDays > 0 ? `Every ${ivDays}d @ ${schedTxt}` : 'Manual trigger ready';
     }
     if (pipeReqBadge) {
         pipeReqBadge.textContent = ivDays > 0 ? 'Scheduled' : 'Manual';

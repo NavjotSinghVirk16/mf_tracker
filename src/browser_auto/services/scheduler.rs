@@ -2,7 +2,6 @@ use super::cams_portal::{CamsPortalRequest, submit_cams_portal_form};
 use crate::browser_auto::{config::BrowserAutoConfig, repository::schedule_store::{self, BrowserScheduleRecord}};
 use crate::state::AppState;
 use chrono::{DateTime, NaiveDateTime, NaiveTime, TimeZone, Utc};
-use chrono_tz::Asia::Kolkata;
 use std::time::Duration;
 use tracing::{error, info};
 
@@ -14,13 +13,15 @@ pub fn is_schedule_due_at(rec: &BrowserScheduleRecord, now_utc: DateTime<Utc>, i
     let Ok(last_naive) = NaiveDateTime::parse_from_str(last_str, "%Y-%m-%d %H:%M:%S") else {
         return true;
     };
-    let last_ist_date = Utc.from_utc_datetime(&last_naive).with_timezone(&Kolkata).date_naive();
-    let target_date = last_ist_date + chrono::Duration::days(rec.interval_days as i64);
+    let tz = crate::utils::configured_tz();
+    let last_local_date = Utc.from_utc_datetime(&last_naive).with_timezone(&tz).date_naive();
+    let target_date = last_local_date + chrono::Duration::days(rec.interval_days as i64);
     let target_time = NaiveTime::from_hms_opt(ist_hour.min(23), ist_minute.min(59), 0).unwrap_or_else(|| NaiveTime::from_hms_opt(8, 0, 0).unwrap());
-    let now_ist = now_utc.with_timezone(&Kolkata);
-    match Kolkata.from_local_datetime(&target_date.and_time(target_time)).single() {
-        Some(target_ist) => now_ist >= target_ist,
-        None => now_ist.date_naive() >= target_date,
+    let now_local = now_utc.with_timezone(&tz);
+    let ndt = target_date.and_time(target_time);
+    match tz.from_local_datetime(&ndt).single().or_else(|| tz.from_local_datetime(&ndt).earliest()) {
+        Some(target_dt) => now_local >= target_dt,
+        None => now_local.date_naive() >= target_date,
     }
 }
 

@@ -48,7 +48,7 @@ pub(super) fn build_ledger_grid(
         if tx.nav > 0.0 { agg.tx_nav = Some(tx.nav); }
     }
     let Some(start_date) = min_date else { return Err("No valid transaction dates found".to_string()) };
-    let today = chrono::Local::now().date_naive();
+    let today = crate::utils::today_configured_tz();
     let end_date = filter_to.map_or(max_date.unwrap_or(today).max(today), |ft| max_date.unwrap_or(today).max(today).min(ft));
     let mut funds: Vec<FundMeta> = funds_map.into_values().collect();
     funds.sort_by(|a, b| a.first_tx_date.cmp(&b.first_tx_date).then_with(|| a.fund_name.cmp(&b.fund_name)).then_with(|| a.folio.cmp(&b.folio)));

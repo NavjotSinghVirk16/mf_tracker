@@ -101,7 +101,7 @@ pub fn calculate_capital_gains(
             }
         }
     }
-    let today = chrono::Local::now().date_naive();
+    let today = crate::utils::today_configured_tz();
     let current_fy = indian_financial_year(today);
     fy_set.insert(current_fy.clone());
     let realised_eq_ltcg: f64 = all_lots.iter().filter(|l| l.financial_year == current_fy && matches!(l.category, Category::Equity) && l.gain_term == GainTerm::LTCG).map(|l| l.capital_gain).sum();

@@ -8,7 +8,7 @@ const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc 
 const { sortTxItems, buildAmcTxGroups } = await import('../static/js/ledger/index.js');
 const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr, resolveBubbleAnchorSeries } = await import('../static/js/chart/index.js');
 const { buildCycloneModel } = await import('../static/js/chart/index.js');
-const { formatBytes, formatUtcToLocal, escHtml } = await import('../static/js/core/index.js');
+const { formatBytes, formatUtcToLocal, formatServerWallClockToLocal, escHtml } = await import('../static/js/core/index.js');
 
 test('holdings-filter: AMC detection, sorting, custom XIRR & AMC grouping', () => {
     assert.equal(detectFundHouse('Aditya Birla Sun Life Frontline Equity'), 'Aditya Birla Sun Life');
@@ -77,6 +77,7 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     assert.equal(formatBytes(1536), '1.5 KB');
     assert.equal(escHtml('<script>'), '&lt;script&gt;');
     assert.ok(formatUtcToLocal('2026-12-26 03:41:00').length > 5);
+    assert.ok(formatServerWallClockToLocal(8, 0, 'Asia/Kolkata').length > 3);
 });
 
 test('fund-deltas: 1W & 1M cashflow-neutral delta calculation and KPI rotation', async () => {

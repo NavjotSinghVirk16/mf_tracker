@@ -1,25 +1,26 @@
 use super::coordinator::SyncCoordinator;
 use crate::nav_sync::config::NavSyncConfig;
 use chrono::{DateTime, NaiveTime, TimeZone, Utc};
-use chrono_tz::Asia::Kolkata;
 use std::time::Duration;
 use tokio::time::sleep;
 use tracing::{error, info};
 
 pub fn next_ist_schedule(now_utc: DateTime<Utc>) -> (DateTime<Utc>, &'static str, Duration) {
     let cfg = NavSyncConfig::load();
-    let now_ist = now_utc.with_timezone(&Kolkata);
-    let (today_ist, tomorrow_ist) = (now_ist.date_naive(), now_ist.date_naive() + chrono::Duration::days(1));
+    let tz = crate::utils::configured_tz();
+    let now_local = now_utc.with_timezone(&tz);
+    let (today_d, tomorrow_d) = (now_local.date_naive(), now_local.date_naive() + chrono::Duration::days(1));
     let morning = NaiveTime::from_hms_opt(cfg.morning_ist_hour, cfg.morning_ist_minute, 0).unwrap_or_else(|| NaiveTime::from_hms_opt(10, 30, 0).unwrap());
     let night = NaiveTime::from_hms_opt(cfg.night_ist_hour, cfg.night_ist_minute, 0).unwrap_or_else(|| NaiveTime::from_hms_opt(23, 45, 0).unwrap());
+    let resolve = |ndt| tz.from_local_datetime(&ndt).single().or_else(|| tz.from_local_datetime(&ndt).earliest());
 
     for (dt_opt, label) in [
-        (Kolkata.from_local_datetime(&today_ist.and_time(morning)).single(), "scheduled_morning_ist"),
-        (Kolkata.from_local_datetime(&today_ist.and_time(night)).single(), "scheduled_night_ist"),
-        (Kolkata.from_local_datetime(&tomorrow_ist.and_time(morning)).single(), "scheduled_morning_ist"),
+        (resolve(today_d.and_time(morning)), "scheduled_morning_ist"),
+        (resolve(today_d.and_time(night)), "scheduled_night_ist"),
+        (resolve(tomorrow_d.and_time(morning)), "scheduled_morning_ist"),
     ] {
-        if let Some(dt_ist) = dt_opt && dt_ist > now_ist {
-            let target_utc = dt_ist.with_timezone(&Utc);
+        if let Some(dt_local) = dt_opt && dt_local > now_local {
+            let target_utc = dt_local.with_timezone(&Utc);
             return (target_utc, label, (target_utc - now_utc).to_std().unwrap_or(Duration::from_secs(60)));
         }
     }
@@ -36,7 +37,8 @@ pub async fn start_background_sync_worker(coordinator: SyncCoordinator, startup_
 
     loop {
         let (next_utc, label, wait_dur) = next_ist_schedule(Utc::now());
-        info!(trigger = label, next_ist = %next_utc.with_timezone(&Kolkata).format("%Y-%m-%d %H:%M"), wait_minutes = wait_dur.as_secs() / 60, "Next AMFI sync scheduled");
+        let tz = crate::utils::configured_tz();
+        info!(trigger = label, %tz, next_local = %next_utc.with_timezone(&tz).format("%Y-%m-%d %H:%M"), wait_minutes = wait_dur.as_secs() / 60, "Next AMFI sync scheduled");
         sleep(wait_dur).await;
         match coordinator.run_auto_sync(label).await {
             Ok(s) => info!(trigger = label, message = %s.message, "Scheduled sync complete"),

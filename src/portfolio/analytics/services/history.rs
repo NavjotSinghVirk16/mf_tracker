@@ -79,7 +79,7 @@ pub fn calculate_portfolio_history(
         agg.cashflow += cf; agg.units += tx.units; if tx.nav > 0.0 { agg.tx_nav = Some(tx.nav); }
     }
     let Some(start_date) = min_date else { return Err("No valid transaction dates found".into()) };
-    let today = chrono::Local::now().date_naive();
+    let today = crate::utils::today_configured_tz();
     let mut end_date = max_date.unwrap_or(today).max(today);
     if let Some(ft) = params.to.as_deref().and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()) { end_date = end_date.min(ft); }
     let eff_from = params.from.as_deref().and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()).or_else(|| match params.period.as_deref()?.trim().to_uppercase().as_str() {

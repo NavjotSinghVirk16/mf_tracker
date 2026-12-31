@@ -1,4 +1,4 @@
-import { apiFetch, state, escHtml } from '../core/index.js';
+import { apiFetch, state, escHtml, formatUtcToLocal } from '../core/index.js';
 import { startLiveSync, stopLiveSync } from '../live-sync.js';
 
 export function applyRolePermissions() {
@@ -114,7 +114,7 @@ export async function loadAccountProfile() {
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
     state.user.live_updates_enabled = p.live_updates_enabled !== false;
-    document.getElementById('accMetaDates').textContent = `Created: ${p.created_at} • Updated: ${p.updated_at}`;
+    document.getElementById('accMetaDates').textContent = `Created: ${formatUtcToLocal(p.created_at)} • Updated: ${formatUtcToLocal(p.updated_at)}`;
 
     document.getElementById('accStatsGrid').innerHTML = `
         <div class="bg-bg border border-border rounded-xl p-3"><span class="text-slate-400 block text-[10px]">Folios</span><b>${st.total_folios}</b></div>

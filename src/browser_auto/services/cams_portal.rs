@@ -29,7 +29,7 @@ pub struct CamsPortalResponse {
     pub message: String,
 }
 pub async fn submit_cams_portal_form(cfg: &BrowserAutoConfig, req: &CamsPortalRequest) -> Result<CamsPortalResponse, String> {
-    let today = chrono::Utc::now().with_timezone(&chrono_tz::Asia::Kolkata).date_naive();
+    let today = crate::utils::today_configured_tz();
     let default_from = (today - chrono::Duration::days(cfg.lookback_days.max(1))).format("%d-%b-%Y").to_string();
     let default_to = today.format("%d-%b-%Y").to_string();
     let resolved = CamsPortalRequest {

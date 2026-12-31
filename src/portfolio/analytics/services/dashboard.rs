@@ -28,9 +28,10 @@ pub fn calculate_dashboard(
     let mut holdings_map: HashMap<(String, String), HoldingAcc> = HashMap::new();
     let mut overall_cashflows: Vec<Payment> = Vec::new();
     let mut latest_valuation_date: Option<NaiveDate> = None;
+    let today = crate::utils::today_configured_tz();
     for tx in transactions {
         let parsed_date = NaiveDate::parse_from_str(tx.tx_date.trim(), "%Y-%m-%d").ok();
-        let fallback_date = parsed_date.unwrap_or_else(|| chrono::Local::now().date_naive());
+        let fallback_date = parsed_date.unwrap_or(today);
         let key = (tx.folio_no.clone(), tx.isin.trim().to_uppercase());
         let entry = holdings_map.entry(key).or_insert_with(|| HoldingAcc {
             folio: tx.folio_no.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
@@ -82,7 +83,6 @@ pub fn calculate_dashboard(
     }
 
     let eps = PortfolioConfig::load().active_units_epsilon;
-    let today = chrono::Local::now().date_naive();
     let val_date = latest_valuation_date.map_or(today, |d| d.max(today));
     let (mut active_funds, mut exited_funds) = (Vec::new(), Vec::new());
     let (mut tot_val, mut tot_inv, mut tot_unr, mut tot_real, mut tot_1d) = (0.0, 0.0, 0.0, 0.0, 0.0);

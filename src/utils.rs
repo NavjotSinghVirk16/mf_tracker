@@ -57,3 +57,29 @@ pub fn round2(v: f64) -> f64 {
 pub fn round4(v: f64) -> f64 {
     (v * 10000.0).round() / 10000.0
 }
+
+pub fn configured_tz() -> chrono_tz::Tz {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let raw = std::env::var("TZ").unwrap_or_default();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return chrono_tz::Asia::Kolkata;
+    }
+    match trimmed.parse::<chrono_tz::Tz>() {
+        Ok(tz) => tz,
+        Err(_) => {
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(tz = %trimmed, "Invalid TZ environment variable; falling back to Asia/Kolkata");
+            }
+            chrono_tz::Asia::Kolkata
+        }
+    }
+}
+
+pub fn now_configured_tz() -> chrono::DateTime<chrono_tz::Tz> {
+    chrono::Utc::now().with_timezone(&configured_tz())
+}
+
+pub fn today_configured_tz() -> chrono::NaiveDate {
+    now_configured_tz().date_naive()
+}

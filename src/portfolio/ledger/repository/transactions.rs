@@ -39,15 +39,18 @@ pub fn compute_fingerprint_parts(folio: &str, isin: &str, date: &str, tx_type: &
     crate::utils::compute_canonical_tx_fingerprint(folio, isin, date, tx_type, units, gross, stamp, stt, occ)
 }
 pub fn query_transactions(conn: &Connection, days: Option<i64>, from_date: Option<&str>, to_date: Option<&str>, isin: Option<&str>, folio: Option<&str>) -> Result<Vec<TransactionRow>, String> {
-    let day_mod = match days { Some(d) if d > 0 => Some(format!("-{d} days")), _ => None };
+    let cutoff_str = match days {
+        Some(d) if d > 0 => Some((crate::utils::today_configured_tz() - chrono::Duration::days(d)).format("%Y-%m-%d").to_string()),
+        _ => None,
+    };
     let mut stmt = conn.prepare(
         "SELECT t.id, f.folio_no, f.amc_name, t.isin, t.scheme_code, t.fund_name, t.category, t.tx_date, t.tx_type, t.description, t.units, t.nav, t.gross_amount, t.stamp_duty, t.stt, t.net_amount, t.balance_units
          FROM transactions t JOIN folios f ON f.id = t.folio_id
-         WHERE (?1 IS NULL OR t.tx_date >= date('now', ?1)) AND (?2 IS NULL OR t.tx_date >= ?2) AND (?3 IS NULL OR t.tx_date <= ?3) AND (?4 IS NULL OR t.isin = UPPER(TRIM(?4))) AND (?5 IS NULL OR f.folio_no = TRIM(?5))
+         WHERE (?1 IS NULL OR t.tx_date >= ?1) AND (?2 IS NULL OR t.tx_date >= ?2) AND (?3 IS NULL OR t.tx_date <= ?3) AND (?4 IS NULL OR t.isin = UPPER(TRIM(?4))) AND (?5 IS NULL OR f.folio_no = TRIM(?5))
          ORDER BY t.tx_date DESC, t.id DESC"
     ).map_err(|e| format!("Failed preparing transactions query: {e}"))?;
 
-    let rows = stmt.query_map(params![day_mod, from_date, to_date, isin, folio], |r| {
+    let rows = stmt.query_map(params![cutoff_str, from_date, to_date, isin, folio], |r| {
         Ok(TransactionRow {
             id: r.get(0)?, folio_no: r.get(1)?, amc_name: r.get(2)?, isin: r.get(3)?, scheme_code: r.get(4)?,
             fund_name: r.get(5)?, category: r.get(6)?, tx_date: r.get(7)?, tx_type: r.get(8)?, description: r.get(9)?,

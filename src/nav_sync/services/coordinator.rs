@@ -1,7 +1,6 @@
 use super::{fetcher::{build_amfi_history_url, fetch_amfi_with_retry}, parser::parse_amfi_text_with_ceiling};
 use crate::nav_sync::{config::NavSyncConfig, repository::nav_repo::{self, LifecycleTransitionStats, NavRecord, SchemeRecord, UpsertCounts}};
-use chrono::{NaiveDate, Utc};
-use chrono_tz::Asia::Kolkata;
+use chrono::NaiveDate;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -29,7 +28,7 @@ pub struct SyncCoordinator {
 impl SyncCoordinator {
     pub fn new(nav_db: Arc<Mutex<Connection>>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: None } }
     pub fn new_with_events(nav_db: Arc<Mutex<Connection>>, tx: broadcast::Sender<String>) -> Self { Self { nav_db, lock: Arc::new(Semaphore::new(1)), events_tx: Some(tx) } }
-    pub fn today_ist() -> NaiveDate { Utc::now().with_timezone(&Kolkata).date_naive() }
+    pub fn today_ist() -> NaiveDate { crate::utils::today_configured_tz() }
 
     pub async fn refresh_lifecycle(&self) -> Result<LifecycleTransitionStats, String> {
         let (nav_db, today) = (self.nav_db.clone(), Self::today_ist());

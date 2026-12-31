@@ -17,6 +17,6 @@ pub async fn export_portfolio_xlsx(State(state): State<AppState>, viewer: Portfo
         generate_portfolio_xlsx(&txs, &hists, q.from.as_deref(), q.to.as_deref())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Export worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    let fname = format!("attachment; filename=\"mf_portfolio_ledger_{}_{}.xlsx\"", uid, chrono::Local::now().format("%Y-%m-%d"));
+    let fname = format!("attachment; filename=\"mf_portfolio_ledger_{}_{}.xlsx\"", uid, crate::utils::today_configured_tz().format("%Y-%m-%d"));
     Ok((StatusCode::OK, [(header::CONTENT_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string()), (header::CONTENT_DISPOSITION, fname)], bytes).into_response())
 }
