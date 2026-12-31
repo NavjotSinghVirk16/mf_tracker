@@ -1,4 +1,4 @@
-import { apiFetch, state, escHtml, formatUtcToLocal } from '../core/index.js';
+import { apiFetch, state, escHtml, formatUtcToLocal, showAppToast } from '../core/index.js';
 import { startLiveSync, stopLiveSync } from '../live-sync.js';
 
 export function applyRolePermissions() {
@@ -34,9 +34,12 @@ export async function refreshVaultSwitcher() {
     const activeShare = state.sharedWithMe.find(s => s.user_id === state.viewingOwner);
     const ro = Boolean(activeShare);
     const sc = ro ? activeShare.scopes : { can_chart: true, can_tax: true, can_transactions: true, can_export: true };
-    document.getElementById('readOnlyBanner')?.classList.toggle('hidden', !ro);
-    const lbl = document.getElementById('readOnlyOwnerLabel');
-    if (lbl && ro) lbl.textContent = `@${state.viewingOwner}`;
+    document.body?.classList.toggle('ro-vault-theme', ro);
+    const mLbl = document.getElementById('mobileVaultBarLabel');
+    if (mLbl) {
+        mLbl.textContent = ro ? 'Read-Only Vault:' : 'Active Vault:';
+        mLbl.className = ro ? 'text-violet-300 font-semibold' : 'text-slate-400 font-medium';
+    }
     document.querySelectorAll('[data-tab="import"]').forEach(el => el.classList.toggle('hidden', ro));
     document.getElementById('casReadOnlyNotice')?.classList.toggle('hidden', !ro);
     document.getElementById('casUploadForm')?.classList.toggle('hidden', ro);
@@ -424,6 +427,9 @@ export async function switchViewingVault(ownerId) {
     if (fySel) fySel.innerHTML = '';
 
     await refreshVaultSwitcher();
+    if (state.viewingOwner) {
+        showAppToast(`Viewing @${state.viewingOwner}'s vault (Read-Only)`, 'info');
+    }
     if (window.loadDashboard) await window.loadDashboard();
     const activeTab = document.querySelector('.nav-btn.bg-card')?.dataset.tab || 'overview';
     const tabBtn = document.querySelector(`.nav-btn[data-tab="${activeTab}"]`);

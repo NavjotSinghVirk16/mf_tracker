@@ -91,10 +91,19 @@ export async function loadDashboard() {
     document.getElementById('kpiInvested').textContent = fmtINR(dashboardData.overall_invested);
     document.getElementById('kpiActiveCount').textContent = `${dashboardData.funds.length} Active Funds`;
 
+    const hasAnyHoldings = (dashboardData.funds?.length || 0) + (dashboardData.exited_funds?.length || 0) > 0;
     const todayPct = dashboardData.overall_current_value > 0
         ? (dashboardData.overall_todays_gain / Math.max(dashboardData.overall_current_value - dashboardData.overall_todays_gain, 1)) * 100
         : 0;
-    startKpiDeltaRotator(dashboardData.overall_todays_gain, todayPct);
+    if (hasAnyHoldings) {
+        startKpiDeltaRotator(dashboardData.overall_todays_gain, todayPct);
+    } else {
+        const kpiEl = document.getElementById('kpiToday');
+        if (kpiEl) {
+            kpiEl.className = 'text-xs mt-1 text-slate-400 flex items-center justify-between gap-1.5';
+            kpiEl.textContent = '1D: ₹0 (0.00%)';
+        }
+    }
 
     const unEl = document.getElementById('kpiUnrealised');
     unEl.textContent = fmtINR(dashboardData.overall_unrealised_gain);
@@ -119,7 +128,7 @@ export async function loadDashboard() {
     initOverviewControls();
     renderAllocation(dashboardData.funds, dashboardData.overall_current_value);
     renderHoldings();
-    hydrateFundDeltas(dashboardData.funds, renderHoldings);
+    if (hasAnyHoldings) hydrateFundDeltas(dashboardData.funds, renderHoldings);
 }
 
 function renderAllocation(funds, totalVal) {

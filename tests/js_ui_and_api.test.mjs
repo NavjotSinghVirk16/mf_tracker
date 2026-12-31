@@ -261,4 +261,64 @@ test('HTML inline event handlers all exist on window in static/js/main.js', asyn
     assert.deepEqual(missing, [], `Inline HTML handlers missing from Object.assign(window, ...) in main.js: ${missing.join(', ')}`);
 });
 
+test('refreshVaultSwitcher: toggles ro-vault-theme border accent class without layout banner', async () => {
+    const bodyClasses = new Set();
+    const els = new Map([
+        ['vaultSwitcherSelect', { innerHTML: '', classList: { toggle: () => {} } }],
+        ['mobileVaultSwitcherSelect', { innerHTML: '', classList: { toggle: () => {} } }],
+        ['mobileVaultBar', { classList: { toggle: () => {} } }],
+        ['mobileVaultBarLabel', { textContent: '', className: '' }],
+    ]);
+    globalThis.document = {
+        body: { classList: { toggle: (c, on) => (on ? bodyClasses.add(c) : bodyClasses.delete(c)) } },
+        getElementById: (id) => els.get(id) || null,
+        querySelectorAll: () => [],
+    };
+    globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+            shared_with_me: [{ user_id: 'alice', scopes: { can_chart: true, can_tax: true, can_transactions: true, can_export: true } }],
+        }),
+    });
+
+    const { refreshVaultSwitcher } = await import('../static/js/auth/index.js');
+    state.user.user_id = 'navjot';
+    state.viewingOwner = 'alice';
+    await refreshVaultSwitcher();
+    assert.equal(bodyClasses.has('ro-vault-theme'), true);
+    assert.equal(els.get('mobileVaultBarLabel').textContent, 'Read-Only Vault:');
+
+    state.viewingOwner = '';
+    await refreshVaultSwitcher();
+    assert.equal(bodyClasses.has('ro-vault-theme'), false);
+    assert.equal(els.get('mobileVaultBarLabel').textContent, 'Active Vault:');
+});
+
+test('loadDashboard: skips /api/portfolio-history when vault has zero funds', async () => {
+    const els = new Map([
+        ['kpiCurrent', { textContent: '' }], ['kpiInvested', { textContent: '' }], ['kpiActiveCount', { textContent: '' }],
+        ['kpiToday', { textContent: '', className: '' }], ['kpiUnrealised', { textContent: '', className: '' }],
+        ['kpiUnrealisedPct', { textContent: '' }], ['kpiTotalGain', { textContent: '', innerHTML: '', className: '' }],
+        ['kpiRealised', { textContent: '' }], ['kpiXirr', { innerHTML: '', className: '' }],
+        ['allocBar', { innerHTML: '' }], ['allocLegend', { innerHTML: '' }], ['holdingsContainer', { innerHTML: '' }],
+    ]);
+    globalThis.document = { getElementById: (id) => els.get(id) || null, querySelectorAll: () => [] };
+    const calledUrls = [];
+    globalThis.fetch = async (url) => {
+        calledUrls.push(url);
+        return {
+            ok: true, status: 200,
+            json: async () => ({
+                funds: [], exited_funds: [], overall_current_value: 0, overall_invested: 0,
+                overall_todays_gain: 0, overall_unrealised_gain: 0, overall_gain: 0,
+                overall_realised_gain: 0, overall_xirr: 0, has_partial_history: false,
+            }),
+        };
+    };
+    const { loadDashboard } = await import('../static/js/overview/index.js');
+    await loadDashboard();
+    assert.deepEqual(calledUrls, ['/api/dashboard']);
+});
+
 test.after(() => process.exit(0));

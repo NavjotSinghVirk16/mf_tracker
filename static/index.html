@@ -79,6 +79,29 @@
             border-color: #60a5fa;
         }
 
+        body.ro-vault-theme .border-border,
+        body.ro-vault-theme .border-border\/50,
+        body.ro-vault-theme .border-border\/60,
+        body.ro-vault-theme .border-border\/70,
+        body.ro-vault-theme .border-border\/80,
+        body.ro-vault-theme .border-border\/90 {
+            border-color: rgba(139, 92, 246, 0.42) !important;
+        }
+
+        body.ro-vault-theme .divide-border > :not([hidden]) ~ :not([hidden]),
+        body.ro-vault-theme .divide-border\/40 > :not([hidden]) ~ :not([hidden]),
+        body.ro-vault-theme .divide-border\/50 > :not([hidden]) ~ :not([hidden]),
+        body.ro-vault-theme .divide-border\/60 > :not([hidden]) ~ :not([hidden]) {
+            border-color: rgba(139, 92, 246, 0.34) !important;
+        }
+
+        body.ro-vault-theme #vaultSwitcherSelect,
+        body.ro-vault-theme #mobileVaultSwitcherSelect {
+            border-color: rgba(167, 139, 250, 0.7) !important;
+            background-color: rgba(76, 29, 149, 0.25) !important;
+            color: #ddd6fe !important;
+        }
+
         .chart-maximized {
             position: fixed !important;
             inset: 0 !important;
@@ -279,17 +302,9 @@
     <main id="appView" class="hidden w-full px-2 sm:px-4 lg:px-6 xl:px-8 pt-2.5 space-y-3.5">
         <div id="mobileVaultBar"
             class="hidden md:hidden flex items-center justify-between gap-2 bg-card border border-border rounded-xl px-3 py-1.5 text-xs">
-            <span class="text-slate-400 font-medium">Active Vault:</span>
+            <span id="mobileVaultBarLabel" class="text-slate-400 font-medium">Active Vault:</span>
             <select id="mobileVaultSwitcherSelect" onchange="switchViewingVault(this.value)" style="color-scheme: dark;"
                 class="px-2.5 py-1 rounded-lg bg-bg border border-border text-xs font-semibold text-slate-200 focus:outline-none focus:border-blue-500"></select>
-        </div>
-        <div id="readOnlyBanner"
-            class="hidden bg-amber-950/50 border border-amber-500/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
-            <span>👁️ <b>Read-Only Mode:</b> Viewing <b id="readOnlyOwnerLabel">@owner</b>'s portfolio. Modifications
-                and CAS imports are disabled.</span>
-            <button type="button" onclick="switchViewingVault('')"
-                class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-semibold text-amber-100">Return
-                to My Vault</button>
         </div>
         <section id="section-overview" class="space-y-3.5"></section>
         <section id="section-chart" class="hidden space-y-3"></section>

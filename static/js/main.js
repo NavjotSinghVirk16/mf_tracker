@@ -1,4 +1,4 @@
-import { apiFetch, state, mfLog } from './core/index.js';
+import { apiFetch, state, mfLog, isReadOnlyView } from './core/index.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth/index.js';
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
 import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
@@ -20,6 +20,7 @@ import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } 
 const loadedPartials = new Set();
 
 export function resetAppUiOnLogout() {
+    document.body?.classList.remove('ro-vault-theme');
     disposeChart();
     loadedPartials.clear();
     ['chart', 'tax', 'transactions', 'import', 'settings'].forEach(t => {
@@ -49,6 +50,7 @@ async function ensurePartialLoaded(tab) {
 }
 
 export async function switchTab(tab) {
+    if (tab === 'import' && isReadOnlyView()) tab = 'overview';
     const curTab = document.querySelector('.nav-btn.bg-card')?.dataset.tab;
     if (curTab === 'settings' && tab !== 'settings' && hasUnsavedConfigs() && !confirm('You have unsaved configuration changes. Leave without saving?')) return;
     mfLog.debug('UI', `Switching active tab -> ${tab}`);
@@ -57,15 +59,17 @@ export async function switchTab(tab) {
         document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(b => {
-        b.className = b.dataset.tab === tab
+        const keepHidden = b.classList.contains('hidden') ? ' hidden' : '';
+        b.className = (b.dataset.tab === tab
             ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-card text-blue-400'
-            : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white';
+            : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white') + keepHidden;
     });
     closeMobileActionMenu();
     document.querySelectorAll('.mnav-btn').forEach(b => {
-        b.className = b.dataset.tab === tab
+        const keepHidden = b.classList.contains('hidden') ? ' hidden' : '';
+        b.className = (b.dataset.tab === tab
             ? 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold text-blue-400 bg-bg/70 transition'
-            : 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-slate-400 transition';
+            : 'mnav-btn flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium text-slate-400 transition') + keepHidden;
     });
     if (tab === 'import') {
         await refreshVaultSwitcher();
