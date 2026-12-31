@@ -37,8 +37,10 @@ COPY --chmod=755 entrypoint.sh /app/entrypoint.sh
 # Layer 2: Downloads binary + static.tar.gz into /app/default_static (~2s on version bump)
 ARG GITHUB_REPO=NavjotSinghVirk16/mf_tracker
 ARG VERSION=latest
+ARG ECHARTS_VERSION=latest
+ARG TAILWIND_VERSION=latest
 
-RUN mkdir -p /app/default_static /app/default_config \
+RUN mkdir -p /app/default_static/vendor /app/default_config \
     && python3 -c 'import os, json, tarfile, urllib.request; \
 repo = os.environ["GITHUB_REPO"]; ver = os.environ["VERSION"]; \
 api = "https:" + chr(47)*2 + "api.github." + "com" + chr(47) + "repos" + chr(47) + repo + "/releases?per_page=5"; \
@@ -49,7 +51,13 @@ urllib.request.urlretrieve(url_for("mf_tracker-linux-gnu"), "/app/mf_tracker"); 
 urllib.request.urlretrieve(url_for("static.tar.gz"), "/tmp/static.tar.gz"); \
 tarfile.open("/tmp/static.tar.gz").extractall("/app/default_static"); os.remove("/tmp/static.tar.gz"); \
 urllib.request.urlretrieve(url_for("config.tar.gz"), "/tmp/config.tar.gz"); \
-tarfile.open("/tmp/config.tar.gz").extractall("/app/default_config"); os.remove("/tmp/config.tar.gz")' \
+tarfile.open("/tmp/config.tar.gz").extractall("/app/default_config"); os.remove("/tmp/config.tar.gz"); \
+ec_v = os.environ["ECHARTS_VERSION"]; tw_v = os.environ["TAILWIND_VERSION"]; \
+ec_url = "https:" + chr(47)*2 + "cdn.jsdelivr." + "net/npm/echarts@" + ec_v + "/dist/echarts.min.js"; \
+tw_url = "https:" + chr(47)*2 + "cdn.tailwindcss." + "com" + ("" if tw_v == "latest" else "/" + tw_v); \
+fetch = lambda u, d: open(d, "wb").write(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read()); \
+fetch(ec_url, "/app/default_static/vendor/echarts.min.js"); \
+fetch(tw_url, "/app/default_static/vendor/tailwindcss.js")' \
     && chmod 755 /app/mf_tracker
 
 VOLUME ["/data", "/app/static", "/app/config"]
