@@ -131,11 +131,15 @@ fn module_specs() -> Vec<(&'static str, &'static str, &'static str, Vec<FieldSpe
             ("rw_cache_kb", "Read-Write SQLite Cache (KB)", "int", "advanced", None),
             ("sse_keepalive_secs", "SSE Heartbeat Interval (Secs)", "int", "advanced", Some("NAV_SSE_KEEPALIVE_SECS")),
         ]),
-        ("cas_ingest", "CAS PDF Ingestion & Reconciliation", "Upload size limits, casparser binary path, and category keywords.", vec![
+        ("cas_ingest", "CAS PDF Ingestion & Reconciliation", "Upload size limits, casparser binary path, statutory tax slabs, and category keywords.", vec![
             ("max_upload_mb", "Max CAS PDF Upload Size (MB)", "int", "advanced", Some("CAS_MAX_UPLOAD_MB")),
             ("casparser_bin", "casparser CLI Binary Path", "string", "advanced", Some("CASPARSER_BIN")),
             ("history_limit", "Import History Rows Shown", "int", "advanced", Some("CAS_HISTORY_LIMIT")),
             ("reconciliation_tolerance", "Unit Reconciliation Tolerance", "float", "advanced", Some("CAS_RECONCILE_TOLERANCE")),
+            ("stamp_duty_tolerance", "Stamp Duty Match Tolerance (₹)", "float", "advanced", Some("CAS_STAMP_DUTY_TOLERANCE")),
+            ("stt_tolerance", "STT Match Tolerance (₹)", "float", "advanced", Some("CAS_STT_TOLERANCE")),
+            ("stamp_duty_rates", "Stamp Duty Rate Slabs (JSON)", "json_array", "advanced", Some("CAS_STAMP_DUTY_RATES")),
+            ("stt_rates", "STT Rate Slabs (JSON)", "json_array", "advanced", Some("CAS_STT_RATES")),
             ("equity_keywords", "Equity Category Keywords", "string_array", "advanced", None),
             ("debt_keywords", "Debt Category Keywords", "string_array", "advanced", None),
             ("hybrid_keywords", "Hybrid Category Keywords", "string_array", "advanced", None),
@@ -202,6 +206,7 @@ pub fn update_module_config(module: &str, updates: &Map<String, Value>) -> Resul
             "bool" => new_val.is_boolean(), "int" => new_val.as_i64().is_some() || new_val.as_u64().is_some(), "float" => new_val.as_f64().is_some(),
             "string" | "mode_select" => new_val.is_string(), "string_array" => new_val.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
             "int_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_i64().is_some())), "float_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_f64().is_some())),
+            "json_array" => new_val.as_array().is_some_and(|a| a.iter().all(Value::is_object)),
             _ => false,
         };
         if !valid { return Err(format!("Invalid value type for '{k}' (expected {kind})")); }

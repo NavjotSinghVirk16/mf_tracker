@@ -65,6 +65,9 @@ function renderFieldControl(mod, f, disableReason) {
     } else if (f.kind === 'mode_select') {
         const opts = ['none', 'container', 'host', 'bundled'].map(m => `<option value="${m}" ${String(activeVal) === m ? 'selected' : ''}>${m}</option>`).join('');
         inputHtml = `<select id="${id}" ${disAttr} onchange="onConfigFieldPreview('${mod}','${f.key}')" style="color-scheme: dark;" class="px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100">${opts}</select>`;
+    } else if (f.kind === 'json_array') {
+        const str = JSON.stringify(Array.isArray(activeVal) ? activeVal : [], null, 2);
+        inputHtml = `<textarea id="${id}" rows="4" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}')" class="w-full sm:w-80 px-2.5 py-1.5 rounded-lg bg-card border border-border font-mono text-[11px] text-slate-100">${escHtml(str)}</textarea>`;
     } else if (f.kind.endsWith('_array')) {
         const str = Array.isArray(activeVal) ? activeVal.join(', ') : String(activeVal ?? '');
         inputHtml = `<textarea id="${id}" rows="2" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}')" class="w-full px-2.5 py-1.5 rounded-lg bg-card border border-border font-mono text-[11px] text-slate-100">${escHtml(str)}</textarea>`;
@@ -149,6 +152,9 @@ function parseInputVal(el, kind) {
     if (kind === 'bool') return Boolean(el.checked);
     if (kind === 'int') return parseInt(el.value, 10);
     if (kind === 'float') return parseFloat(el.value);
+    if (kind === 'json_array') {
+        try { const parsed = JSON.parse(el.value); return Array.isArray(parsed) ? parsed : null; } catch { return null; }
+    }
     if (kind === 'string_array') return el.value.split(',').map(s => s.trim()).filter(Boolean);
     if (kind === 'int_array') return el.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n));
     if (kind === 'float_array') return el.value.split(',').map(s => parseFloat(s.trim())).filter(n => !Number.isNaN(n));

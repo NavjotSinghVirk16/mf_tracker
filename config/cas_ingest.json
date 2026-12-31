@@ -6,9 +6,12 @@
   "stamp_duty_tolerance": 0.05,
   "stt_tolerance": 1.0,
   "stamp_duty_rates": [
+    { "from": "1970-01-01", "rate": 0.0 },
     { "from": "2020-07-01", "rate": 0.00005 }
   ],
   "stt_rates": [
+    { "from": "1970-01-01", "rate": 0.0 },
+    { "from": "2004-10-01", "rate": 0.0025 },
     { "from": "2013-06-01", "rate": 0.00001 }
   ],
   "equity_keywords": [

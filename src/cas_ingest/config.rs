@@ -34,8 +34,15 @@ impl Default for CasIngestConfig {
             reconciliation_tolerance: 0.001,
             stamp_duty_tolerance: 0.05,
             stt_tolerance: 1.0,
-            stamp_duty_rates: vec![TaxRateSlab { from: "2020-07-01".into(), rate: 0.00005 }],
-            stt_rates: vec![TaxRateSlab { from: "2013-06-01".into(), rate: 0.00001 }],
+            stamp_duty_rates: vec![
+                TaxRateSlab { from: "1970-01-01".into(), rate: 0.0 },
+                TaxRateSlab { from: "2020-07-01".into(), rate: 0.00005 },
+            ],
+            stt_rates: vec![
+                TaxRateSlab { from: "1970-01-01".into(), rate: 0.0 },
+                TaxRateSlab { from: "2004-10-01".into(), rate: 0.0025 },
+                TaxRateSlab { from: "2013-06-01".into(), rate: 0.00001 },
+            ],
             equity_keywords: to_vec(&["equity", "elss", "index", "etf", "mid cap", "small cap", "large cap", "flexi cap"]),
             debt_keywords: to_vec(&["debt", "liquid", "gilt", "money market", "overnight", "corporate bond"]),
             hybrid_keywords: to_vec(&["hybrid", "balanced", "arbitrage", "multi asset"]),
@@ -50,6 +57,10 @@ impl CasIngestConfig {
         if let Some(v) = env::var("CASPARSER_BIN").ok().filter(|s| !s.trim().is_empty()) { cfg.casparser_bin = v; }
         if let Some(v) = env::var("CAS_HISTORY_LIMIT").ok().and_then(|s| s.parse().ok()) { cfg.history_limit = v; }
         if let Some(v) = env::var("CAS_RECONCILE_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.reconciliation_tolerance = v; }
+        if let Some(v) = env::var("CAS_STAMP_DUTY_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.stamp_duty_tolerance = v; }
+        if let Some(v) = env::var("CAS_STT_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.stt_tolerance = v; }
+        if let Some(v) = env::var("CAS_STAMP_DUTY_RATES").ok().and_then(|s| serde_json::from_str(&s).ok()) { cfg.stamp_duty_rates = v; }
+        if let Some(v) = env::var("CAS_STT_RATES").ok().and_then(|s| serde_json::from_str(&s).ok()) { cfg.stt_rates = v; }
         cfg
     }
 }
