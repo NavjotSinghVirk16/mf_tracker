@@ -1,6 +1,6 @@
 [package]
 name = "mf_tracker"
-version = "1.0.0"  # First stable v1.0.0 production release
+version = "1.0.1"  # fix(ui): clear fund delta cache on reload, dispose ECharts on logout & skip hidden KPI ticks; fix(auth): enforce HTTPS Secure cookie consistency & rollback-safe SQLCipher vault re-keying; feat(core,ui): standardize backend dates on .env TZ & display explicit timezone labels in frontend; feat(ui): add Settings About section displaying version info, licenses, and disclaimers; chore(pwa): remove no-op fetch event listener from service worker; build(docker,ui): vendor latest ECharts and Tailwind JS into default_static/vendor at build time
 edition = "2024"
 
 [dependencies]
