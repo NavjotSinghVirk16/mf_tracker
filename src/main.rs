@@ -148,6 +148,7 @@ async fn main() {
 
     // 7. Build Axum router
     let health_state = shared_state.clone();
+    let shutdown_state = shared_state.clone();
     let app = build_api_router(shared_state)
         .route(
             "/api/health",
@@ -178,6 +179,37 @@ async fn main() {
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await
     .expect("Server crashed unexpectedly");
+
+    info!("Shutdown signal received; locking user vaults and checkpointing SQLite WALs");
+    if let Ok(mut map) = shutdown_state.sessions.write() {
+        map.clear();
+    }
+    if let Ok(nav) = shutdown_state.nav_db.lock() {
+        let _ = nav.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+    if let Ok(auth) = shutdown_state.auth_db.lock() {
+        let _ = auth.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+    info!("Graceful shutdown complete");
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            sig.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
 }

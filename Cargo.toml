@@ -8,7 +8,7 @@ edition = "2024"
 axum = { version = "0.8", features = ["multipart"] }
 
 # Async runtime needed to run the Axum web server
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 
 # Allows your frontend website to call this backend from another port/domain
 tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
