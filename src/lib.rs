@@ -1,4 +1,5 @@
 pub mod admin_ops;
+pub mod ai_assistant;
 pub mod auth;
 pub mod browser_auto;
 pub mod cams_automation;

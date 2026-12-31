@@ -92,7 +92,10 @@ async fn main() {
         .with_portfolio_maint_provider(Arc::new(
             mf_tracker::portfolio::DirectPortfolioMaintProvider,
         ))
-        .with_cams_auto_provider(Arc::new(cams_automation::DirectCamsAutoProvider));
+        .with_cams_auto_provider(Arc::new(cams_automation::DirectCamsAutoProvider))
+        .with_ai_provider(Arc::new(
+            mf_tracker::ai_assistant::DirectAiAssistantProvider,
+        ));
     let relink_state = shared_state.clone();
     shared_state.sync_coordinator.set_post_sync_hook(Arc::new(move || {
         let _ = relink_state.relink_all_unlocked_sessions();

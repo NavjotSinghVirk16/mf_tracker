@@ -79,6 +79,7 @@ where
 
 pub fn default_module_json(module: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let val = match module {
+        "ai_assistant" => serde_json::to_value(crate::ai_assistant::config::AiAssistantConfig::default()),
         "auth" => serde_json::to_value(crate::auth::config::AuthModuleConfig::default()),
         "nav_sync" => serde_json::to_value(crate::nav_sync::config::NavSyncConfig::default()),
         "portfolio" => serde_json::to_value(crate::portfolio::config::PortfolioConfig::default()),

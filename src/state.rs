@@ -64,9 +64,36 @@ pub struct UserCasCredentials {
     pub pdf_password: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiKeySource {
+    UserKey,
+    ServerFallback,
+    None,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AiStatusInfo {
+    pub available: bool,
+    pub source: AiKeySource,
+    pub server_fallback_available: bool,
+    pub model: String,
+}
+
+pub trait AiProvider: Send + Sync {
+    fn status_for_user(&self, state: &AppState, user_id: &str) -> AiStatusInfo;
+    fn generate_structured_json(
+        &self,
+        state: &AppState,
+        user_id: &str,
+        prompt: &str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>>;
+}
+
 pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
     fn get_user_hitl_level(&self, _user_id: &str) -> String { "always".to_string() }
+    fn get_user_gemini_key(&self, _user_id: &str) -> Option<String> { None }
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
     fn open_user_vault(
         &self,
@@ -282,6 +309,7 @@ pub struct AppState {
     pub portfolio_ledger_provider: Option<Arc<dyn PortfolioLedgerProvider>>,
     pub portfolio_maint_provider: Option<Arc<dyn PortfolioMaintenanceProvider>>,
     pub cams_auto_provider: Option<Arc<dyn CamsAutomationProvider>>,
+    pub ai_provider: Option<Arc<dyn AiProvider>>,
     /// Active sessions keyed by random 64-hex bearer/cookie token.
     /// Dropping a session drops its `Arc<Mutex<Connection>>` when no other sessions remain.
     pub sessions: Arc<RwLock<HashMap<String, SessionEntry>>>,
@@ -327,6 +355,7 @@ impl AppState {
             portfolio_ledger_provider: None,
             portfolio_maint_provider: None,
             cams_auto_provider: None,
+            ai_provider: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -335,6 +364,7 @@ impl AppState {
     pub fn with_portfolio_ledger_provider(mut self, p: Arc<dyn PortfolioLedgerProvider>) -> Self { self.portfolio_ledger_provider = Some(p); self }
     pub fn with_portfolio_maint_provider(mut self, p: Arc<dyn PortfolioMaintenanceProvider>) -> Self { self.portfolio_maint_provider = Some(p); self }
     pub fn with_cams_auto_provider(mut self, p: Arc<dyn CamsAutomationProvider>) -> Self { self.cams_auto_provider = Some(p); self }
+    pub fn with_ai_provider(mut self, p: Arc<dyn AiProvider>) -> Self { self.ai_provider = Some(p); self }
 
     pub fn portfolio_ledger(&self) -> Result<&dyn PortfolioLedgerProvider, String> {
         self.portfolio_ledger_provider
