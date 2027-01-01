@@ -114,12 +114,19 @@ pub fn update_module_config(module: &str, updates: &Map<String, Value>) -> Resul
         let Some(f) = spec.fields.iter().find(|sf| sf.key == k && sf.kind != "hidden") else { return Err(format!("Unknown setting '{k}'")); };
         if let Some(ev) = f.env_var && env_override_str(Some(ev)).is_some() { return Err(format!("Setting '{k}' is locked by .env ({ev}); comment it out in .env to edit from UI.")); }
         let valid = match f.kind {
-            "bool" => new_val.is_boolean(), "int" => new_val.as_i64().is_some() || new_val.as_u64().is_some(), "float" => new_val.as_f64().is_some(),
-            "string" | "select" | "mode_select" => new_val.is_string() && f.options.as_ref().is_none_or(|opts| opts.contains(&new_val.as_str().unwrap_or(""))),
-            "string_array" => new_val.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
-            "int_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_i64().is_some())), "float_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_f64().is_some())),
+            "bool" => new_val.is_boolean(),
+            "int" => new_val.as_i64().is_some() || new_val.as_u64().is_some(),
+            "float" => new_val.as_f64().is_some_and(f64::is_finite),
+            "date" => new_val.as_str().is_some_and(|s| chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").is_ok()),
+            "time" => new_val.as_str().is_some_and(|s| chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").is_ok() || chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M:%S").is_ok()),
+            "email" => new_val.as_str().is_some_and(|s| s.trim().is_empty() || s.trim().contains('@')),
+            "url" => new_val.as_str().is_some_and(|s| { let t = s.trim(); t.is_empty() || t.starts_with(concat!("http:", "/", "/")) || t.starts_with(concat!("https:", "/", "/")) || t.starts_with("ws://") || t.starts_with("wss://") }),
+            "select" | "mode_select" => new_val.is_string() && f.options.as_ref().is_none_or(|opts| opts.contains(&new_val.as_str().unwrap_or(""))),
+            "multi_select" | "string_array" => new_val.as_array().is_some_and(|a| a.iter().all(Value::is_string) && f.options.as_ref().is_none_or(|opts| a.iter().all(|v| opts.contains(&v.as_str().unwrap_or(""))))),
+            "int_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_i64().is_some())),
+            "float_array" => new_val.as_array().is_some_and(|a| a.iter().all(|x| x.as_f64().is_some())),
             "json_array" => new_val.as_array().is_some_and(|a| a.iter().all(Value::is_object)),
-            _ => false,
+            _ => new_val.is_string(),
         };
         if !valid { return Err(format!("Invalid value for '{k}' (expected {})", f.kind)); }
         if let Some(n) = new_val.as_f64() {

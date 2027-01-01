@@ -77,20 +77,27 @@ function renderFieldControl(mod, f, disableReason, activeCat = '') {
         const fmtOpt = (v) => String(v).replace(/[_-]+/g, ' ').split(/\s+/).map((w, i) => (i > 0 && minor.has(w.toLowerCase())) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
         const opts = list.map(m => `<option value="${escHtml(m)}" ${String(activeVal) === String(m) ? 'selected' : ''}>${escHtml(fmtOpt(m))}</option>`).join('');
         inputHtml = `<select id="${id}" ${ev} ${disAttr} onchange="onConfigFieldPreview('${mod}','${f.key}',this)" style="color-scheme: dark;" class="px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100">${opts}</select>`;
+    } else if (f.kind === 'multi_select') {
+        const chosen = new Set(Array.isArray(activeVal) ? activeVal.map(String) : []);
+        const opts = (Array.isArray(f.options) ? f.options : []).map(o => `<label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-card border border-border text-[11px] cursor-pointer"><input type="checkbox" value="${escHtml(o)}" ${chosen.has(String(o)) ? 'checked' : ''} ${disAttr} onchange="onConfigFieldPreview('${mod}','${f.key}',this.closest('[data-ms-box]'))" /><span>${escHtml(o)}</span></label>`).join('');
+        inputHtml = `<div id="${id}" data-ms-box ${ev} class="flex flex-wrap gap-1.5 max-w-xs">${opts}</div>`;
     } else if (f.kind === 'json_array') {
         const str = JSON.stringify(Array.isArray(activeVal) ? activeVal : [], null, 2);
         inputHtml = `<textarea id="${id}" ${ev} rows="4" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}',this)" class="w-full sm:w-80 px-2.5 py-1.5 rounded-lg bg-card border border-border font-mono text-[11px] text-slate-100">${escHtml(str)}</textarea>`;
-    } else if (f.kind.endsWith('_array')) {
+    } else if (f.kind === 'text' || f.kind.endsWith('_array')) {
         const str = Array.isArray(activeVal) ? activeVal.join(', ') : String(activeVal ?? '');
-        inputHtml = `<textarea id="${id}" ${ev} rows="2" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}',this)" class="w-full px-2.5 py-1.5 rounded-lg bg-card border border-border font-mono text-[11px] text-slate-100">${escHtml(str)}</textarea>`;
+        inputHtml = `<textarea id="${id}" ${ev} rows="2" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}',this)" class="w-full sm:w-72 px-2.5 py-1.5 rounded-lg bg-card border border-border ${f.kind === 'text' ? 'text-xs' : 'font-mono text-[11px]'} text-slate-100">${escHtml(str)}</textarea>`;
     } else {
-        const isNum = f.kind === 'int' || f.kind === 'float';
-        const typ = f.secret ? 'password' : (isNum ? 'number' : 'text');
-        const step = f.kind === 'float' ? 'step="any"' : '';
+        const typeMap = { int: 'number', float: 'number', date: 'date', time: 'time', email: 'email', url: 'url' };
+        const modeMap = { int: 'numeric', float: 'decimal', email: 'email', url: 'url' };
+        const typ = f.secret ? 'password' : (typeMap[f.kind] || 'text');
+        const imode = modeMap[f.kind] ? `inputmode="${modeMap[f.kind]}"` : '';
+        const step = f.kind === 'float' ? 'step="any"' : (f.kind === 'int' ? 'step="1"' : '');
         const bnd = `${f.min != null ? `min="${f.min}"` : ''} ${f.max != null ? `max="${f.max}"` : ''}`;
         const ph = f.example ? `placeholder="${escHtml(f.example)}"` : '';
+        const darkStyle = (typ === 'date' || typ === 'time') ? 'style="color-scheme: dark;"' : '';
         const eye = f.secret ? `<button type="button" onclick="togglePassVisibility('${id}', this)" class="text-[10px] text-blue-400 hover:underline ml-1.5">Show</button>` : '';
-        inputHtml = `<div class="flex items-center"><input id="${id}" ${ev} type="${typ}" ${step} ${bnd} ${ph} value="${escHtml(activeVal ?? '')}" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}',this)" class="w-full sm:w-64 px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100" />${eye}</div>`;
+        inputHtml = `<div class="flex items-center"><input id="${id}" ${ev} type="${typ}" ${imode} ${step} ${bnd} ${ph} ${darkStyle} value="${escHtml(activeVal ?? '')}" ${disAttr} oninput="onConfigFieldPreview('${mod}','${f.key}',this)" class="w-full sm:w-64 px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100" />${eye}</div>`;
     }
     const rowLayout = f.kind === 'bool' ? 'flex-row items-center justify-between gap-3' : 'flex-col sm:flex-row sm:items-center justify-between gap-2';
     return `<div class="py-2.5 flex ${rowLayout} ${dimCls}"><div class="space-y-0.5 min-w-0"><div data-cfg-lbl="${mod}.${f.key}" class="${titleCls}">${escHtml(f.label)}${unitBadge}</div>${f.description ? `<div class="text-[11px] text-slate-400 leading-snug">${escHtml(f.description)}</div>` : ''}${sharedNote}<div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400"><span>Default: <code class="text-slate-300">${escHtml(JSON.stringify(f.default_value))}</code></span>${restartBadge}${lockBadge}</div><div class="text-[10px] text-slate-500 font-mono">${escHtml(mod)}.${escHtml(f.key)}</div></div><div class="shrink-0">${inputHtml}</div></div>`;
@@ -193,13 +200,14 @@ function parseInputVal(el, kind) {
     if (kind === 'bool') return Boolean(el.checked);
     if (kind === 'int') return parseInt(el.value, 10);
     if (kind === 'float') return parseFloat(el.value);
+    if (kind === 'multi_select') return Array.from(el.querySelectorAll('input[type="checkbox"]:checked')).map(c => c.value);
     if (kind === 'json_array') {
         try { const parsed = JSON.parse(el.value); return Array.isArray(parsed) ? parsed : null; } catch { return null; }
     }
     if (kind === 'string_array') return el.value.split(',').map(s => s.trim()).filter(Boolean);
     if (kind === 'int_array') return el.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !Number.isNaN(n));
     if (kind === 'float_array') return el.value.split(',').map(s => parseFloat(s.trim())).filter(n => !Number.isNaN(n));
-    return el.value;
+    return String(el.value ?? '');
 }
 
 export async function saveModuleConfig(mod) {
