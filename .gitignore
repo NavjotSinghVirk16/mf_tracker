@@ -13,6 +13,7 @@
 
 # Environment variables & secrets
 .env
+.bak/
 
 # Heavy Seed Builds and other binaries
 /seed_build

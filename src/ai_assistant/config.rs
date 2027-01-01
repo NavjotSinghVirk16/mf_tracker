@@ -1,29 +1,17 @@
-use serde::{Deserialize, Serialize};
 use std::env;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiAssistantConfig {
-    pub gemini_api_key: String,
-    pub gemini_model: String,
-    pub fallback_models: Vec<String>,
-    pub allow_server_key_fallback: bool,
-    pub http_timeout_secs: u64,
-    pub max_retries: u32,
-    pub retry_backoff_base_secs: u64,
-}
-
-impl Default for AiAssistantConfig {
-    fn default() -> Self {
-        Self {
-            gemini_api_key: String::new(),
-            gemini_model: "gemini-3.5-flash-lite".to_string(),
-            fallback_models: vec!["gemini-2.5-flash-lite".to_string(), "gemini-2.5-flash".to_string()],
-            allow_server_key_fallback: true,
-            http_timeout_secs: 45,
-            max_retries: 3,
-            retry_backoff_base_secs: 2,
-        }
+crate::define_module_config! {
+    module: "ai_assistant",
+    title: "Gemini AI Assistant",
+    description: "Server fallback Gemini API key, primary/fallback models, and retry settings.",
+    struct AiAssistantConfig {
+        allow_server_key_fallback: bool = true => { kind: "bool", categories: &["AI Assistant"], group: "primary", tier: "regular", hot_reload: true, env: Some("AI_ALLOW_SERVER_FALLBACK"), label: "Allow Server Key Fallback for Users", description: "Allow users without a personal Gemini key to use the server fallback key." },
+        gemini_api_key: String = String::new() => { kind: "string", categories: &["AI Assistant"], group: "primary", tier: "regular", hot_reload: true, env: Some("AI_GEMINI_API_KEY"), label: "Server Fallback Gemini API Key", description: "Optional server-wide Google AI Studio key used when personal user keys are absent.", secret: true, example: "AIzaSy...", doc_url: "https://google.com" },
+        gemini_model: String = "gemini-3.5-flash-lite".to_string() => { kind: "string", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("AI_GEMINI_MODEL"), label: "Primary Gemini Model ID", description: "Primary Gemini model identifier used for structured JSON hints.", example: "gemini-3.5-flash-lite" },
+        fallback_models: Vec<String> = vec!["gemini-2.5-flash-lite".to_string(), "gemini-2.5-flash".to_string()] => { kind: "string_array", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Fallback Gemini Models", description: "Ordered fallback models tried automatically on HTTP 503/429 overload." },
+        http_timeout_secs: u64 = 45 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Gemini HTTP Timeout", description: "Request timeout for Gemini API calls.", min: 5.0, max: 300.0, unit: "secs" },
+        max_retries: u32 = 3 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Max Retry Attempts per Model", description: "Maximum retry attempts per Gemini model before falling back.", min: 1.0, max: 10.0 },
+        retry_backoff_base_secs: u64 = 2 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Retry Backoff Base", description: "Base exponential backoff delay between retries.", min: 1.0, max: 60.0, unit: "secs" },
     }
 }
 

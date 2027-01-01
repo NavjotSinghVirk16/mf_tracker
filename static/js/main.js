@@ -14,7 +14,7 @@ import { openTxModal, closeTxModal, submitTxModal, deleteTxEntry, syncTxGrossFro
 import { exportExcel, handleCasUpload, handleCasDragOver, handleCasDragLeave, handleCasFileDrop, rejectCasMismatch, confirmCasMismatch, closeCasNoticeModal, loadCasImportHistory, renderCasImportHistory, undoSpecificCasImport } from './import/index.js';
 import { loadCamsAutoSettings, handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange } from './import/index.js';
 import { applyRolePermissions, loadAccountProfile, loadAboutInfo, handleSaveProfile, handleSaveAiAssistant, clearUserGeminiKey, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, refreshVaultSwitcher, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest } from './auth/index.js';
-import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, hasUnsavedConfigs } from './admin/index.js';
+import { loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount, loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, setConfigViewMode, hasUnsavedConfigs } from './admin/index.js';
 import { initPingPongScroller, showPartialInfoPopover, hidePartialInfoPopover } from './core/index.js';
 
 const loadedPartials = new Set();
@@ -119,7 +119,7 @@ Object.assign(window, {
     handleSaveCamsAuto, triggerCamsInboxSyncNow, triggerCamsCasRequest, validateCamsReqDates, syncMaxEmailsHint, toggleCamsAutomationDrawer, syncCamsAutoBadge, onAutoGenToggleChange, applyImapProviderPreset, onImapEmailChange,
     handleSaveProfile, handleSaveAiAssistant, clearUserGeminiKey, toggleUserLiveUpdates, handleChangePassword, openDeleteSelfModal, closeDeleteSelfModal, submitDeleteSelfAccount, handleGrantShare, updateShareScope, revokeShareUser, switchViewingVault, onShareSearchInput, pickShareCandidate, handleSendViewRequest, openApproveShareModal, closeApproveShareModal, submitApproveShareRequest, declineOrCancelRequest,
     loadAdminUsers, toggleUserRole, openResetModal, closeResetModal, submitAdminPasswordReset, deleteUserAccount,
-    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview,
+    loadSyncHealth, triggerManualBackfill, runMaintenanceFix, applySqlPreset, executeAdminSql, loadRuntimeLogLevel, applyBackendLogLevel, setFrontendLogLevel, loadAdminConfigs, saveModuleConfig, resetModuleConfigDefaults, onConfigFieldPreview, setConfigViewMode,
 });
 
 async function waitForBackendReady() {

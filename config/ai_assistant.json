@@ -1,9 +1,162 @@
 {
-  "gemini_api_key": "",
-  "gemini_model": "gemini-3.5-flash-lite",
-  "fallback_models": ["gemini-2.5-flash-lite", "gemini-2.5-flash"],
-  "allow_server_key_fallback": true,
-  "http_timeout_secs": 45,
-  "max_retries": 3,
-  "retry_backoff_base_secs": 2
+  "allow_server_key_fallback": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": true,
+    "deprecated_note": null,
+    "description": "Allow users without a personal Gemini key to use the server fallback key.",
+    "doc_url": null,
+    "env": "AI_ALLOW_SERVER_FALLBACK",
+    "example": null,
+    "group": "primary",
+    "hot_reload": true,
+    "label": "Allow Server Key Fallback for Users",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "regular",
+    "type": "bool",
+    "unit": null,
+    "value": true
+  },
+  "fallback_models": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": [
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash"
+    ],
+    "deprecated_note": null,
+    "description": "Ordered fallback models tried automatically on HTTP 503/429 overload.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Fallback Gemini Models",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string_array",
+    "unit": null,
+    "value": [
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash"
+    ]
+  },
+  "gemini_api_key": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": "",
+    "deprecated_note": null,
+    "description": "Optional server-wide Google AI Studio key used when personal user keys are absent.",
+    "doc_url": "https://google.com",
+    "env": "AI_GEMINI_API_KEY",
+    "example": "AIzaSy...",
+    "group": "primary",
+    "hot_reload": true,
+    "label": "Server Fallback Gemini API Key",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": true,
+    "tier": "regular",
+    "type": "string",
+    "unit": null,
+    "value": ""
+  },
+  "gemini_model": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": "gemini-3.5-flash-lite",
+    "deprecated_note": null,
+    "description": "Primary Gemini model identifier used for structured JSON hints.",
+    "doc_url": null,
+    "env": "AI_GEMINI_MODEL",
+    "example": "gemini-3.5-flash-lite",
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Primary Gemini Model ID",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string",
+    "unit": null,
+    "value": "gemini-3.5-flash-lite"
+  },
+  "http_timeout_secs": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": 45,
+    "deprecated_note": null,
+    "description": "Request timeout for Gemini API calls.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Gemini HTTP Timeout",
+    "max": 300.0,
+    "min": 5.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "secs",
+    "value": 45
+  },
+  "max_retries": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": 3,
+    "deprecated_note": null,
+    "description": "Maximum retry attempts per Gemini model before falling back.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Max Retry Attempts per Model",
+    "max": 10.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": null,
+    "value": 3
+  },
+  "retry_backoff_base_secs": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": 2,
+    "deprecated_note": null,
+    "description": "Base exponential backoff delay between retries.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Retry Backoff Base",
+    "max": 60.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "secs",
+    "value": 2
+  }
 }

@@ -47,6 +47,15 @@ async fn main() {
 
     // 1. Load DATA_DIR, PORT, ADMIN_USER, and ADMIN_PASSWORD from environment
     let cfg = AppConfig::from_env();
+    let overwrite_cfg = std::env::var("OVERWRITE_CONFIG")
+        .map(|v| v.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let _ = mf_tracker::state::reconcile_all_configs(
+        &mf_tracker::state::resolve_config_dir(),
+        overwrite_cfg,
+        true,
+    );
+    mf_tracker::state::sync_static_dir_on_boot(&cfg.static_dir);
 
     info!(
         data_dir = ?cfg.data_dir,

@@ -31,7 +31,21 @@ fn test_three_tier_config_loader_precedence_and_fallback() {
     fs::write(dir.join("portfolio.json"), "{ broken json").unwrap();
     let fallback: PortfolioConfig = load_module_config("portfolio");
     assert_eq!(fallback.default_sec_112a_limit, 125_000.0);
+
+    // Verify non-destructive reconciliation preserves user values & OVERWRITE_CONFIG=true resets them
+    mf_tracker::state::reconcile_all_configs(&dir, false, false).unwrap();
+    assert!(!dir.join(".bak").exists(), "keep_backups=false must not create .bak files");
+    let raw_rich = fs::read_to_string(dir.join("portfolio.json")).unwrap();
+    assert!(raw_rich.contains("\"default_sec_112a_limit\"") && raw_rich.contains("\"hot_reload\""));
+
+    mf_tracker::state::reconcile_all_configs(&dir, true, false).unwrap();
+    assert_eq!(PortfolioConfig::load().default_sec_112a_limit, 125_000.0);
     let _ = fs::remove_dir_all(&dir);
+
+    // Keep repository config/*.json files synced with rich config.rs schemas (no .bak files)
+    let repo_cfg_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("config");
+    mf_tracker::state::reconcile_all_configs(&repo_cfg_dir, true, false).unwrap();
+    assert!(!repo_cfg_dir.join(".bak").exists());
 }
 #[test]
 fn test_manual_ledger_crud_filters_and_scheme_linker() {

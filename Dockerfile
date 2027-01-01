@@ -33,7 +33,6 @@ RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 
-COPY --chmod=755 entrypoint.sh /app/entrypoint.sh
 # Layer 2: Downloads binary + static.tar.gz into /app/default_static (~2s on version bump)
 ARG GITHUB_REPO=NavjotSinghVirk16/mf_tracker
 ARG VERSION=latest
@@ -63,4 +62,4 @@ fetch(tw_url, "/app/default_static/vendor/tailwindcss.js")' \
 VOLUME ["/data", "/app/static", "/app/config"]
 EXPOSE 8077
 
-ENTRYPOINT ["/app/entrypoint.sh"]
+ENTRYPOINT ["/app/mf_tracker"]

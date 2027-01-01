@@ -1,47 +1,370 @@
 {
-  "max_upload_mb": 25,
-  "casparser_bin": "/opt/casparser/bin/casparser",
-  "history_limit": 25,
-  "reconciliation_tolerance": 0.001,
-  "stamp_duty_tolerance": 0.05,
-  "stt_tolerance": 1.0,
-  "stamp_duty_rates": [
-    { "from": "1970-01-01", "rate": 0.0 },
-    { "from": "2020-07-01", "rate": 0.00005 }
-  ],
-  "stt_rates": [
-    { "from": "1970-01-01", "rate": 0.0 },
-    { "from": "2004-10-01", "rate": 0.0025 },
-    { "from": "2013-06-01", "rate": 0.00001 }
-  ],
-  "equity_keywords": [
-    "equity",
-    "elss",
-    "index",
-    "etf",
-    "mid cap",
-    "small cap",
-    "large cap",
-    "flexi cap"
-  ],
-  "debt_keywords": [
-    "debt",
-    "liquid",
-    "gilt",
-    "money market",
-    "overnight",
-    "corporate bond"
-  ],
-  "hybrid_keywords": [
-    "hybrid",
-    "balanced",
-    "arbitrage",
-    "multi asset"
-  ],
-  "date_formats": [
-    "%Y-%m-%d",
-    "%d-%b-%Y",
-    "%d/%m/%Y",
-    "%d-%m-%Y"
-  ]
+  "casparser_bin": {
+    "categories": [
+      "CAS Import & Parsing"
+    ],
+    "default": "/opt/casparser/bin/casparser",
+    "deprecated_note": null,
+    "description": "Path to the Python casparser executable used to decrypt and parse CAS PDFs.",
+    "doc_url": null,
+    "env": "CASPARSER_BIN",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "casparser CLI Binary Path",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string",
+    "unit": null,
+    "value": "/opt/casparser/bin/casparser"
+  },
+  "date_formats": {
+    "categories": [
+      "CAS Import & Parsing"
+    ],
+    "default": [
+      "%Y-%m-%d",
+      "%d-%b-%Y",
+      "%d/%m/%Y",
+      "%d-%m-%Y"
+    ],
+    "deprecated_note": null,
+    "description": "Chrono strftime patterns accepted when parsing CAS statement dates.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Accepted CAS Date Formats",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string_array",
+    "unit": null,
+    "value": [
+      "%Y-%m-%d",
+      "%d-%b-%Y",
+      "%d/%m/%Y",
+      "%d-%m-%Y"
+    ]
+  },
+  "debt_keywords": {
+    "categories": [
+      "CAS Import & Parsing",
+      "Taxation"
+    ],
+    "default": [
+      "debt",
+      "liquid",
+      "gilt",
+      "money market",
+      "overnight",
+      "corporate bond"
+    ],
+    "deprecated_note": null,
+    "description": "Keywords classifying unmapped schemes into Debt.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Debt Category Keywords",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string_array",
+    "unit": null,
+    "value": [
+      "debt",
+      "liquid",
+      "gilt",
+      "money market",
+      "overnight",
+      "corporate bond"
+    ]
+  },
+  "equity_keywords": {
+    "categories": [
+      "CAS Import & Parsing",
+      "Taxation"
+    ],
+    "default": [
+      "equity",
+      "elss",
+      "index",
+      "etf",
+      "mid cap",
+      "small cap",
+      "large cap",
+      "flexi cap"
+    ],
+    "deprecated_note": null,
+    "description": "Keywords classifying unmapped schemes into Equity.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Equity Category Keywords",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string_array",
+    "unit": null,
+    "value": [
+      "equity",
+      "elss",
+      "index",
+      "etf",
+      "mid cap",
+      "small cap",
+      "large cap",
+      "flexi cap"
+    ]
+  },
+  "history_limit": {
+    "categories": [
+      "CAS Import & Parsing"
+    ],
+    "default": 25,
+    "deprecated_note": null,
+    "description": "Number of recent CAS import batches shown in CAS Import history.",
+    "doc_url": null,
+    "env": "CAS_HISTORY_LIMIT",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Import History Rows Shown",
+    "max": 500.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "rows",
+    "value": 25
+  },
+  "hybrid_keywords": {
+    "categories": [
+      "CAS Import & Parsing",
+      "Taxation"
+    ],
+    "default": [
+      "hybrid",
+      "balanced",
+      "arbitrage",
+      "multi asset"
+    ],
+    "deprecated_note": null,
+    "description": "Keywords classifying unmapped schemes into Hybrid.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Hybrid Category Keywords",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string_array",
+    "unit": null,
+    "value": [
+      "hybrid",
+      "balanced",
+      "arbitrage",
+      "multi asset"
+    ]
+  },
+  "max_upload_mb": {
+    "categories": [
+      "CAS Import & Parsing"
+    ],
+    "default": 25,
+    "deprecated_note": null,
+    "description": "Maximum multipart upload size accepted by /api/cas/upload.",
+    "doc_url": null,
+    "env": "CAS_MAX_UPLOAD_MB",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": false,
+    "label": "Max CAS PDF Upload Size",
+    "max": 250.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "MB",
+    "value": 25
+  },
+  "reconciliation_tolerance": {
+    "categories": [
+      "CAS Import & Parsing",
+      "Portfolio & FIFO"
+    ],
+    "default": 0.001,
+    "deprecated_note": null,
+    "description": "Unit variance threshold before flagging a CAS closing-balance mismatch warning.",
+    "doc_url": null,
+    "env": "CAS_RECONCILE_TOLERANCE",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Unit Reconciliation Tolerance",
+    "max": null,
+    "min": 0.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "float",
+    "unit": "units",
+    "value": 0.001
+  },
+  "stamp_duty_rates": {
+    "categories": [
+      "Taxation",
+      "CAS Import & Parsing"
+    ],
+    "default": [
+      {
+        "from": "1970-01-01",
+        "rate": 0.0
+      },
+      {
+        "from": "2020-07-01",
+        "rate": 0.00005
+      }
+    ],
+    "deprecated_note": null,
+    "description": "Effective-date statutory stamp duty rate slabs used to score purchase tax pairing.",
+    "doc_url": null,
+    "env": "CAS_STAMP_DUTY_RATES",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Stamp Duty Rate Slabs (JSON)",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "json_array",
+    "unit": null,
+    "value": [
+      {
+        "from": "1970-01-01",
+        "rate": 0.0
+      },
+      {
+        "from": "2020-07-01",
+        "rate": 0.00005
+      }
+    ]
+  },
+  "stamp_duty_tolerance": {
+    "categories": [
+      "Taxation",
+      "CAS Import & Parsing"
+    ],
+    "default": 0.05,
+    "deprecated_note": null,
+    "description": "Allowed rupee rounding variance when pairing STAMP_DUTY_TAX rows to purchases.",
+    "doc_url": null,
+    "env": "CAS_STAMP_DUTY_TOLERANCE",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Stamp Duty Match Tolerance",
+    "max": null,
+    "min": 0.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "float",
+    "unit": "₹",
+    "value": 0.05
+  },
+  "stt_rates": {
+    "categories": [
+      "Taxation",
+      "CAS Import & Parsing"
+    ],
+    "default": [
+      {
+        "from": "1970-01-01",
+        "rate": 0.0
+      },
+      {
+        "from": "2004-10-01",
+        "rate": 0.0025
+      },
+      {
+        "from": "2013-06-01",
+        "rate": 0.00001
+      }
+    ],
+    "deprecated_note": null,
+    "description": "Effective-date statutory STT rate slabs used to score equity/hybrid redemption tax pairing.",
+    "doc_url": null,
+    "env": "CAS_STT_RATES",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "STT Rate Slabs (JSON)",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "json_array",
+    "unit": null,
+    "value": [
+      {
+        "from": "1970-01-01",
+        "rate": 0.0
+      },
+      {
+        "from": "2004-10-01",
+        "rate": 0.0025
+      },
+      {
+        "from": "2013-06-01",
+        "rate": 0.00001
+      }
+    ]
+  },
+  "stt_tolerance": {
+    "categories": [
+      "Taxation",
+      "CAS Import & Parsing"
+    ],
+    "default": 1.0,
+    "deprecated_note": null,
+    "description": "Allowed rupee rounding variance when pairing STT_TAX rows to redemptions.",
+    "doc_url": null,
+    "env": "CAS_STT_TOLERANCE",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "STT Match Tolerance",
+    "max": null,
+    "min": 0.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "float",
+    "unit": "₹",
+    "value": 1.0
+  }
 }

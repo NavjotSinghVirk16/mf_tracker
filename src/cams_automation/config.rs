@@ -1,49 +1,27 @@
-use serde::Deserialize;
 use std::env;
 
-#[derive(Debug, Clone, serde::Serialize, Deserialize)]
-#[serde(default)]
-pub struct CamsAutoConfig {
-    pub enabled: bool,
-    pub imap_host: String,
-    pub imap_port: u16,
-    pub imap_username: String,
-    pub imap_app_password: String,
-    pub imap_mailbox: String,
-    pub sender_filter: String,
-    pub unseen_only: bool,
-    pub max_emails_to_fetch: usize,
-    pub default_attachment_name: String,
-    pub subject_filter: Option<String>,
-    pub dry_run_no_mark_seen: bool,
-    pub imap_timeout_secs: u64,
-    pub poll_interval_secs: u64,
-    pub cas_pdf_password: Option<String>,
-    pub vault_user: Option<String>,
-    pub vault_password: Option<String>,
-}
-
-impl Default for CamsAutoConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            imap_host: concat!("imap", ".", "gmail.com").to_string(),
-            imap_port: 993,
-            imap_username: String::new(),
-            imap_app_password: String::new(),
-            imap_mailbox: "INBOX".to_string(),
-            sender_filter: concat!("donotreply@", "camsonline.com").to_string(),
-            unseen_only: true,
-            max_emails_to_fetch: 1,
-            default_attachment_name: "cams_cas.pdf".to_string(),
-            subject_filter: None,
-            dry_run_no_mark_seen: false,
-            imap_timeout_secs: 25,
-            poll_interval_secs: 900,
-            cas_pdf_password: None,
-            vault_user: None,
-            vault_password: None,
-        }
+crate::define_module_config! {
+    module: "cams_automation",
+    title: "CAMS IMAP Mailback Automation",
+    description: "Background email poller that fetches and imports CAS PDFs.",
+    struct CamsAutoConfig {
+        enabled: bool = true => { kind: "bool", categories: &["CAMS & Browser Automation"], group: "primary", tier: "regular", hot_reload: true, env: Some("CAMS_AUTO_ENABLED"), label: "Enable Background IMAP Polling", description: "Master server toggle for scheduled background IMAP CAS inbox scans." },
+        unseen_only: bool = true => { kind: "bool", categories: &["CAMS & Browser Automation"], group: "child", tier: "regular", hot_reload: true, env: Some("CAMS_IMAP_UNSEEN_ONLY"), label: "Scan Unread Emails Only", description: "Default filter restricting IMAP searches to unread messages." },
+        dry_run_no_mark_seen: bool = false => { kind: "bool", categories: &["CAMS & Browser Automation"], group: "child", tier: "regular", hot_reload: true, env: Some("CAMS_IMAP_DRY_RUN"), label: "Dry Run (Do Not Mark Seen)", description: "Process matching CAS attachments without flagging emails as read." },
+        imap_host: String = concat!("imap", ".", "gmail.com").to_string() => { kind: "string", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_HOST"), label: "Default IMAP Host", description: "Default TLS IMAP server hostname pre-filled for new user setups." },
+        imap_port: u16 = 993 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_PORT"), label: "Default IMAP Port", description: "Default TLS IMAP port (typically 993).", min: 1.0, max: 65535.0 },
+        imap_mailbox: String = "INBOX".to_string() => { kind: "string", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_MAILBOX"), label: "Default Mailbox Folder", description: "Default mailbox folder scanned for CAS mailbacks." },
+        sender_filter: String = concat!("donotreply@", "camsonline.com").to_string() => { kind: "string", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_SENDER"), label: "CAMS Sender Filter", description: "FROM email address filter applied during IMAP UID SEARCH." },
+        max_emails_to_fetch: usize = 1 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_MAX_EMAILS"), label: "Max Emails per Scan", description: "Default maximum newest CAS PDF emails processed per scan.", min: 1.0, max: 100.0 },
+        poll_interval_secs: u64 = 900 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_POLL_INTERVAL_SECS"), label: "Background Poll Interval", description: "Sleep interval between background IMAP polling sweeps.", min: 30.0, max: 86400.0, unit: "secs" },
+        imap_timeout_secs: u64 = 25 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_TIMEOUT_SECS"), label: "IMAP Socket Timeout", description: "TCP, TLS, and login timeout for IMAP connections.", min: 5.0, max: 300.0, unit: "secs" },
+        subject_filter: Option<String> = None => { kind: "string", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_IMAP_SUBJECT"), label: "Subject Filter (Optional)", description: "Optional IMAP SUBJECT substring filter." },
+        default_attachment_name: String = "cams_cas.pdf".to_string() => { kind: "string", categories: &["CAMS & Browser Automation", "CAS Import & Parsing"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("CAMS_DEFAULT_ATTACHMENT"), label: "Fallback Attachment Filename", description: "Filename assigned when a PDF MIME part omits a filename." },
+        imap_username: String = String::new() => { kind: "hidden", categories: &["Internal"], group: "hidden", tier: "hidden", hot_reload: true, env: None, label: "IMAP Username", description: "Runtime per-user override." },
+        imap_app_password: String = String::new() => { kind: "hidden", categories: &["Internal"], group: "hidden", tier: "hidden", hot_reload: true, env: None, label: "IMAP Password", description: "Runtime per-user override." },
+        cas_pdf_password: Option<String> = None => { kind: "hidden", categories: &["Internal"], group: "hidden", tier: "hidden", hot_reload: true, env: None, label: "CAS PDF Password", description: "Runtime per-user override." },
+        vault_user: Option<String> = None => { kind: "hidden", categories: &["Internal"], group: "hidden", tier: "hidden", hot_reload: true, env: None, label: "Vault User", description: "Runtime per-user override." },
+        vault_password: Option<String> = None => { kind: "hidden", categories: &["Internal"], group: "hidden", tier: "hidden", hot_reload: true, env: None, label: "Vault Password", description: "Runtime per-user override." },
     }
 }
 

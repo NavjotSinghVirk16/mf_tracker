@@ -12,6 +12,11 @@ pub use crate::auth::{
     AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard, PortfolioViewer, ShareScopes,
     open_encrypted_db, open_service_encrypted_db,
 };
+pub use crate::config_loader::{
+    ConfigFieldSchema, ModuleConfigSchema, ModuleSchemaSpec, build_rich_module_json,
+    default_module_json, list_registered_schemas, load_module_config, reconcile_all_configs,
+    resolve_config_dir, sync_static_dir_on_boot,
+};
 use crate::nav_sync::SyncCoordinator;
 use chrono::NaiveDate;
 use std::collections::{BTreeMap, HashMap};

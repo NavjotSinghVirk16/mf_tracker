@@ -7,7 +7,6 @@ target/*
 !target/release
 target/release/*
 !target/release/mf_tracker
-!entrypoint.sh
 !static
 !static/**
 !config

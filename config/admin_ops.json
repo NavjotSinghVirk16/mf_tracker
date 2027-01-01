@@ -1,4 +1,46 @@
 {
-  "max_sql_rows": 500,
-  "default_log_filter": "mf_tracker=trace,tower_http=debug"
+  "default_log_filter": {
+    "categories": [
+      "System & Diagnostics"
+    ],
+    "default": "mf_tracker=trace,tower_http=debug",
+    "deprecated_note": null,
+    "description": "Initial tracing filter applied at process boot (use controls above for live reload).",
+    "doc_url": null,
+    "env": "RUST_LOG",
+    "example": "mf_tracker=info,tower_http=info",
+    "group": "advanced",
+    "hot_reload": false,
+    "label": "Startup Default RUST_LOG Directive",
+    "max": null,
+    "min": null,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "string",
+    "unit": null,
+    "value": "mf_tracker=trace,tower_http=debug"
+  },
+  "max_sql_rows": {
+    "categories": [
+      "System & Diagnostics"
+    ],
+    "default": 500,
+    "deprecated_note": null,
+    "description": "Maximum rows returned by SELECT queries in the Admin SQL Console.",
+    "doc_url": null,
+    "env": "ADMIN_MAX_SQL_ROWS",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Max SQL Console Result Rows",
+    "max": 10000.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "rows",
+    "value": 500
+  }
 }
