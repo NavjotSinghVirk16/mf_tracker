@@ -1,5 +1,4 @@
-use std::env;
-
+ 
 crate::define_module_config! {
     module: "nav_sync",
     title: "AMFI NAV Sync & 100-Day Lifecycle",
@@ -29,19 +28,4 @@ crate::define_module_config! {
     }
 }
 
-impl NavSyncConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("nav_sync");
-        if let Some(v) = env::var("NAV_ROLLING_WINDOW_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.rolling_window_days = v; }
-        if let Some(v) = env::var("NAV_DEFAULT_SEED_DATE").ok().filter(|s| !s.trim().is_empty()) { cfg.default_seed_date = v; }
-        if let Some(v) = env::var("NAV_MIN_LIFECYCLE_ROWS").ok().and_then(|s| s.parse().ok()) { cfg.min_rows_for_lifecycle_update = v; }
-        if let Some(v) = env::var("NAV_STALE_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.stale_days_threshold = v; }
-        if let Some(v) = env::var("NAV_CLOSED_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.lifecycle_closed_days = v; }
-        if let Some(v) = env::var("NAV_HTTP_TIMEOUT_SECS").ok().and_then(|s| s.parse().ok()) { cfg.http_timeout_secs = v; }
-        if let Some(v) = env::var("NAV_MAX_RETRIES").ok().and_then(|s| s.parse().ok()) { cfg.max_retries = v; }
-        if let Some(v) = env::var("NAV_RETRY_BACKOFF_SECS").ok().and_then(|s| s.parse().ok()) { cfg.retry_backoff_base_secs = v; }
-        if let Some(v) = env::var("NAV_CHUNK_DELAY_MS").ok().and_then(|s| s.parse().ok()) { cfg.chunk_delay_ms = v; }
-        if let Some(v) = env::var("NAV_SSE_KEEPALIVE_SECS").ok().and_then(|s| s.parse().ok()) { cfg.sse_keepalive_secs = v; }
-        cfg
-    }
-}
+ 

@@ -3,7 +3,7 @@
     "categories": [
       "AI Assistant"
     ],
-    "default": true,
+    "default": false,
     "deprecated_note": null,
     "description": "Allow users without a personal Gemini key to use the server fallback key.",
     "doc_url": null,
@@ -19,7 +19,7 @@
     "tier": "regular",
     "type": "bool",
     "unit": null,
-    "value": true
+    "value": false
   },
   "fallback_models": {
     "categories": [

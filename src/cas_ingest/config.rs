@@ -27,17 +27,4 @@ crate::define_module_config! {
     }
 }
 
-impl CasIngestConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("cas_ingest");
-        if let Some(v) = env::var("CAS_MAX_UPLOAD_MB").ok().and_then(|s| s.parse().ok()) { cfg.max_upload_mb = v; }
-        if let Some(v) = env::var("CASPARSER_BIN").ok().filter(|s| !s.trim().is_empty()) { cfg.casparser_bin = v; }
-        if let Some(v) = env::var("CAS_HISTORY_LIMIT").ok().and_then(|s| s.parse().ok()) { cfg.history_limit = v; }
-        if let Some(v) = env::var("CAS_RECONCILE_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.reconciliation_tolerance = v; }
-        if let Some(v) = env::var("CAS_STAMP_DUTY_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.stamp_duty_tolerance = v; }
-        if let Some(v) = env::var("CAS_STT_TOLERANCE").ok().and_then(|s| s.parse().ok()) { cfg.stt_tolerance = v; }
-        if let Some(v) = env::var("CAS_STAMP_DUTY_RATES").ok().and_then(|s| serde_json::from_str(&s).ok()) { cfg.stamp_duty_rates = v; }
-        if let Some(v) = env::var("CAS_STT_RATES").ok().and_then(|s| serde_json::from_str(&s).ok()) { cfg.stt_rates = v; }
-        cfg
-    }
-}
+ 

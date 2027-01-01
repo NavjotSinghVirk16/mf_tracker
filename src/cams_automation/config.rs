@@ -1,5 +1,4 @@
-use std::env;
-
+ 
 crate::define_module_config! {
     module: "cams_automation",
     title: "CAMS IMAP Mailback Automation",
@@ -44,27 +43,10 @@ impl CamsAutoConfig {
     }
 
     pub fn from_env() -> Result<Self, String> {
-        let mut cfg: Self = crate::config_loader::load_module_config("cams_automation");
+        let mut cfg = Self::load();
         if cfg.subject_filter.as_deref().map(str::trim).unwrap_or("").is_empty() {
             cfg.subject_filter = None;
         }
-        if let Ok(v) = env::var("CAMS_AUTO_ENABLED") { cfg.enabled = v.eq_ignore_ascii_case("true"); }
-        if let Ok(v) = env::var("CAMS_IMAP_DRY_RUN") { cfg.dry_run_no_mark_seen = v.eq_ignore_ascii_case("true"); }
-        if let Some(v) = env::var("CAMS_IMAP_HOST").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_host = v; }
-        if let Some(p) = env::var("CAMS_IMAP_PORT").ok().and_then(|s| s.parse().ok()) { cfg.imap_port = p; }
-        if let Some(v) = env::var("CAMS_IMAP_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_username = v; }
-        if let Some(v) = env::var("CAMS_IMAP_APP_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_app_password = v; }
-        if let Some(v) = env::var("CAMS_IMAP_MAILBOX").ok().filter(|s| !s.trim().is_empty()) { cfg.imap_mailbox = v; }
-        if let Some(v) = env::var("CAMS_IMAP_SENDER").ok().filter(|s| !s.trim().is_empty()) { cfg.sender_filter = v; }
-        if let Ok(v) = env::var("CAMS_IMAP_UNSEEN_ONLY") { cfg.unseen_only = v.eq_ignore_ascii_case("true"); }
-        if let Some(v) = env::var("CAMS_MAX_EMAILS").ok().and_then(|s| s.parse().ok()) { cfg.max_emails_to_fetch = v; }
-        if let Some(v) = env::var("CAMS_DEFAULT_ATTACHMENT").ok().filter(|s| !s.trim().is_empty()) { cfg.default_attachment_name = v; }
-        if let Some(v) = env::var("CAMS_IMAP_SUBJECT").ok().filter(|s| !s.trim().is_empty()) { cfg.subject_filter = Some(v); }
-        if let Some(s) = env::var("CAMS_IMAP_TIMEOUT_SECS").ok().and_then(|v| v.parse().ok()) { cfg.imap_timeout_secs = s; }
-        if let Some(s) = env::var("CAMS_POLL_INTERVAL_SECS").ok().and_then(|v| v.parse().ok()) { cfg.poll_interval_secs = s; }
-        if let Some(v) = env::var("CAMS_CAS_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.cas_pdf_password = Some(v); }
-        if let Some(v) = env::var("CAMS_VAULT_USER").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_user = Some(v); }
-        if let Some(v) = env::var("CAMS_VAULT_PASSWORD").ok().filter(|s| !s.trim().is_empty()) { cfg.vault_password = Some(v); }
         Ok(cfg)
     }
 }

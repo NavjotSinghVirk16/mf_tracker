@@ -1,5 +1,4 @@
-use std::env;
-
+ 
 crate::define_module_config! {
     module: "admin_ops",
     title: "Admin Console & Runtime Logging",
@@ -10,11 +9,4 @@ crate::define_module_config! {
     }
 }
 
-impl AdminOpsConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("admin_ops");
-        if let Some(v) = env::var("ADMIN_MAX_SQL_ROWS").ok().and_then(|s| s.parse().ok()) { cfg.max_sql_rows = v; }
-        if let Some(v) = env::var("RUST_LOG").ok().filter(|s| !s.trim().is_empty()) { cfg.default_log_filter = v; }
-        cfg
-    }
-}
+ 

@@ -219,6 +219,51 @@ pub fn reconcile_all_configs(dir: &Path, overwrite: bool, keep_backups: bool) ->
     Ok(())
 }
 
+pub fn generate_sample_env() -> String {
+    let mut out = String::from(
+        "# ==============================================================================\n\
+         # MF Tracker — Environment Configuration (.env) [Auto-Synced from config.rs]\n\
+         # ==============================================================================\n\
+         # Precedence Order (highest -> lowest):\n\
+         #   1. Environment variables set in this .env file (HARD LOCK — overrides JSON & UI)\n\
+         #   2. JSON files inside HOST_CONFIG_DIR (config/<module>.json — HOT-RELOADABLE live)\n\
+         #   3. Built-in Rust module defaults\n\
+         # ==============================================================================\n\n\
+         # 1. Core Server, Docker Volumes & Master Vault Encryption (REQUIRED)\n\
+         ADMIN_USER=admin\n\
+         ADMIN_PASSWORD=YourStrongAdminPassword123!\n\
+         APP_VERSION=latest\n\
+         TZ=Asia/Kolkata\n\
+         HOST_BIND_IP=0.0.0.0\n\
+         HOST_PORT=8077\n\
+         PORT=8077\n\
+         HOST_DATA_DIR=./data\n\
+         HOST_CONFIG_DIR=./config\n\
+         HOST_STATIC_DIR=./static\n\
+         OVERWRITE_STATIC=true\n\
+         OVERWRITE_CONFIG=false\n\
+         # CORS_ORIGIN=https://example.com",
+    );
+    for (idx, spec) in list_registered_schemas().iter().enumerate() {
+        out.push_str(&format!("# {}. {} ({}.json)\n", idx + 2, spec.title, spec.module));
+        for f in &spec.fields {
+            let Some(ev) = f.env_var else { continue; };
+            let val_str = match &f.default_value {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            out.push_str(&format!("# {}: {}\n", f.label, f.description));
+            if ev == "RUST_LOG" || ev == "CASPARSER_BIN" {
+                out.push_str(&format!("{ev}={val_str}\n"));
+            } else {
+                out.push_str(&format!("# {ev}={val_str}\n"));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn sync_static_dir_on_boot(static_dir: &Path) {
     let default_dir = Path::new("/app/default_static");
     if !default_dir.is_dir() { return; }
@@ -248,6 +293,29 @@ impl ConfigFieldSchema {
     pub fn with_deprecated_note(mut self, v: &'static str) -> Self { self.deprecated_note = Some(v); self }
 }
 
+pub trait ConfigEnvParse: Sized {
+    fn apply_env_str(&mut self, raw: &str);
+}
+impl ConfigEnvParse for bool { fn apply_env_str(&mut self, raw: &str) { *self = raw.trim().eq_ignore_ascii_case("true"); } }
+impl ConfigEnvParse for String { fn apply_env_str(&mut self, raw: &str) { *self = raw.trim().to_string(); } }
+impl ConfigEnvParse for Option<String> {
+    fn apply_env_str(&mut self, raw: &str) { let t = raw.trim(); *self = if t.is_empty() { None } else { Some(t.to_string()) }; }
+}
+macro_rules! impl_num_env {
+    ($($t:ty),*) => { $( impl ConfigEnvParse for $t { fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = raw.trim().parse() { *self = v; } } } )* };
+}
+impl_num_env!(u16, u32, u64, usize, i64, f64);
+impl ConfigEnvParse for Vec<String> {
+    fn apply_env_str(&mut self, raw: &str) {
+        *self = serde_json::from_str(raw).unwrap_or_else(|_| raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
+    }
+}
+impl ConfigEnvParse for Vec<u8> { fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } } }
+impl ConfigEnvParse for Vec<f64> { fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } } }
+impl ConfigEnvParse for Vec<crate::cas_ingest::config::TaxRateSlab> {
+    fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } }
+}
+
 #[macro_export]
 macro_rules! define_module_config {
     (@chain $e:expr,) => { $e };
@@ -273,6 +341,21 @@ macro_rules! define_module_config {
         #[serde(default)]
         pub struct $StructName { $( pub $field: $ftype, )* }
         impl Default for $StructName { fn default() -> Self { Self { $( $field: $def, )* } } }
+        impl $StructName {
+            pub fn load() -> Self {
+                let mut cfg: Self = $crate::state::load_module_config($mod_name);
+                $(
+                    let ev_opt: Option<&'static str> = $env;
+                    if let Some(ev) = ev_opt
+                        && let Ok(raw) = std::env::var(ev)
+                        && !raw.trim().is_empty()
+                    {
+                        $crate::state::ConfigEnvParse::apply_env_str(&mut cfg.$field, &raw);
+                    }
+                )*
+                cfg
+            }
+        }
         impl $crate::state::ModuleConfigSchema for $StructName {
             fn module_schema() -> $crate::state::ModuleSchemaSpec {
                 let d = Self::default();

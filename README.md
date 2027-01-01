@@ -16,7 +16,7 @@ A lightweight, encrypted Indian mutual fund portfolio tracker built in Rust with
    curl -fssL https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/docker-compose.yml -o docker-compose.yml
    curl -fssL https://githubusercontent.com/NavjotSinghVirk16/mf_tracker/main/sample.env -o .env
    ```
-2. **Edit `.env`** and set a strong `ADMIN_USER` and `ADMIN_PASSWORD` (encrypts `auth.db`), ensure `docker network create virk` exists, then build and start:
+2. **Edit `.env`** and set a strong `ADMIN_USER` and `ADMIN_PASSWORD` (encrypts `auth.db`), then build and start:
    ```bash
    docker compose build --no-cache && docker compose up -d
    ```

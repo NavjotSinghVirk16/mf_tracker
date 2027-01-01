@@ -1,5 +1,4 @@
-use std::env;
-
+ 
 crate::define_module_config! {
     module: "browser_auto",
     title: "Browser CAS Portal Automation",
@@ -37,109 +36,6 @@ crate::define_module_config! {
 }
 
 impl BrowserAutoConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("browser_auto");
-        if let Ok(v) = env::var("BROWSER_AUTO_ENABLED") {
-            let t = v.trim();
-            if !t.is_empty() {
-                cfg.enabled = t.eq_ignore_ascii_case("true");
-            }
-        }
-        if let Ok(v) = env::var("BROWSER_DRY_RUN") {
-            let t = v.trim();
-            if !t.is_empty() {
-                cfg.dry_run = t.eq_ignore_ascii_case("true");
-            }
-        }
-        if let Some(v) = env::var("BROWSER_MODE")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.mode = v.trim().to_lowercase();
-        }
-        if let Some(v) = env::var("BROWSER_CDP_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.cdp_url = v.trim().to_string();
-        }
-        if let Some(v) = env::var("BROWSER_CHROMIUM_BIN")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.chromium_bin = v.trim().to_string();
-        }
-        if let Some(v) = env::var("BROWSER_CDP_TIMEOUT_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.cdp_connect_timeout_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_PAGE_TIMEOUT_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.page_timeout_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_RENDER_WAIT_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.page_render_wait_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_SUBMIT_WAIT_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.post_submit_wait_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_CAS_LOOKBACK_DAYS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.lookback_days = v;
-        }
-        if let Some(v) = env::var("BROWSER_MIN_FROM_DATE")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.min_from_date = v.trim().to_string();
-        }
-        if let Some(v) = env::var("BROWSER_REQUEST_IST_HOUR")
-            .ok()
-            .and_then(|s| s.parse::<u32>().ok())
-            .filter(|&h| h < 24)
-        {
-            cfg.request_ist_hour = v;
-        }
-        if let Some(v) = env::var("BROWSER_REQUEST_IST_MINUTE")
-            .ok()
-            .and_then(|s| s.parse::<u32>().ok())
-            .filter(|&m| m < 60)
-        {
-            cfg.request_ist_minute = v;
-        }
-        if let Some(v) = env::var("BROWSER_POLL_INTERVAL_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.poll_interval_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_POST_REQUEST_DELAY_SECS")
-            .ok()
-            .and_then(|s| s.parse().ok())
-        {
-            cfg.post_request_sync_delay_secs = v;
-        }
-        if let Some(v) = env::var("BROWSER_CAMS_PORTAL_URL")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.cams_portal_url = v.trim().to_string();
-        }
-        cfg
-    }
-
     pub fn has_browser_backend(&self) -> bool {
         matches!(
             self.mode.trim().to_lowercase().as_str(),

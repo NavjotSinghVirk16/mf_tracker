@@ -73,7 +73,9 @@ function renderFieldControl(mod, f, disableReason, activeCat = '') {
         inputHtml = `<label class="inline-flex items-center gap-2 cursor-pointer select-none"><span class="relative inline-flex items-center"><input id="${id}" ${ev} type="checkbox" ${chk} ${disAttr} onchange="onConfigFieldPreview('${mod}','${f.key}',this)" class="sr-only peer" /><span class="w-9 h-5 bg-slate-700 peer-checked:bg-emerald-500 peer-disabled:opacity-50 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-4"></span></span></label>`;
     } else if (f.kind === 'select' || f.kind === 'mode_select') {
         const list = Array.isArray(f.options) && f.options.length ? f.options : ['none', 'container', 'host', 'bundled'];
-        const opts = list.map(m => `<option value="${escHtml(m)}" ${String(activeVal) === String(m) ? 'selected' : ''}>${escHtml(m)}</option>`).join('');
+        const minor = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'via', 'with']);
+        const fmtOpt = (v) => String(v).replace(/[_-]+/g, ' ').split(/\s+/).map((w, i) => (i > 0 && minor.has(w.toLowerCase())) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        const opts = list.map(m => `<option value="${escHtml(m)}" ${String(activeVal) === String(m) ? 'selected' : ''}>${escHtml(fmtOpt(m))}</option>`).join('');
         inputHtml = `<select id="${id}" ${ev} ${disAttr} onchange="onConfigFieldPreview('${mod}','${f.key}',this)" style="color-scheme: dark;" class="px-2.5 py-1.5 rounded-lg bg-card border border-border text-xs text-slate-100">${opts}</select>`;
     } else if (f.kind === 'json_array') {
         const str = JSON.stringify(Array.isArray(activeVal) ? activeVal : [], null, 2);

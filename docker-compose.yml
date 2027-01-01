@@ -35,16 +35,9 @@ services:
       - ${HOST_DATA_DIR:-./data}:/data
       - ${HOST_CONFIG_DIR:-./config}:/app/config
       - ${HOST_STATIC_DIR:-./static}:/app/static
-    networks:
-      - virk
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8077') + '/api/health')\""]
       interval: 10s
       timeout: 5s
       retries: 30
       start_period: 15s
-
-networks:
-  virk:
-    external: true
-    name: ${DOCKER_NETWORK:-virk}

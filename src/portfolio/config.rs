@@ -1,5 +1,4 @@
-use std::env;
-
+ 
 crate::define_module_config! {
     module: "portfolio",
     title: "Portfolio, FIFO & Capital Gains",
@@ -23,19 +22,4 @@ crate::define_module_config! {
     }
 }
 
-impl PortfolioConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("portfolio");
-        if let Some(v) = env::var("PORTFOLIO_SEC_112A_LIMIT").ok().and_then(|s| s.parse().ok()) { cfg.default_sec_112a_limit = v; }
-        if let Some(v) = env::var("PORTFOLIO_REVERSAL_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.reversal_match_window_days = v; }
-        if let Some(v) = env::var("PORTFOLIO_ACTIVE_EPSILON").ok().and_then(|s| s.parse().ok()) { cfg.active_units_epsilon = v; }
-        if let Some(v) = env::var("PORTFOLIO_DEFAULT_TX_DAYS").ok().and_then(|s| s.parse().ok()) { cfg.default_tx_days = v; }
-        if let Some(v) = env::var("PORTFOLIO_EQUITY_LTCG_MONTHS").ok().and_then(|s| s.parse().ok()) { cfg.equity_ltcg_months = v; }
-        if let Some(v) = env::var("PORTFOLIO_XIRR_MAX_ITERS").ok().and_then(|s| s.parse().ok()) { cfg.xirr_max_iters = v; }
-        if let Some(v) = env::var("PORTFOLIO_XLSX_SHEET").ok().filter(|s| !s.trim().is_empty()) { cfg.xlsx_sheet_name = v; }
-        if let Some(raw) = env::var("PORTFOLIO_REVERSAL_KEYWORDS").ok().filter(|s| !s.trim().is_empty()) {
-            cfg.reversal_keywords = raw.split(',').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
-        }
-        cfg
-    }
-}
+ 

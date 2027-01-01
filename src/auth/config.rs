@@ -1,5 +1,3 @@
-use std::env;
-
 crate::define_module_config! {
     module: "auth",
     title: "Authentication & Vault Security",
@@ -15,20 +13,5 @@ crate::define_module_config! {
         max_display_name_length: usize = 100 => { kind: "int", categories: &["Authentication & Security"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Max Display Name Length", description: "Maximum allowed characters in user display names.", min: 10.0, max: 256.0, unit: "chars" },
         max_email_length: usize = 120 => { kind: "int", categories: &["Authentication & Security"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Max Email Length", description: "Maximum allowed characters in user email addresses.", min: 20.0, max: 320.0, unit: "chars" },
         allowed_user_id_symbols: String = "@._-".to_string() => { kind: "string", categories: &["Authentication & Security"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Allowed User ID Symbols", description: "Non-alphanumeric punctuation characters permitted inside user IDs." },
-    }
-}
-
-impl AuthModuleConfig {
-    pub fn load() -> Self {
-        let mut cfg: Self = crate::config_loader::load_module_config("auth");
-        if let Ok(v) = env::var("AUTH_ALLOW_REGISTRATION") {
-            let t = v.trim();
-            if !t.is_empty() { cfg.allow_registration = t.eq_ignore_ascii_case("true"); }
-        }
-        if let Some(v) = env::var("AUTH_SESSION_TTL_HOURS").ok().and_then(|s| s.parse().ok()) { cfg.session_ttl_hours = v; }
-        if let Some(v) = env::var("AUTH_MIN_PASSWORD_LEN").ok().and_then(|s| s.parse().ok()) { cfg.min_password_length = v; }
-        if let Some(v) = env::var("AUTH_MAX_SHARE_SEARCH").ok().and_then(|s| s.parse().ok()) { cfg.max_share_search_results = v; }
-        if let Some(v) = env::var("AUTH_COOKIE_NAME").ok().filter(|s| !s.trim().is_empty()) { cfg.session_cookie_name = v; }
-        cfg
     }
 }
