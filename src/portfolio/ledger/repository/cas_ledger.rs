@@ -252,10 +252,11 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             "SELECT c.id, c.file_name, c.investor_name, c.investor_email, c.investor_pan, c.statement_from, c.statement_to, c.inserted_count, c.skipped_count, (SELECT COUNT(*) FROM transactions t WHERE t.cas_import_id = c.id), c.imported_at FROM cas_imports c ORDER BY c.id DESC LIMIT ?1"
         ).map_err(|e| e.to_string())?;
         let rows = stmt.query_map(params![lim], |r| {
+            let imp_raw: String = r.get(10)?;
             Ok(CasImportHistoryItem {
                 id: r.get(0)?, file_name: r.get(1)?, investor_name: r.get(2)?, investor_email: r.get(3)?, investor_pan: r.get(4)?,
                 statement_from: r.get(5)?, statement_to: r.get(6)?, inserted_count: r.get(7)?, skipped_count: r.get(8)?,
-                active_tx_count: r.get(9)?, imported_at: r.get(10)?,
+                active_tx_count: r.get(9)?, imported_at: crate::utils::utc_db_to_iso(&imp_raw),
             })
         }).map_err(|e| e.to_string())?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())

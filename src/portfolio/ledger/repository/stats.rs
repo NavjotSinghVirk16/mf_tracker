@@ -15,7 +15,7 @@ pub struct PortfolioAccountStats {
 pub fn get_portfolio_account_stats(conn: &Connection) -> Result<PortfolioAccountStats, String> {
     let total_transactions = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
     let total_cas_imports = conn.query_row("SELECT COUNT(*) FROM cas_imports", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
-    let last_imported_at = conn.query_row("SELECT imported_at FROM cas_imports ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).ok();
+    let last_imported_at = conn.query_row("SELECT imported_at FROM cas_imports ORDER BY id DESC LIMIT 1", [], |r| r.get::<_, String>(0)).ok().map(|s| crate::utils::utc_db_to_iso(&s));
 
     let mut stmt = conn.prepare("SELECT folio_no, amc_name, investor_name, pan, kyc_status FROM folios ORDER BY amc_name ASC, folio_no ASC")
         .map_err(|e| format!("Failed preparing folios query: {e}"))?;

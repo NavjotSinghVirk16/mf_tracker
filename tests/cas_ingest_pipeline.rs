@@ -195,7 +195,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
         tx_fingerprint: String::new(), reversed_tx_fingerprint: None,
     };
     let mut snaps = HashMap::new();
-    snaps.insert("INF879O01027".into(), NavSnapshot { latest_nav: 160.0, prev_nav: 158.0 });
+    snaps.insert("INF879O01027".into(), NavSnapshot { latest_nav: 160.0, prev_nav: 158.0, latest_nav_date: Some("2026-12-21".into()) });
     let d1 = calculate_dashboard(&[txs], &HashMap::new(), &snaps);
     assert!(d1.has_partial_history, "Partial CAS with OPENING_BALANCE must flag has_partial_history");
     assert!((d1.overall_current_value - 6400.0).abs() < 1e-2);

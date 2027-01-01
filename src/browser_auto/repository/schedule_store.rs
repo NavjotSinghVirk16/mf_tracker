@@ -49,7 +49,7 @@ pub fn get_schedule(user_id: &str) -> Result<BrowserScheduleDto, String> {
         |r| Ok(BrowserScheduleRecord { user_id: r.get(0)?, enabled: r.get::<_, i64>(1)? != 0, interval_days: r.get::<_, i64>(2)?.max(0) as u32, vault_password: r.get(3)?, last_requested_at: r.get(4)?, last_status: r.get(5)? }),
     ).optional().map_err(|e| e.to_string())?;
     Ok(match rec {
-        Some(r) => BrowserScheduleDto { enabled: Some(r.enabled && r.interval_days > 0), interval_days: r.interval_days, vault_password: None, has_vault_password: !r.vault_password.is_empty(), last_requested_at: r.last_requested_at, last_status: r.last_status },
+        Some(r) => BrowserScheduleDto { enabled: Some(r.enabled && r.interval_days > 0), interval_days: r.interval_days, vault_password: None, has_vault_password: !r.vault_password.is_empty(), last_requested_at: r.last_requested_at.map(|s| crate::utils::utc_db_to_iso(&s)), last_status: r.last_status },
         None => BrowserScheduleDto { enabled: Some(false), interval_days: 0, vault_password: None, has_vault_password: false, last_requested_at: None, last_status: None },
     })
 }

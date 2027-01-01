@@ -52,10 +52,12 @@ impl NavProvider for SqliteNavProvider {
         String,
     > {
         let conn = open_readonly_nav_db(&self.nav_db_path).map_err(|e| e.to_string())?;
-        let (mut by_code, mut by_isin) = (HashMap::new(), HashMap::new());
+        let mut by_code: HashMap<i64, NavSnapshotInfo> = HashMap::new();
+        let mut by_isin: HashMap<String, NavSnapshotInfo> = HashMap::new();
         let mut nav_st = conn
+
             .prepare_cached(
-                "SELECT nav FROM nav_history WHERE scheme_code = ?1 ORDER BY nav_date DESC LIMIT 2",
+                "SELECT nav, nav_date FROM nav_history WHERE scheme_code = ?1 ORDER BY nav_date DESC LIMIT 2",
             )
             .map_err(|e| e.to_string())?;
         let mut isin_st = conn
@@ -64,10 +66,12 @@ impl NavProvider for SqliteNavProvider {
 
         let mut load = |code: i64| -> Option<NavSnapshotInfo> {
             if let Some(s) = by_code.get(&code) {
-                return Some(*s);
+                return Some(s.clone());
             }
             let mut rows = nav_st.query([code]).ok()?;
-            let latest: f64 = rows.next().ok()??.get(0).ok()?;
+            let first = rows.next().ok()??;
+            let latest: f64 = first.get(0).ok()?;
+            let latest_nav_date: Option<String> = first.get(1).ok();
             let prev: f64 = rows
                 .next()
                 .ok()?
@@ -76,8 +80,9 @@ impl NavProvider for SqliteNavProvider {
             let snap = NavSnapshotInfo {
                 latest_nav: latest,
                 prev_nav: prev,
+                latest_nav_date,
             };
-            by_code.insert(code, snap);
+            by_code.insert(code, snap.clone());
             Some(snap)
         };
         for &c in codes {

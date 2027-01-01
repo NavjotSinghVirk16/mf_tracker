@@ -59,6 +59,7 @@ async fn test_full_portfolio_crud_analytics_tax_chart_and_xlsx_pipeline() {
     let dash: Value = serde_json::from_slice(&dash_b).unwrap();
     assert_eq!(dash["overall_current_value"].as_f64().unwrap(), 9600.0);
     assert_eq!(dash["overall_todays_gain"].as_f64().unwrap(), 100.0);
+    assert_eq!(dash["funds"][0]["latest_nav_date"].as_str().unwrap(), "2026-12-25T23:59:00+05:30");
 
     let (_, cg_b) = env.call("GET", "/api/capital-gains", Some(&tok), None).await;
     let cg: Value = serde_json::from_slice(&cg_b).unwrap();

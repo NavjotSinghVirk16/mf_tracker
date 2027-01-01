@@ -126,3 +126,40 @@ pub fn now_configured_tz() -> chrono::DateTime<chrono_tz::Tz> {
 pub fn today_configured_tz() -> chrono::NaiveDate {
     now_configured_tz().date_naive()
 }
+
+pub fn utc_db_to_iso(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    if chrono::DateTime::parse_from_rfc3339(s).is_ok() {
+        return s.to_string();
+    }
+    if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S"))
+    {
+        return chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(ndt, chrono::Utc)
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    }
+    s.to_string()
+}
+
+pub fn market_date_to_iso(ymd: &str) -> String {
+    use chrono::TimeZone;
+    let s = ymd.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    if chrono::DateTime::parse_from_rfc3339(s).is_ok() {
+        return s.to_string();
+    }
+    let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") else {
+        return s.to_string();
+    };
+    let tz = configured_tz();
+    let ndt = d.and_hms_opt(23, 59, 0).unwrap_or_else(|| d.and_hms_opt(12, 0, 0).unwrap());
+    match tz.from_local_datetime(&ndt).single().or_else(|| tz.from_local_datetime(&ndt).earliest()) {
+        Some(dt) => dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+        None => s.to_string(),
+    }
+}

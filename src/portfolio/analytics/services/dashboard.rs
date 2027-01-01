@@ -22,7 +22,7 @@ pub fn calculate_dashboard(
     struct HoldingAcc {
         folio: String, amc_name: String, isin: String, scheme_code: Option<i64>, fund_name: String,
         category: Category, fifo_lots: VecDeque<FifoLot>, total_cost_sold: f64,
-        realised_gain: f64, last_tx_nav: f64, latest_cas_bal: Option<f64>,
+        realised_gain: f64, last_tx_nav: f64, last_tx_date: String, latest_cas_bal: Option<f64>,
         has_opening_baseline: bool, cashflows: Vec<Payment>,
     }
 
@@ -38,13 +38,13 @@ pub fn calculate_dashboard(
             folio: tx.folio_no.clone(), amc_name: tx.amc_name.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
             fund_name: tx.fund_name.clone(), category: parse_category(&tx.category),
             fifo_lots: VecDeque::new(), total_cost_sold: 0.0, realised_gain: 0.0,
-            last_tx_nav: tx.nav, latest_cas_bal: tx.balance_units,
+            last_tx_nav: tx.nav, last_tx_date: tx.tx_date.trim().to_string(), latest_cas_bal: tx.balance_units,
             has_opening_baseline: tx.tx_type == "OPENING_BALANCE", cashflows: Vec::new(),
         });
         if entry.amc_name.trim().is_empty() && !tx.amc_name.trim().is_empty() { entry.amc_name = tx.amc_name.clone(); }
         if entry.scheme_code.is_none() && tx.scheme_code.is_some() { entry.scheme_code = tx.scheme_code; }
         if !tx.fund_name.is_empty() { entry.fund_name = tx.fund_name.clone(); }
-        if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; }
+        if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; entry.last_tx_date = tx.tx_date.trim().to_string(); }
         if tx.balance_units.is_some() { entry.latest_cas_bal = tx.balance_units; }
         if tx.tx_type == "OPENING_BALANCE" { entry.has_opening_baseline = true; }
 
@@ -104,9 +104,11 @@ pub fn calculate_dashboard(
         if has_partial { any_partial = true; }
         tot_real += acc.realised_gain;
         if raw_units > eps {
-            let snap = acc.scheme_code.and_then(|c| nav_by_code.get(&c).copied())
-                .or_else(|| nav_by_isin.get(&acc.isin).copied())
-                .unwrap_or(NavSnapshot { latest_nav: acc.last_tx_nav, prev_nav: acc.last_tx_nav });
+            let fallback_dt = (!acc.last_tx_date.is_empty()).then(|| acc.last_tx_date.clone());
+            let snap = acc.scheme_code.and_then(|c| nav_by_code.get(&c).cloned())
+                .or_else(|| nav_by_isin.get(&acc.isin).cloned())
+                .unwrap_or(NavSnapshot { latest_nav: acc.last_tx_nav, prev_nav: acc.last_tx_nav, latest_nav_date: fallback_dt.clone() });
+            let nav_date = snap.latest_nav_date.or(fallback_dt).map(|d| crate::utils::market_date_to_iso(&d));
             let cur = raw_units * snap.latest_nav;
             let inv = rem_cost.max(0.0);
             let unr = cur - inv;
@@ -121,7 +123,7 @@ pub fn calculate_dashboard(
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
                 absolute_gain_pct: if inv > 0.0 { round2((abs_g / inv) * 100.0) } else { 0.0 },
                 xirr: round2(xirr), todays_gain: round2(d1), todays_change_pct_of_total: 0.0,
-                has_partial_history: has_partial, partial_history_note: partial_note,
+                latest_nav_date: nav_date, has_partial_history: has_partial, partial_history_note: partial_note,
             });
         } else {
             let xirr = if !acc.cashflows.is_empty() { compute_xirr_pct(&acc.cashflows) } else { 0.0 };
@@ -131,7 +133,7 @@ pub fn calculate_dashboard(
                 active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
                 absolute_gain_pct: round2(pct), xirr: round2(xirr), todays_gain: 0.0, todays_change_pct_of_total: 0.0,
-                has_partial_history: has_partial, partial_history_note: partial_note,
+                latest_nav_date: None, has_partial_history: has_partial, partial_history_note: partial_note,
             });
         }
     }

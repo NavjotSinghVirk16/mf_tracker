@@ -30,10 +30,11 @@ pub struct ResolvedSchemeInfo {
     pub canonical_name: String,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct NavSnapshotInfo {
     pub latest_nav: f64,
     pub prev_nav: f64,
+    pub latest_nav_date: Option<String>,
 }
 
 pub trait NavProvider: Send + Sync {

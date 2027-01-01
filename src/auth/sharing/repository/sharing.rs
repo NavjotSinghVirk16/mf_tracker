@@ -36,10 +36,11 @@ pub fn ensure_sharing_tables(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 fn map_share_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ShareGrantDto> {
+    let raw_dt: String = r.get(6)?;
     Ok(ShareGrantDto {
         user_id: r.get(0)?, display_name: r.get(1)?,
         scopes: ShareScopes { can_chart: r.get::<_, i64>(2)? != 0, can_tax: r.get::<_, i64>(3)? != 0, can_transactions: r.get::<_, i64>(4)? != 0, can_export: r.get::<_, i64>(5)? != 0 },
-        granted_at: r.get(6)?,
+        granted_at: crate::utils::utc_db_to_iso(&raw_dt),
     })
 }
 

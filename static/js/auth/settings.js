@@ -123,6 +123,7 @@ export async function loadAccountProfile() {
     document.getElementById('accEmail').value = p.email || '';
     const hitlEl = document.getElementById('accHitlLevel');
     if (hitlEl) hitlEl.value = p.hitl_reversal_level || 'always';
+    syncTimezoneProfileControls(p.preferred_timezone || '');
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
     state.user.live_updates_enabled = p.live_updates_enabled !== false;
@@ -269,6 +270,46 @@ export async function clearUserGeminiKey() {
     }
 }
 
+function populateTimezoneSelect(selEl) {
+    if (!selEl || selEl.options.length > 0) return;
+    let localTz = 'Asia/Kolkata';
+    try { localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || localTz; } catch { }
+    let zones = ['Asia/Kolkata', 'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney'];
+    try {
+        if (typeof Intl.supportedValuesOf === 'function') zones = Intl.supportedValuesOf('timeZone');
+    } catch { }
+    const opts = [`<option value="" class="bg-bg text-slate-100">Auto (Browser Local: ${escHtml(localTz)})</option>`]
+        .concat(zones.map(z => `<option value="${escHtml(z)}" class="bg-bg text-slate-100">${escHtml(z)}</option>`));
+    selEl.innerHTML = opts.join('');
+}
+
+function syncTimezoneProfileControls(prefTz) {
+    const sel = document.getElementById('accPreferredTimezone');
+    const chk = document.getElementById('accUseLocalTzToggle');
+    populateTimezoneSelect(sel);
+    const clean = (prefTz || '').trim();
+    if (sel) sel.value = clean;
+    if (chk) chk.checked = !clean;
+    state.user.preferred_timezone = clean;
+    localStorage.setItem('mf_preferred_tz', clean);
+}
+
+export function onUseLocalTimezoneToggle(useLocal) {
+    const sel = document.getElementById('accPreferredTimezone');
+    if (useLocal && sel) {
+        sel.value = '';
+    } else if (!useLocal && sel && !sel.value) {
+        let localTz = 'Asia/Kolkata';
+        try { localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || localTz; } catch { }
+        sel.value = localTz;
+    }
+}
+
+export function onPreferredTimezoneSelectChange(val) {
+    const chk = document.getElementById('accUseLocalTzToggle');
+    if (chk) chk.checked = !(val || '').trim();
+}
+
 export async function handleSaveProfile(e) {
     e.preventDefault();
     const msg = document.getElementById('accProfileMsg');
@@ -277,13 +318,21 @@ export async function handleSaveProfile(e) {
     const email = document.getElementById('accEmail').value;
     const live_updates_enabled = document.getElementById('accLiveUpdatesToggle')?.checked ?? true;
     const hitl_reversal_level = document.getElementById('accHitlLevel')?.value || 'always';
+    const preferred_timezone = document.getElementById('accUseLocalTzToggle')?.checked
+        ? ''
+        : (document.getElementById('accPreferredTimezone')?.value || '');
 
     const res = await apiFetch('/api/auth/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level })
+        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level, preferred_timezone })
     });
     const data = await res.json();
+    if (res.ok) {
+        syncTimezoneProfileControls(data.preferred_timezone || '');
+        document.getElementById('accMetaDates').textContent = `Created: ${formatUtcToLocal(data.created_at)} • Updated: ${formatUtcToLocal(data.updated_at)}`;
+        if (window.loadDashboard) await window.loadDashboard();
+    }
     msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';
     msg.textContent = res.ok ? 'Profile saved.' : (data.error || 'Failed saving profile');
 }

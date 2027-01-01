@@ -27,6 +27,7 @@ pub struct FundSummary {
     pub xirr: f64,              // Annualized return percentage across full cash-flow history
     pub todays_gain: f64,       // active_units * (Latest NAV - Yesterday NAV)
     pub todays_change_pct_of_total: f64, // (todays_gain / Total Portfolio Value) * 100
+    pub latest_nav_date: Option<String>,
     pub has_partial_history: bool,
     pub partial_history_note: Option<String>,
 }

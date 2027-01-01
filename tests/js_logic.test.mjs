@@ -8,7 +8,7 @@ const { detectFundHouse, detectPlanType, applySortAndFilter, groupHoldingsByAmc 
 const { sortTxItems, buildAmcTxGroups } = await import('../static/js/ledger/index.js');
 const { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, estimateQuadraticTrendCagr, resolveBubbleAnchorSeries } = await import('../static/js/chart/index.js');
 const { buildCycloneModel } = await import('../static/js/chart/index.js');
-const { formatBytes, formatUtcToLocal, formatServerWallClockToLocal, escHtml } = await import('../static/js/core/index.js');
+const { formatBytes, formatUtcToLocal, formatServerWallClockToLocal, formatIsoToDdMmmYyyy, escHtml } = await import('../static/js/core/index.js');
 
 test('holdings-filter: AMC detection, sorting, custom XIRR & AMC grouping', () => {
     assert.equal(detectFundHouse('Aditya Birla Sun Life Frontline Equity'), 'Aditya Birla Sun Life');
@@ -75,6 +75,7 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     assert.equal(buildAmcTxGroups([{ fund_name: 'HDFC Flexi', inAmt: 5000, outAmt: 0, netUnits: 50, totalGross: 5000, totalFees: 0.25, latestDate: '2026-01-01' }], 'date', 'desc')[0].amc, 'HDFC');
 
     assert.equal(formatBytes(1536), '1.5 KB');
+    assert.match(formatIsoToDdMmmYyyy('2027-01-01T23:59:00+05:30'), /^\d{2}-[A-Za-z]{3}-\d{4}(?:\s+\S+)?$/);
     assert.equal(escHtml('<script>'), '&lt;script&gt;');
     assert.ok(formatUtcToLocal('2026-12-26 03:41:00').length > 5);
     assert.ok(formatServerWallClockToLocal(8, 0, 'Asia/Kolkata').length > 3);

@@ -113,7 +113,9 @@ export async function enterApp() {
         const meRes = await apiFetch('/api/auth/me');
         if (meRes.ok) {
             const m = await meRes.json();
-            state.user = { user_id: m.user_id, role: m.role || 'user', display_name: m.display_name || '', email: m.email || '', live_updates_enabled: m.live_updates_enabled !== false };
+            const prefTz = m.preferred_timezone || '';
+            localStorage.setItem('mf_preferred_tz', prefTz);
+            state.user = { user_id: m.user_id, role: m.role || 'user', display_name: m.display_name || '', email: m.email || '', live_updates_enabled: m.live_updates_enabled !== false, preferred_timezone: prefTz };
         }
     } catch { }
     applyRolePermissions();

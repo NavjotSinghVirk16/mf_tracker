@@ -175,7 +175,7 @@ pub fn get_user_view(user_id: &str) -> Result<UserCamsSettingsView, String> {
             subject_filter: r.subject_filter.unwrap_or_default(), cams_pan: r.cams_pan,
             has_cas_pdf_password: !r.cas_pdf_password.is_empty(), has_vault_password: !r.vault_password.is_empty(),
             poll_interval_secs, next_poll_in_secs,
-            last_sync_at: r.last_sync_at, last_sync_status: r.last_sync_status,
+            last_sync_at: r.last_sync_at.map(|s| crate::utils::utc_db_to_iso(&s)), last_sync_status: r.last_sync_status,
         },
         None => UserCamsSettingsView {
             user_id: uid, server_auto_enabled, enabled: false, imap_host: default_imap_host(),

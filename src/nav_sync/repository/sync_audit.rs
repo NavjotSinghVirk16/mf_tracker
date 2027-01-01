@@ -34,6 +34,8 @@ pub fn finish_sync_run(
 }
 
 fn map_sync_run_row(r: &rusqlite::Row<'_>) -> Result<SyncRunRecord> {
+    let sa: String = r.get(9)?;
+    let fa: Option<String> = r.get(10)?;
     Ok(SyncRunRecord {
         id: r.get(0)?,
         trigger_type: r.get(1)?,
@@ -44,8 +46,8 @@ fn map_sync_run_row(r: &rusqlite::Row<'_>) -> Result<SyncRunRecord> {
         rows_updated: r.get(6)?,
         status: r.get(7)?,
         error_message: r.get(8)?,
-        started_at: r.get(9)?,
-        finished_at: r.get(10)?,
+        started_at: crate::utils::utc_db_to_iso(&sa),
+        finished_at: fa.map(|s| crate::utils::utc_db_to_iso(&s)),
     })
 }
 

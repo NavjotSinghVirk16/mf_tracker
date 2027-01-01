@@ -106,6 +106,8 @@ fn test_manual_ledger_crud_filters_and_scheme_linker() {
     delete_transaction(&mut port, id2).unwrap();
     assert!(delete_transaction(&mut port, 99999).is_err());
     assert_eq!(mf_tracker::utils::configured_tz(), chrono_tz::Asia::Kolkata);
+    assert_eq!(mf_tracker::utils::utc_db_to_iso("2027-01-01 18:27:00"), "2027-01-01T18:27:00Z");
+    assert_eq!(mf_tracker::utils::market_date_to_iso("2027-01-01"), "2027-01-01T23:59:00+05:30");
 
     assert_eq!(mf_tracker::utils::compute_amc_id("  HDFC   Mutual Fund "), mf_tracker::utils::compute_amc_id("hdfc mutual fund"));
     assert_ne!(mf_tracker::utils::compute_amc_id("HDFC Mutual Fund"), mf_tracker::utils::compute_amc_id("SBI Mutual Fund"));

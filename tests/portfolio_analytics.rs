@@ -30,7 +30,7 @@ fn test_dashboard_fifo_reversals_dividends_and_exited_funds() {
         make_tx("F2", "INF200K01T51", "SBI Small Cap", "Equity", "2024-05-05", "Redemption", "Full Exit", -10.0, 120.0, -1200.0, 0.0, 0.0, -1200.0),
     ];
     let mut by_code = HashMap::new();
-    by_code.insert(122639, NavSnapshot { latest_nav: 80.0, prev_nav: 79.0 });
+    by_code.insert(122639, NavSnapshot { latest_nav: 80.0, prev_nav: 79.0, latest_nav_date: Some("2026-12-20".into()) });
     let dash = calculate_dashboard(&txs, &by_code, &HashMap::new());
 
     assert_eq!(dash.funds.len(), 1);
@@ -57,7 +57,7 @@ fn test_capital_gains_sec_111a_112a_50aa_and_harvest_fifo_safeguard() {
         make_tx("F3", "INF333333333", "Harvest Fund", "Equity", "2026-12-01", "Purchase", "Recent STCG Lot", 50.0, 180.0, 9000.0, 0.0, 0.0, 9000.0),
     ];
     let mut by_isin = HashMap::new();
-    by_isin.insert("INF333333333".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
+    by_isin.insert("INF333333333".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0, latest_nav_date: Some("2026-12-20".into()) });
     let cg = calculate_capital_gains(&txs, &HashMap::new(), &by_isin, Some("2024-25"), Some(125_000.0));
 
     assert_eq!(cg.lots.len(), 3);
@@ -168,9 +168,9 @@ fn CRITICAL_INVARIANT_same_day_fifo_ordering_and_harvest_safety() {
     intact_fund.balance_units = Some(50.0);
 
     let mut navs = HashMap::new();
-    navs.insert("INF111111111".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
-    navs.insert("INF222222222".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
-    navs.insert("INF333333333".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0 });
+    navs.insert("INF111111111".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0, latest_nav_date: Some("2026-12-20".into()) });
+    navs.insert("INF222222222".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0, latest_nav_date: Some("2026-12-20".into()) });
+    navs.insert("INF333333333".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0, latest_nav_date: Some("2026-12-20".into()) });
 
     let cg = calculate_capital_gains(&[partial_ob, gap_fund, intact_fund], &HashMap::new(), &navs, None, Some(125_000.0));
     assert_eq!(cg.tax_harvesting.candidates.len(), 1, "ONLY intact fund may be suggested for tax harvesting");
