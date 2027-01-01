@@ -39,7 +39,7 @@ pub async fn start_background_poller(state: AppState) {
         if let Ok(records) = store::list_enabled_records() {
             for rec in records.into_iter().filter(|r| r.enabled) {
                 let u_cfg = cfg.for_user_record(&rec);
-                match run_imap_sync(&state, &u_cfg).await {
+                match run_imap_sync_queued(&state, &u_cfg).await {
                     Ok(rep) => {
                         store::record_sync_outcome(&rec.user_id, &format!("Auto: {} PDF(s), {} txns ({} new), {} err(s)", rep.pdfs_processed, rep.total_parsed, rep.inserted_count, rep.errors.len()));
                         if !rep.errors.is_empty() {
@@ -53,17 +53,29 @@ pub async fn start_background_poller(state: AppState) {
                 }
             }
         }
-        if !cfg.imap_username.is_empty() { let _ = run_imap_sync(&state, &cfg).await; }
+        if !cfg.imap_username.is_empty() { let _ = run_imap_sync_queued(&state, &cfg).await; }
     }
 }
 
-pub async fn run_imap_sync(state: &AppState, cfg: &CamsAutoConfig) -> Result<ImapSyncReport, String> {
-    let _permit = IMAP_SYNC_LOCK.try_acquire().map_err(|_| "IMAP sync is already in progress".to_string())?;
+async fn execute_imap_sync(state: &AppState, cfg: &CamsAutoConfig) -> Result<ImapSyncReport, String> {
     let (st_clone, cfg_clone) = (state.clone(), cfg.clone());
     imap_fetcher::fetch_and_process(cfg, move |filename, pdf_bytes| {
         let (st, conf) = (st_clone.clone(), cfg_clone.clone());
         async move { forwarder::forward_pdf_to_app(&st, &conf, filename, pdf_bytes).await }
     }).await
+}
+
+pub async fn run_imap_sync(state: &AppState, cfg: &CamsAutoConfig) -> Result<ImapSyncReport, String> {
+    let _permit = IMAP_SYNC_LOCK.try_acquire().map_err(|_| "IMAP sync is already in progress".to_string())?;
+    execute_imap_sync(state, cfg).await
+}
+
+pub async fn run_imap_sync_queued(state: &AppState, cfg: &CamsAutoConfig) -> Result<ImapSyncReport, String> {
+    let _permit = tokio::time::timeout(Duration::from_secs(60), IMAP_SYNC_LOCK.acquire())
+        .await
+        .map_err(|_| "Timed out waiting for active IMAP sync to finish".to_string())?
+        .map_err(|_| "IMAP sync semaphore closed".to_string())?;
+    execute_imap_sync(state, cfg).await
 }
 
 pub struct DirectCamsAutoProvider;
@@ -80,8 +92,11 @@ impl CamsAutomationProvider for DirectCamsAutoProvider {
         let (st, uid) = (state.clone(), user_id.to_string());
         Box::pin(async move {
             let base = CamsAutoConfig::from_env()?;
+            if !base.enabled {
+                return Err("CAMS automation is disabled by the server administrator (CAMS_AUTO_ENABLED=false)".to_string());
+            }
             let rec = store::get_user_record(&uid)?.ok_or_else(|| "User IMAP settings not configured".to_string())?;
-            let rep = run_imap_sync(&st, &base.for_user_record(&rec)).await?;
+            let rep = run_imap_sync_queued(&st, &base.for_user_record(&rec)).await?;
             store::record_sync_outcome(&uid, &format!("Post-CAS: {} PDF(s), {} txns ({} new)", rep.pdfs_processed, rep.total_parsed, rep.inserted_count));
             Ok(rep.pdfs_processed)
         })

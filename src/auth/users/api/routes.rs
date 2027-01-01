@@ -15,5 +15,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/users", get(admin_list_users))
         .route("/api/admin/users/{user_id}", delete(admin_delete_user))
         .route("/api/admin/users/{user_id}/role", post(admin_update_user_role))
+        .route("/api/admin/users/{user_id}/daily-cas-privilege", post(admin_update_daily_cas_privilege))
         .route("/api/admin/users/{user_id}/reset-password", post(admin_reset_user_password))
 }

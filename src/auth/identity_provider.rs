@@ -31,6 +31,13 @@ impl IdentityProvider for SqliteIdentityProvider {
         crate::auth::users::repository::users::get_user_gemini_api_key(&c, user_id)
     }
 
+    fn can_request_daily_cas(&self, user_id: &str) -> bool {
+        self.auth_db.lock().ok()
+            .and_then(|c| get_user_profile(&c, user_id).ok())
+            .map(|p| p.role == "admin" || p.allow_daily_cas_requests)
+            .unwrap_or(false)
+    }
+
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool {
         let Ok(c) = self.auth_db.lock() else { return false };
         let live_on = get_user_profile(&c, listener_user_id)

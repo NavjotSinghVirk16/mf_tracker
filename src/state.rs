@@ -101,6 +101,7 @@ pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
     fn get_user_hitl_level(&self, _user_id: &str) -> String { "always".to_string() }
     fn get_user_gemini_key(&self, _user_id: &str) -> Option<String> { None }
+    fn can_request_daily_cas(&self, _user_id: &str) -> bool { false }
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
     fn open_user_vault(
         &self,

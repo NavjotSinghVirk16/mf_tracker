@@ -14,7 +14,14 @@ crate::define_module_config! {
         request_ist_hour: u32 = 8 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_REQUEST_IST_HOUR"), label: "Scheduled Request Hour (TZ)", description: "Preferred hour (0-23 in configured TZ) for scheduled CAMS CAS requests.", min: 0.0, max: 23.0 },
         request_ist_minute: u32 = 0 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_REQUEST_IST_MINUTE"), label: "Scheduled Request Minute (TZ)", description: "Preferred minute (0-59) for scheduled CAMS CAS requests.", min: 0.0, max: 59.0 },
         poll_interval_secs: u64 = 900 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_POLL_INTERVAL_SECS"), label: "Scheduler Poll Interval", description: "Interval between background CAS schedule checks.", min: 30.0, max: 86400.0, unit: "secs" },
-        post_request_sync_delay_secs: u64 = 300 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_POST_REQUEST_DELAY_SECS"), label: "Post-Submit IMAP Delay", description: "Delay before scanning IMAP inbox after submitting a CAS request.", min: 15.0, max: 3600.0, unit: "secs" },
+        post_request_retry_delays_secs: Vec<u64> = vec![300, 180, 420] => { kind: "int_array", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_POST_REQUEST_RETRY_DELAYS"), label: "Post-Submit IMAP Retry Delays", description: "Sequential wait intervals (seconds) before scanning IMAP after a CAS submission (e.g. 300, 180, 420)." },
+        post_request_sync_delay_secs: u64 = 300 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_POST_REQUEST_DELAY_SECS"), label: "Legacy Initial Post-Submit Delay", description: "Optional override for the first post-submit IMAP delay in seconds.", min: 15.0, max: 3600.0, unit: "secs" },
+        max_daily_attempts: u32 = 3 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_MAX_DAILY_ATTEMPTS"), label: "Max Daily Portal Attempts", description: "Maximum portal submission attempts per cycle before stopping until the next scheduled run.", min: 1.0, max: 10.0 },
+        retry_backoff_base_mins: u64 = 15 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_RETRY_BACKOFF_MINS"), label: "Failure Retry Backoff Base", description: "Base exponential backoff delay between failed portal attempts (base * 2^(attempt-1)).", min: 1.0, max: 240.0, unit: "mins" },
+        schedule_jitter_mins: u32 = 30 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_SCHEDULE_JITTER_MINS"), label: "Per-User Schedule Jitter", description: "Random +/- minute offset applied independently per user around the scheduled hour.", min: 0.0, max: 180.0, unit: "mins" },
+        min_user_gap_secs: u64 = 120 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_MIN_USER_GAP_SECS"), label: "Minimum Cross-User Request Gap", description: "Minimum cooldown spacing between CAMS portal requests from different users.", min: 0.0, max: 3600.0, unit: "secs" },
+        standard_min_request_interval_days: u32 = 7 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_STANDARD_MIN_INTERVAL_DAYS"), label: "Standard User Min Request Interval", description: "Minimum interval in days between scheduled CAS requests for standard users.", min: 1.0, max: 365.0, unit: "days" },
+        privileged_min_request_interval_days: u32 = 1 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_PRIVILEGED_MIN_INTERVAL_DAYS"), label: "Privileged/Admin Min Request Interval", description: "Minimum interval in days between scheduled CAS requests for admins and privileged users.", min: 1.0, max: 365.0, unit: "days" },
         chromium_args: Vec<String> = vec!["--disable-dev-shm-usage".into(), "--disable-blink-features=AutomationControlled".into(), "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36".into()] => { kind: "string_array", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Chromium Launch Flags", description: "CLI flags passed when launching bundled headless Chromium." },
         cams_portal_url: String = format!("{}{}{}/Investors/Statements/Consolidated-Account-Statement", "https:", "//", concat!("www", ".", "camsonline", ".", "com")) => { kind: "url", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_CAMS_PORTAL_URL"), label: "CAMS CAS Portal URL", description: "Target CAMS Consolidated Account Statement request URL." },
         cdp_connect_timeout_secs: u64 = 6 => { kind: "int", categories: &["CAMS & Browser Automation"], group: "advanced", tier: "advanced", hot_reload: true, env: Some("BROWSER_CDP_TIMEOUT_SECS"), label: "CDP Connect Timeout", description: "Timeout when connecting to a remote CDP browser.", min: 1.0, max: 60.0, unit: "secs" },
@@ -45,5 +52,17 @@ impl BrowserAutoConfig {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled && self.has_browser_backend()
+    }
+
+    pub fn effective_post_request_delays(&self) -> Vec<u64> {
+        let mut delays = if self.post_request_retry_delays_secs.is_empty() {
+            vec![300, 180, 420]
+        } else {
+            self.post_request_retry_delays_secs.iter().map(|&d| d.max(15)).collect()
+        };
+        if self.post_request_sync_delay_secs != 300 && !delays.is_empty() {
+            delays[0] = self.post_request_sync_delay_secs.max(15);
+        }
+        delays
     }
 }

@@ -306,6 +306,11 @@ impl ConfigEnvParse for Vec<String> {
     }
 }
 impl ConfigEnvParse for Vec<u8> { fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } } }
+impl ConfigEnvParse for Vec<u64> {
+    fn apply_env_str(&mut self, raw: &str) {
+        *self = serde_json::from_str(raw).unwrap_or_else(|_| raw.split(',').filter_map(|s| s.trim().parse().ok()).collect());
+    }
+}
 impl ConfigEnvParse for Vec<f64> { fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } } }
 impl ConfigEnvParse for Vec<crate::cas_ingest::config::TaxRateSlab> {
     fn apply_env_str(&mut self, raw: &str) { if let Ok(v) = serde_json::from_str(raw) { *self = v; } }

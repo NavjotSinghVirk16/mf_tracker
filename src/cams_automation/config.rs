@@ -27,7 +27,7 @@ crate::define_module_config! {
 impl CamsAutoConfig {
     pub fn for_user_record(&self, rec: &super::repository::store::UserCamsRecord) -> Self {
         let mut out = self.clone();
-        out.enabled = rec.enabled;
+        out.enabled = self.enabled && rec.enabled;
         out.imap_host = rec.imap_host.clone();
         out.imap_port = rec.imap_port;
         out.imap_username = rec.imap_username.clone();

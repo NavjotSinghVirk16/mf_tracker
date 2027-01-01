@@ -13,6 +13,19 @@ pub struct UpdateUserRoleRequest { pub role: String }
 #[derive(Deserialize)]
 pub struct AdminResetPasswordRequest { pub new_password: String }
 
+#[derive(Deserialize)]
+pub struct UpdateDailyCasPrivilegeRequest { pub allow_daily_cas_requests: bool }
+
+pub async fn admin_update_daily_cas_privilege(State(state): State<AppState>, _admin: AdminUser, Path(target): Path<String>, Json(p): Json<UpdateDailyCasPrivilegeRequest>) -> Result<Json<UserProfile>, (StatusCode, Json<ErrorResponse>)> {
+    let auth_db = state.auth_db.clone();
+    let updated = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
+        let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
+        crate::auth::users::repository::admin_users::set_user_daily_cas_privilege(&c, &target, p.allow_daily_cas_requests)
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
+      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
+    Ok(Json(updated))
+}
+
 pub async fn admin_list_users(State(state): State<AppState>, _admin: AdminUser) -> Result<Json<Vec<AdminUserListItem>>, (StatusCode, Json<ErrorResponse>)> {
     let vault = state.vault_provider.clone().ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Vault provider missing".into() })))?;
     let auth_db = state.auth_db.clone();
