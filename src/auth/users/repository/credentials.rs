@@ -64,9 +64,15 @@ pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &
     let rec: Option<(String, String, String, String)> = conn
         .query_row("SELECT password_hash, db_salt_hex, role, portfolio_key_hex FROM users WHERE user_id = ?1", params![clean_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional().map_err(|e| e.to_string())?;
-    let (stored_hash, salt_hex, role, stored_key) = rec.ok_or_else(|| "Invalid user ID or password".to_string())?;
+    let Some((stored_hash, salt_hex, role, stored_key)) = rec else {
+        tracing::warn!(user_id = %clean_id, "Login failed: user_id not found in auth.db");
+        return Err("Invalid user ID or password".to_string());
+    };
     let parsed = PasswordHash::new(&stored_hash).map_err(|e| e.to_string())?;
-    Argon2::default().verify_password(password.as_bytes(), &parsed).map_err(|_| "Invalid user ID or password".to_string())?;
+    if Argon2::default().verify_password(password.as_bytes(), &parsed).is_err() {
+        tracing::warn!(user_id = %clean_id, "Login failed: password hash verification mismatch");
+        return Err("Invalid user ID or password".to_string());
+    }
     let hex_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{password}"), &hex::decode(&salt_hex).map_err(|e| e.to_string())?)?;
     if stored_key.len() != 64 {
         let _ = conn.execute("UPDATE users SET portfolio_key_hex = ?1 WHERE user_id = ?2", params![hex_key, clean_id]);
