@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, formatIsoToDdMmmYyyy } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { clearFundDeltaCache, getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
@@ -184,7 +184,7 @@ function renderFundCard(f, nested) {
       <div class="flex items-start justify-between gap-2">
         <div>
           <div class="text-sm font-semibold leading-snug">${escHtml(f.fund_name)}</div>
-          <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${escHtml(f.folio)} • ${escHtml(f.category)} • ${escHtml(f.isin)} • Units: ${f.active_units.toFixed(3)}</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Folio: ${escHtml(f.folio)} • ${escHtml(f.category)} • ${escHtml(f.isin)} • Units: ${f.active_units.toFixed(3)}${f.latest_nav_date ? ` • NAV Date: ${escHtml(formatIsoToDdMmmYyyy(f.latest_nav_date))}` : ''}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${minBtn}

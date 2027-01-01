@@ -1,15 +1,17 @@
 import { apiFetch, state, escHtml, formatUtcToLocal, showAppToast } from '../core/index.js';
 import { startLiveSync, stopLiveSync } from '../live-sync.js';
 
+export function syncHeaderUserDisplay() {
+    const label = (state.user?.display_name || '').trim() || (state.user?.user_id ? `@${state.user.user_id}` : 'Profile');
+    const hdrName = document.getElementById('headerUserName');
+    if (hdrName) hdrName.textContent = label;
+    const mobName = document.getElementById('mobileActionUserName');
+    if (mobName) mobName.textContent = label;
+}
+
 export function applyRolePermissions() {
     const isAdmin = state.user.role === 'admin';
-    const roleBadge = document.getElementById('headerRoleBadge');
-    if (roleBadge) {
-        roleBadge.textContent = isAdmin ? 'Admin' : 'Standard';
-        roleBadge.className = isAdmin
-            ? 'hidden sm:inline-flex px-2 py-1 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 text-[11px] font-semibold uppercase'
-            : 'hidden sm:inline-flex px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold uppercase';
-    }
+    syncHeaderUserDisplay();
     document.getElementById('btnSubtabUsers')?.classList.toggle('hidden', !isAdmin);
     document.getElementById('btnSubtabConfigs')?.classList.toggle('hidden', !isAdmin);
     document.getElementById('btnSubtabMaintenance')?.classList.toggle('hidden', !isAdmin);
@@ -116,13 +118,16 @@ export async function loadAccountProfile() {
     const st = statsRes.ok ? await statsRes.json() : { total_folios: 0, total_transactions: 0, total_cas_imports: 0, folios: [] };
 
     state.user.role = p.role || state.user.role;
+    state.user.display_name = p.display_name || '';
     applyRolePermissions();
     document.getElementById('accUserIdBadge').textContent = `@${p.user_id}`;
-    document.getElementById('accRoleBadge').textContent = p.role || 'user';
+    const accRole = document.getElementById('accRoleBadge');
+    if (accRole) accRole.textContent = (p.role || 'user') === 'admin' ? 'Admin' : 'Standard';
     document.getElementById('accDisplayName').value = p.display_name || '';
     document.getElementById('accEmail').value = p.email || '';
     const hitlEl = document.getElementById('accHitlLevel');
     if (hitlEl) hitlEl.value = p.hitl_reversal_level || 'always';
+    syncTimezoneProfileControls(p.preferred_timezone || '');
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
     state.user.live_updates_enabled = p.live_updates_enabled !== false;
@@ -269,6 +274,46 @@ export async function clearUserGeminiKey() {
     }
 }
 
+function populateTimezoneSelect(selEl) {
+    if (!selEl || selEl.options.length > 0) return;
+    let localTz = 'Asia/Kolkata';
+    try { localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || localTz; } catch { }
+    let zones = ['Asia/Kolkata', 'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney'];
+    try {
+        if (typeof Intl.supportedValuesOf === 'function') zones = Intl.supportedValuesOf('timeZone');
+    } catch { }
+    const opts = [`<option value="" class="bg-bg text-slate-100">Auto (Browser Local: ${escHtml(localTz)})</option>`]
+        .concat(zones.map(z => `<option value="${escHtml(z)}" class="bg-bg text-slate-100">${escHtml(z)}</option>`));
+    selEl.innerHTML = opts.join('');
+}
+
+function syncTimezoneProfileControls(prefTz) {
+    const sel = document.getElementById('accPreferredTimezone');
+    const chk = document.getElementById('accUseLocalTzToggle');
+    populateTimezoneSelect(sel);
+    const clean = (prefTz || '').trim();
+    if (sel) sel.value = clean;
+    if (chk) chk.checked = !clean;
+    state.user.preferred_timezone = clean;
+    localStorage.setItem('mf_preferred_tz', clean);
+}
+
+export function onUseLocalTimezoneToggle(useLocal) {
+    const sel = document.getElementById('accPreferredTimezone');
+    if (useLocal && sel) {
+        sel.value = '';
+    } else if (!useLocal && sel && !sel.value) {
+        let localTz = 'Asia/Kolkata';
+        try { localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || localTz; } catch { }
+        sel.value = localTz;
+    }
+}
+
+export function onPreferredTimezoneSelectChange(val) {
+    const chk = document.getElementById('accUseLocalTzToggle');
+    if (chk) chk.checked = !(val || '').trim();
+}
+
 export async function handleSaveProfile(e) {
     e.preventDefault();
     const msg = document.getElementById('accProfileMsg');
@@ -277,13 +322,23 @@ export async function handleSaveProfile(e) {
     const email = document.getElementById('accEmail').value;
     const live_updates_enabled = document.getElementById('accLiveUpdatesToggle')?.checked ?? true;
     const hitl_reversal_level = document.getElementById('accHitlLevel')?.value || 'always';
+    const preferred_timezone = document.getElementById('accUseLocalTzToggle')?.checked
+        ? ''
+        : (document.getElementById('accPreferredTimezone')?.value || '');
 
     const res = await apiFetch('/api/auth/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level })
+        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level, preferred_timezone })
     });
     const data = await res.json();
+    if (res.ok) {
+        state.user.display_name = data.display_name || '';
+        syncHeaderUserDisplay();
+        syncTimezoneProfileControls(data.preferred_timezone || '');
+        document.getElementById('accMetaDates').textContent = `Created: ${formatUtcToLocal(data.created_at)} • Updated: ${formatUtcToLocal(data.updated_at)}`;
+        if (window.loadDashboard) await window.loadDashboard();
+    }
     msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';
     msg.textContent = res.ok ? 'Profile saved.' : (data.error || 'Failed saving profile');
 }
@@ -313,11 +368,11 @@ export async function handleChangePassword(e) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Password change failed');
-        msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        msg.textContent = data.message;
-        msg.classList.remove('hidden');
-        ['pwCurrent', 'pwNew', 'pwConfirm'].forEach(id => document.getElementById(id).value = '');
+        sessionStorage.setItem('mf_auth_notice', data.message || 'Password updated and all sessions signed out. Please sign in with your new password.');
+        localStorage.removeItem('mf_token');
+        window.location.replace('/');
     } catch (err) {
+
         msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         msg.textContent = err.message;
         msg.classList.remove('hidden');

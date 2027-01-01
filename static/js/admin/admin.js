@@ -23,6 +23,10 @@ export async function loadAdminUsers() {
         const deleteBtn = !isSelf
             ? `<button type="button" onclick="deleteUserAccount('${escHtml(u.user_id)}')" class="px-2.5 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 text-[11px] font-medium">Delete</button>`
             : '';
+        const dailyOn = Boolean(u.allow_daily_cas_requests);
+        const dailyBtn = !isAdmin
+            ? `<button type="button" onclick="toggleDailyCasPrivilege('${escHtml(u.user_id)}', ${!dailyOn})" class="px-2.5 py-1.5 rounded-lg ${dailyOn ? 'bg-indigo-600/25 text-indigo-300 border-indigo-500/40' : 'bg-card text-slate-300 border-border'} hover:bg-cardHover border text-[11px] font-medium">1d CAS: ${dailyOn ? 'ON' : 'OFF'}</button>`
+            : '';
 
         return `<div class="bg-bg border border-border rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="space-y-0.5">
@@ -35,7 +39,9 @@ export async function loadAdminUsers() {
             <div class="text-[11px] text-slate-400">${u.email ? escHtml(u.email) + ' • ' : ''}Vault Size: <b>${formatBytes(u.db_size_bytes)}</b> • Joined: ${escHtml(formatUtcToLocal(u.created_at))}</div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            ${dailyBtn}
             <button type="button" onclick="toggleUserRole('${escHtml(u.user_id)}', '${nextRole}')" class="px-2.5 py-1.5 rounded-lg bg-card hover:bg-cardHover border border-border text-[11px] font-medium">${isAdmin ? 'Make Standard User' : 'Promote to Admin'}</button>
+
             <button type="button" onclick="openResetModal('${escHtml(u.user_id)}')" class="px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-[11px] font-medium">Reset Password</button>
             ${deleteBtn}
           </div>
@@ -50,6 +56,17 @@ function showAdminUserAlert(msg, ok) {
         : 'rounded-xl p-3 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
     box.textContent = msg;
     box.classList.remove('hidden');
+}
+
+export async function toggleDailyCasPrivilege(userId, allow) {
+    const res = await apiFetch(`/api/admin/users/${encodeURIComponent(userId)}/daily-cas-privilege`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ allow_daily_cas_requests: allow }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return showAdminUserAlert(data.error || 'Failed updating 1-day CAS privilege', false);
+    showAdminUserAlert(`1-day CAS request privilege ${allow ? 'enabled' : 'disabled'} for '@${userId}'.`, true);
+    await loadAdminUsers();
 }
 
 export async function toggleUserRole(userId, newRole) {
@@ -67,9 +84,10 @@ export async function toggleUserRole(userId, newRole) {
 
 export function openResetModal(userId) {
     document.getElementById('resetTargetUserId').value = userId;
-    document.getElementById('resetModalSubtitle').textContent = `Set a new password for @${userId}`;
+    document.getElementById('resetModalSubtitle').textContent = `Set a new password for @${userId} (user will be required to change it at next login)`;
     document.getElementById('resetNewPassword').value = '';
     document.getElementById('resetModalError').classList.add('hidden');
+    window.renderContextualPwMeter?.('resetNewPassword', 'resetPwMeter', { userId });
     document.getElementById('adminResetModal').classList.remove('hidden');
 }
 

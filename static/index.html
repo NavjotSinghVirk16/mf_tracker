@@ -203,11 +203,12 @@
             <div id="headerActions" class="hidden flex items-center gap-2">
                 <select id="vaultSwitcherSelect" onchange="switchViewingVault(this.value)" style="color-scheme: dark;"
                     class="hidden px-2.5 py-1 rounded-lg bg-bg border border-border text-xs font-semibold text-slate-200 focus:outline-none focus:border-blue-500"></select>
-                <span id="headerRoleBadge"
-                    class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[11px] font-semibold uppercase"></span>
-                <button onclick="exportExcel()" id="btnExportXlsx"
-                    class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30 text-xs font-semibold flex items-center gap-1.5">
-                    <span>Export .XLSX</span>
+                <button type="button" id="headerUserBtn" onclick="openUserProfileSettings()" title="Open Profile Settings"
+                    class="px-2.5 py-1.5 rounded-lg bg-bg hover:bg-cardHover text-slate-100 border border-border hover:border-blue-500/60 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                    <svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                    </svg>
+                    <span id="headerUserName" class="max-w-[140px] truncate">Profile</span>
                 </button>
                 <button onclick="logout()"
                     class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-border">Lock</button>
@@ -325,10 +326,12 @@
             <form onsubmit="submitAdminPasswordReset(event)" class="space-y-3 text-xs">
                 <input type="hidden" id="resetTargetUserId" />
                 <div>
-                    <label class="block text-slate-400 mb-1">New Password (minimum 8 characters)</label>
-                    <input id="resetNewPassword" type="password" required minlength="8" placeholder="Enter new password"
+                    <label class="block text-slate-400 mb-1">New Password</label>
+                    <input id="resetNewPassword" type="password" required oninput="renderContextualPwMeter('resetNewPassword', 'resetPwMeter', { userId: document.getElementById('resetTargetUserId')?.value })" placeholder="Enter new strong password"
                         class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <div id="resetPwMeter" class="mt-1.5 space-y-1"></div>
                 </div>
+
                 <p class="text-[11px] text-slate-400 leading-relaxed">
                     The user's SQLCipher portfolio DB will be re-encrypted in place with zero data loss.
                 </p>
@@ -400,7 +403,46 @@
         </div>
     </div>
 
+    <!-- MANDATORY FORCED PASSWORD CHANGE MODAL (NON-DISMISSIBLE) -->
+    <div id="forcedPasswordModal"
+        class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-card border border-amber-500/60 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div>
+                <h3 class="text-base font-bold text-amber-300">Password Rotation Required</h3>
+                <p id="forcedPwReasonText" class="text-xs text-slate-300 mt-1 leading-relaxed">Your administrator reset your password or your password reached its maximum age. Choose a new private password to continue.</p>
+            </div>
+            <form onsubmit="submitForcedPasswordChange(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Current / Temporary Password</label>
+                    <input id="forcedPwCurrent" type="password" required autocomplete="current-password"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-slate-400">New Password</label>
+                        <button type="button" onclick="togglePassVisibility('forcedPwNew', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
+                    </div>
+                    <input id="forcedPwNew" type="password" required autocomplete="new-password"
+                        oninput="renderContextualPwMeter('forcedPwNew', 'forcedPwMeter')"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <div id="forcedPwMeter" class="mt-1.5 space-y-1"></div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Confirm New Password</label>
+                    <input id="forcedPwConfirm" type="password" required autocomplete="new-password"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div id="forcedPwErr" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
+                <div class="flex items-center justify-between gap-2 pt-1">
+                    <button type="button" onclick="logout()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300 hover:text-white">Lock / Sign Out</button>
+                    <button type="submit" id="btnSubmitForcedPw" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">Update Password &amp; Re-Key Vault</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- DELETE MY ACCOUNT CONFIRMATION MODAL -->
+
     <div id="deleteSelfModal"
         class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-card border border-red-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
@@ -495,10 +537,10 @@
                 </svg>
             </button>
             <div id="mobileActionMenu"
-                class="hidden absolute bottom-12 right-0 w-40 bg-card border border-border rounded-xl shadow-2xl p-1.5 space-y-1 text-xs">
-                <button type="button" onclick="closeMobileActionMenu(); exportExcel();"
-                    class="w-full text-left px-2.5 py-2 rounded-lg text-emerald-400 hover:bg-bg font-medium flex items-center justify-between">
-                    <span>Export .XLSX</span><span>↓</span>
+                class="hidden absolute bottom-12 right-0 w-44 bg-card border border-border rounded-xl shadow-2xl p-1.5 space-y-1 text-xs">
+                <button type="button" onclick="closeMobileActionMenu(); openUserProfileSettings();"
+                    class="w-full text-left px-2.5 py-2 rounded-lg text-blue-300 hover:bg-bg font-medium flex items-center justify-between gap-2">
+                    <span id="mobileActionUserName" class="truncate">My Profile</span><span>→</span>
                 </button>
                 <button type="button" onclick="closeMobileActionMenu(); logout();"
                     class="w-full text-left px-2.5 py-2 rounded-lg text-slate-300 hover:bg-bg font-medium flex items-center justify-between">
