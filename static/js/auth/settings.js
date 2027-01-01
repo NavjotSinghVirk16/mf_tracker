@@ -1,15 +1,17 @@
 import { apiFetch, state, escHtml, formatUtcToLocal, showAppToast } from '../core/index.js';
 import { startLiveSync, stopLiveSync } from '../live-sync.js';
 
+export function syncHeaderUserDisplay() {
+    const label = (state.user?.display_name || '').trim() || (state.user?.user_id ? `@${state.user.user_id}` : 'Profile');
+    const hdrName = document.getElementById('headerUserName');
+    if (hdrName) hdrName.textContent = label;
+    const mobName = document.getElementById('mobileActionUserName');
+    if (mobName) mobName.textContent = label;
+}
+
 export function applyRolePermissions() {
     const isAdmin = state.user.role === 'admin';
-    const roleBadge = document.getElementById('headerRoleBadge');
-    if (roleBadge) {
-        roleBadge.textContent = isAdmin ? 'Admin' : 'Standard';
-        roleBadge.className = isAdmin
-            ? 'hidden sm:inline-flex px-2 py-1 rounded-lg bg-purple-600/20 text-purple-300 border border-purple-500/30 text-[11px] font-semibold uppercase'
-            : 'hidden sm:inline-flex px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold uppercase';
-    }
+    syncHeaderUserDisplay();
     document.getElementById('btnSubtabUsers')?.classList.toggle('hidden', !isAdmin);
     document.getElementById('btnSubtabConfigs')?.classList.toggle('hidden', !isAdmin);
     document.getElementById('btnSubtabMaintenance')?.classList.toggle('hidden', !isAdmin);
@@ -116,9 +118,11 @@ export async function loadAccountProfile() {
     const st = statsRes.ok ? await statsRes.json() : { total_folios: 0, total_transactions: 0, total_cas_imports: 0, folios: [] };
 
     state.user.role = p.role || state.user.role;
+    state.user.display_name = p.display_name || '';
     applyRolePermissions();
     document.getElementById('accUserIdBadge').textContent = `@${p.user_id}`;
-    document.getElementById('accRoleBadge').textContent = p.role || 'user';
+    const accRole = document.getElementById('accRoleBadge');
+    if (accRole) accRole.textContent = (p.role || 'user') === 'admin' ? 'Admin' : 'Standard';
     document.getElementById('accDisplayName').value = p.display_name || '';
     document.getElementById('accEmail').value = p.email || '';
     const hitlEl = document.getElementById('accHitlLevel');
@@ -329,6 +333,8 @@ export async function handleSaveProfile(e) {
     });
     const data = await res.json();
     if (res.ok) {
+        state.user.display_name = data.display_name || '';
+        syncHeaderUserDisplay();
         syncTimezoneProfileControls(data.preferred_timezone || '');
         document.getElementById('accMetaDates').textContent = `Created: ${formatUtcToLocal(data.created_at)} • Updated: ${formatUtcToLocal(data.updated_at)}`;
         if (window.loadDashboard) await window.loadDashboard();

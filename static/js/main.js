@@ -83,6 +83,7 @@ export async function switchTab(tab) {
     } else if (tab === 'tax') {
         await loadCapitalGains();
     } else if (tab === 'transactions') {
+        await refreshVaultSwitcher();
         await loadTransactionsExplorer();
         await refreshHitlHub();
     } else if (tab === 'settings') {
@@ -108,10 +109,14 @@ export async function switchSettingsSubtab(sub) {
     else if (sub === 'about') await loadAboutInfo();
 }
 
+export async function openUserProfileSettings() {
+    await switchTab('settings');
+}
+
 Object.assign(window, {
     mfLog, resetAppUiOnLogout, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter, showPartialInfoPopover, hidePartialInfoPopover,
     setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength, renderContextualPwMeter, submitForcedPasswordChange,
-    switchTab, switchSettingsSubtab, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
+    switchTab, switchSettingsSubtab, openUserProfileSettings, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     toggleTxBubbleMode,
     loadCapitalGains, switchTaxPane, setTaxLotTermFilter, renderTaxLots, toggleTaxLotGroup, toggleAllTaxGroups, onTaxLotSortMetricChange, toggleTaxLotSortDir,
