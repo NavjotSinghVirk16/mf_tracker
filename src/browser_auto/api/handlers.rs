@@ -12,12 +12,14 @@ pub async fn browser_status_handler(_auth: AuthenticatedUser) -> Result<Json<Bro
     Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute, server_tz, min_from_date: cfg.min_from_date }))
 }
 
-pub async fn get_schedule_handler(auth: AuthenticatedUser) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
-    crate::browser_auto::repository::schedule_store::get_schedule(&auth.user_id).map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+pub async fn get_schedule_handler(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
+    let priv_ok = state.identity_provider.as_ref().map(|id| id.can_request_daily_cas(&auth.user_id)).unwrap_or(false);
+    crate::browser_auto::repository::schedule_store::get_schedule(&auth.user_id, priv_ok).map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 pub async fn save_schedule_handler(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
-    let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&auth.user_id, p.enabled, p.interval_days, p.vault_password.as_deref()).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let priv_ok = state.identity_provider.as_ref().map(|id| id.can_request_daily_cas(&auth.user_id)).unwrap_or(false);
+    let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&auth.user_id, p.enabled, p.interval_days, priv_ok).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     if dto.enabled.unwrap_or(false) && dto.interval_days > 0 && dto.last_requested_at.is_none()
         && let Ok(list) = crate::browser_auto::repository::schedule_store::list_active_schedules()
         && let Some(rec) = list.into_iter().find(|r| r.user_id == auth.user_id)
@@ -42,7 +44,8 @@ pub async fn cams_cas_request_handler(State(state): State<AppState>, auth: Authe
     }
     let rep = submit_cams_portal_form(&cfg, &payload).await.map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))))?;
     if rep.submitted {
-        crate::browser_auto::repository::schedule_store::record_submission(&auth.user_id, &format!("CAS Requested ({} → {})", rep.from_date, rep.to_date));
+        let priv_ok = state.identity_provider.as_ref().map(|id| id.can_request_daily_cas(&auth.user_id)).unwrap_or(false);
+        crate::browser_auto::repository::schedule_store::record_submission(&auth.user_id, &format!("CAS Requested ({} → {})", rep.from_date, rep.to_date), priv_ok);
         crate::browser_auto::services::scheduler::schedule_delayed_inbox_sync(state, auth.user_id);
     }
     Ok(Json(rep))

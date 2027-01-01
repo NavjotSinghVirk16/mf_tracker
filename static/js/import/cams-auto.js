@@ -8,6 +8,7 @@ let pollTargetMs = null;
 let hasSavedCasPdfPassword = false;
 let hasSavedImapAppPassword = false;
 let portalBackendAvailable = false;
+let minReqIntervalDays = 7;
 let lastNonZeroReqDays = 7;
 let rememberedAutoGenOn = false;
 let imapDrawerExpanded = false;
@@ -233,23 +234,31 @@ export async function loadCamsAutoSettings() {
         stripEl.classList.toggle('md:grid-cols-3', reqEnabled);
         stripEl.classList.toggle('md:grid-cols-2', !reqEnabled);
     }
+    minReqIntervalDays = Math.max(1, bSched.min_interval_days ?? 7);
+    if (lastNonZeroReqDays < minReqIntervalDays) lastNonZeroReqDays = minReqIntervalDays;
     const rawSavedDays = Math.max(0, bSched.interval_days ?? 0);
-    if (rawSavedDays > 0) lastNonZeroReqDays = rawSavedDays;
+    if (rawSavedDays >= minReqIntervalDays) lastNonZeroReqDays = rawSavedDays;
     rememberedAutoGenOn = reqEnabled && (bSched.enabled ?? (rawSavedDays > 0)) && rawSavedDays > 0;
-    const ivDays = rememberedAutoGenOn ? rawSavedDays : 0;
+    const ivDays = rememberedAutoGenOn ? Math.max(rawSavedDays, minReqIntervalDays) : 0;
     const reqDaysEl = document.getElementById('camsReqIntervalDays');
-    if (reqDaysEl) reqDaysEl.value = rawSavedDays > 0 ? rawSavedDays : lastNonZeroReqDays;
+    if (reqDaysEl) {
+        reqDaysEl.min = String(minReqIntervalDays);
+        reqDaysEl.value = rawSavedDays >= minReqIntervalDays ? rawSavedDays : lastNonZeroReqDays;
+    }
     const autoGenChk = document.getElementById('camsAutoGenToggle');
     if (autoGenChk) autoGenChk.checked = rememberedAutoGenOn;
     const pipeReqMeta = document.getElementById('pipeReqMeta');
     const pipeReqBadge = document.getElementById('pipeReqBadge');
     if (pipeReqMeta) {
-        const schedTxt = formatServerWallClockToLocal(browserSt.request_ist_hour ?? 8, browserSt.request_ist_minute ?? 0, browserSt.server_tz || 'Asia/Kolkata');
-        pipeReqMeta.textContent = ivDays > 0 ? `Every ${ivDays}d @ ${schedTxt}` : 'Manual trigger ready';
+        const schedTxt = bSched.next_scheduled_at
+            ? `Next: ${formatUtcToLocal(bSched.next_scheduled_at)} (${ivDays}d)`
+            : `Every ${ivDays}d @ ${formatServerWallClockToLocal(browserSt.request_ist_hour ?? 8, browserSt.request_ist_minute ?? 0, browserSt.server_tz || 'Asia/Kolkata')}`;
+        pipeReqMeta.textContent = ivDays > 0 ? schedTxt : (bSched.last_status || 'Manual trigger ready');
     }
     if (pipeReqBadge) {
-        pipeReqBadge.textContent = ivDays > 0 ? 'Scheduled' : 'Manual';
+        pipeReqBadge.textContent = bSched.next_retry_at ? `Retry #${(bSched.failed_attempts || 0) + 1}` : (ivDays > 0 ? 'Scheduled' : 'Manual');
     }
+
     const autoScanChk = document.getElementById('camsAutoEnabled');
     if (autoScanChk) { autoScanChk.disabled = !autoAllowed; autoScanChk.checked = autoAllowed && Boolean(d.enabled); }
     const hostVal = d.imap_host || '';
@@ -302,7 +311,12 @@ async function persistCamsSettingsFromForm() {
         cas_pdf_password: document.getElementById('camsPdfPwd').value.trim() || null,
     };
     const autoGenOn = Boolean(document.getElementById('camsAutoGenToggle')?.checked);
-    const savedDaysVal = Math.max(1, parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || lastNonZeroReqDays);
+    const rawDaysIn = parseInt(document.getElementById('camsReqIntervalDays')?.value, 10) || lastNonZeroReqDays;
+    if (portalBackendAvailable && autoGenOn && rawDaysIn < minReqIntervalDays) {
+        throw new Error(`Minimum CAS request interval for your account is ${minReqIntervalDays} day(s).`);
+    }
+    const savedDaysVal = Math.max(minReqIntervalDays, rawDaysIn);
+
     const res = await apiFetch('/api/cams-auto/settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
