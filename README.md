@@ -31,7 +31,9 @@ docker compose build --no-cache && docker compose up -d
 - **Configs (`config/*.json`):** Preserved across upgrades by default (`OVERWRITE_CONFIG=false`, only seeding missing templates); set `OVERWRITE_CONFIG=true` in `.env` to overwrite `config/*.json` when a new release updates default templates.
 ## Configuration Reference (3-Tier Hierarchy)
 
-Precedence order (highest wins): **1. `.env` Environment Variables** $\rightarrow$ **2. `config/<module>.json`** (hot-reloaded without container rebuild) $\rightarrow$ **3. Built-in Rust Defaults**.
+Precedence order (highest wins): **1. `.env` Environment Variables** $\rightarrow$ **2. `config/<module>.json`** (hot-reloaded without container rebuild) $\rightarrow$ **3. Built-in Rust Defaults (`src/<module>/config.rs`)**.
+
+> **Note for Self-Hosters & Developers:** `config/*.json` files are **not** stored in Git—they are generated and upgraded automatically on first boot directly from each module's `src/<module>/config.rs` schema. To inspect the generated JSON schemas locally before deploying, run `cargo run` (or `cargo check` / `cargo test`) in a local checkout and check `./config/*.json`.
 
 | File (`config/*.json`) | Env Prefix | Key Configurable Parameters |
 | :--- | :--- | :--- |

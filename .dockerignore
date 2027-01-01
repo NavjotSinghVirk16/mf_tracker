@@ -9,5 +9,3 @@ target/release/*
 !target/release/mf_tracker
 !static
 !static/**
-!config
-!config/**

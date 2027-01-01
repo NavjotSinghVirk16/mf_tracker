@@ -11,9 +11,10 @@
 *.csv
 *.xlsx
 
-# Environment variables & secrets
+# Environment variables, secrets & auto-generated runtime configs
 .env
 .bak/
+/config/
 
 # Heavy Seed Builds and other binaries
 /seed_build

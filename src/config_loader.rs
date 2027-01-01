@@ -47,15 +47,10 @@ std::thread_local! {
     static THREAD_CONFIG_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
-pub fn with_isolated_test_config_dir(dir: &std::path::Path, copy_repo_configs: bool) {
+pub fn with_isolated_test_config_dir(dir: &std::path::Path, seed_defaults: bool) {
     let _ = fs::create_dir_all(dir);
-    if copy_repo_configs && let Ok(entries) = fs::read_dir("./config") {
-        for ent in entries.flatten() {
-            let p = ent.path();
-            if p.extension().is_some_and(|e| e == "json") && let Some(name) = p.file_name() {
-                let _ = fs::copy(&p, dir.join(name));
-            }
-        }
+    if seed_defaults {
+        let _ = reconcile_all_configs(dir, true, false);
     }
     THREAD_CONFIG_DIR.with(|c| *c.borrow_mut() = Some(dir.to_path_buf()));
 }

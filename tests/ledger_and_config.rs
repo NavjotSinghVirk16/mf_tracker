@@ -42,11 +42,8 @@ fn test_three_tier_config_loader_precedence_and_fallback() {
     assert_eq!(PortfolioConfig::load().default_sec_112a_limit, 125_000.0);
     let _ = fs::remove_dir_all(&dir);
 
-    // Keep repository config/*.json and sample.env synced with rich config.rs schemas (no .bak files)
+    // Keep repository sample.env synced with compiled src/<module>/config.rs schemas (no config/*.json in Git)
     let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let repo_cfg_dir = repo_root.join("config");
-    mf_tracker::state::reconcile_all_configs(&repo_cfg_dir, true, false).unwrap();
-    assert!(!repo_cfg_dir.join(".bak").exists());
     let sample_env = mf_tracker::state::generate_sample_env();
     if fs::read_to_string(repo_root.join("sample.env")).ok().as_deref() != Some(sample_env.as_str()) {
         fs::write(repo_root.join("sample.env"), sample_env).unwrap();
