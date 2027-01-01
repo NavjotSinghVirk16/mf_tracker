@@ -21,6 +21,28 @@
     "unit": null,
     "value": false
   },
+  "copy_prompt_limit": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": 25,
+    "deprecated_note": null,
+    "description": "Maximum ISINs included when copying a manual Gemini prompt.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Manual Copy-Prompt ISIN Limit",
+    "max": 100.0,
+    "min": 5.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": null,
+    "value": 25
+  },
   "fallback_models": {
     "categories": [
       "AI Assistant"
@@ -114,6 +136,28 @@
     "type": "int",
     "unit": "secs",
     "value": 45
+  },
+  "isin_batch_chunk_size": {
+    "categories": [
+      "AI Assistant"
+    ],
+    "default": 60,
+    "deprecated_note": null,
+    "description": "Maximum pending ISINs sent per Gemini API request.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Gemini ISIN Batch Chunk Size",
+    "max": 200.0,
+    "min": 5.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": null,
+    "value": 60
   },
   "max_retries": {
     "categories": [

@@ -4,6 +4,7 @@ use axum::{Router, routing::{get, post}};
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/ui-config", get(get_ui_runtime_config))
         .route("/api/about", get(get_about_metadata))
         .route("/api/admin/configs", get(get_all_configs_handler))
         .route("/api/admin/configs/{module}", post(update_module_config_handler))

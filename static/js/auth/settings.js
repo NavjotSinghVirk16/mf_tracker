@@ -181,6 +181,7 @@ export async function toggleUserLiveUpdates(enabled) {
 
 function syncAiAssistantCard(p) {
     const st = p.ai_status || {};
+    if (st.copy_prompt_limit) state.uiConfig = { ...state.uiConfig, copy_prompt_limit: st.copy_prompt_limit };
     const pill = document.getElementById('aiAssistantStatusPill');
     if (pill) {
         if (st.source === 'user_key' || p.has_gemini_api_key) {

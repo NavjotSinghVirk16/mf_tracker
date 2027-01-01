@@ -12,7 +12,9 @@ export const SORT_METRICS = [
     { value: 'folio', label: 'Sort: Folio Number' },
 ];
 
-export function detectFundHouse(fundName) {
+export function detectFundHouse(fundName, canonicalAmc = '') {
+    const amcClean = (canonicalAmc || '').trim();
+    if (amcClean) return amcClean.replace(/\s+Mutual\s+Fund$/i, '').trim() || amcClean;
     const clean = (fundName || '').trim();
     const multiWord = [
         'Aditya Birla Sun Life', 'Parag Parikh', 'Motilal Oswal', 'Mirae Asset',
@@ -37,7 +39,7 @@ export function detectPlanType(fundName) {
 
 export function extractUniqueFundHouses(funds) {
     const set = new Set();
-    funds.forEach(f => set.add(detectFundHouse(f.fund_name)));
+    funds.forEach(f => set.add(detectFundHouse(f.fund_name, f.amc_name)));
     return Array.from(set).sort((a, b) => a.localeCompare(b));
 }
 
@@ -61,7 +63,7 @@ export function applySortAndFilter(rawList, { search, sortMetric, sortDir, filte
             list = list.filter(f => detectPlanType(f.fund_name) === plan);
         } else if (filterBy.startsWith('amc:')) {
             const amc = filterBy.slice(4);
-            list = list.filter(f => detectFundHouse(f.fund_name) === amc);
+            list = list.filter(f => detectFundHouse(f.fund_name, f.amc_name) === amc);
         } else if (filterBy === 'perf:profit') {
             list = list.filter(f => (f.is_active ? f.unrealised_gain : f.realised_gain) > 0);
         } else if (filterBy === 'perf:loss') {
@@ -87,7 +89,7 @@ export function applySortAndFilter(rawList, { search, sortMetric, sortDir, filte
     const dir = sortDir === 'asc' ? 1 : -1;
     list.sort((a, b) => {
         if (metric === 'name') return dir * a.fund_name.localeCompare(b.fund_name);
-        if (metric === 'amc') return dir * detectFundHouse(a.fund_name).localeCompare(detectFundHouse(b.fund_name)) || a.fund_name.localeCompare(b.fund_name);
+        if (metric === 'amc') return dir * detectFundHouse(a.fund_name, a.amc_name).localeCompare(detectFundHouse(b.fund_name, b.amc_name)) || a.fund_name.localeCompare(b.fund_name);
         if (metric === 'isin') return dir * a.isin.localeCompare(b.isin);
         if (metric === 'folio') return dir * a.folio.localeCompare(b.folio);
         const valOf = (x) => ({
@@ -103,7 +105,7 @@ export function applySortAndFilter(rawList, { search, sortMetric, sortDir, filte
 export function groupHoldingsByAmc(sortedList, { sortMetric, sortDir }) {
     const groups = new Map();
     for (const f of sortedList) {
-        const amc = detectFundHouse(f.fund_name);
+        const amc = detectFundHouse(f.fund_name, f.amc_name);
         if (!groups.has(amc)) {
             groups.set(amc, { amc, funds: [], invested: 0, value: 0, gain: 0, realised: 0, today: 0, weightedXirr: 0, weightSum: 0 });
         }

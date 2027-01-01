@@ -43,6 +43,28 @@
     "unit": null,
     "value": "2023-04-01"
   },
+  "default_hurdle_rate_pct": {
+    "categories": [
+      "Portfolio & FIFO"
+    ],
+    "default": 12.0,
+    "deprecated_note": null,
+    "description": "Fallback target annual hurdle rate used on the analytics chart when trend estimation lacks span.",
+    "doc_url": null,
+    "env": "PORTFOLIO_HURDLE_RATE",
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Default Chart Hurdle CAGR (%)",
+    "max": 50.0,
+    "min": 1.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "float",
+    "unit": "%",
+    "value": 12.0
+  },
   "default_sec_112a_limit": {
     "categories": [
       "Taxation",
@@ -175,6 +197,52 @@
     "type": "int",
     "unit": "months",
     "value": 24
+  },
+  "reinvest_purchase_days": {
+    "categories": [
+      "Taxation",
+      "Portfolio & FIFO"
+    ],
+    "default": 10,
+    "deprecated_note": null,
+    "description": "Max days after a Redemption to pair a Purchase/SIP as reinvested sale proceeds on the Tax screen.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Purchase Reinvestment Pairing Window",
+    "max": 60.0,
+    "min": 0.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "days",
+    "value": 10
+  },
+  "reinvest_switch_days": {
+    "categories": [
+      "Taxation",
+      "Portfolio & FIFO"
+    ],
+    "default": 3,
+    "deprecated_note": null,
+    "description": "Max days after a Switch-Out to pair a Switch-In as reinvested sale proceeds on the Tax screen.",
+    "doc_url": null,
+    "env": null,
+    "example": null,
+    "group": "advanced",
+    "hot_reload": true,
+    "label": "Switch Reinvestment Pairing Window",
+    "max": 30.0,
+    "min": 0.0,
+    "options": null,
+    "secret": false,
+    "tier": "advanced",
+    "type": "int",
+    "unit": "days",
+    "value": 3
   },
   "reversal_amount_tolerance": {
     "categories": [

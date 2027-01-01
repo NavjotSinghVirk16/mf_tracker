@@ -153,6 +153,7 @@ pub fn calculate_portfolio_history(
         update_status: last.update_status.clone(),
         has_partial_history,
         has_ambiguous_txs: false,
+        default_hurdle_rate_pct: cfg.default_hurdle_rate_pct,
     };
     Ok(PortfolioHistoryResponse { applied_interval, summary, available_funds, series })
 }

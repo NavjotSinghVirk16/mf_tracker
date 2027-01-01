@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge, ambiguousInfoBadge } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge, ambiguousInfoBadge, state } from '../core/index.js';
 import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js';
 import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js';
 import { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, buildVolumeBubbleBuckets, estimateQuadraticTrendCagr } from './window-metrics.js';
@@ -20,7 +20,7 @@ let chartPeriod = 'ALL';
 let chartInterval = 'daily';
 let chartLeftMetric = 'delta_inr';
 let chartRightMetric = 'portfolio';
-let chartHurdleRate = 12;
+let chartHurdleRate = null;
 let chartHurdleManual = false;
 let chartOverlays = { tx: false, fy: false, hurdle: false };
 let txBubbleMode = localStorage.getItem('mf_tx_bubble_mode') || 'net';
@@ -230,7 +230,8 @@ export function toggleTxBubbleMode() {
 
 export function setChartHurdleRate(val) {
     chartHurdleManual = true;
-    chartHurdleRate = Math.max(1, Math.min(50, Number(val) || 12));
+    const base = Number(state.uiConfig?.default_hurdle_rate_pct) || 0;
+    chartHurdleRate = Math.max(1, Math.min(50, Number(val) || base));
     chartOverlays.hurdle = true;
     renderChartDropdowns();
     if (currentSeries.length) {
@@ -372,9 +373,10 @@ export async function loadChartData() {
     }
 
     const tAgg = performance.now();
+    const fallbackHurdle = data.summary?.default_hurdle_rate_pct ?? state.uiConfig?.default_hurdle_rate_pct;
     const aggSeries = aggregateSeriesByInterval(data.series || [], chartInterval);
     if (!chartHurdleManual) {
-        chartHurdleRate = estimateQuadraticTrendCagr(aggSeries);
+        chartHurdleRate = estimateQuadraticTrendCagr(aggSeries, fallbackHurdle);
         const hIn = document.getElementById('chartHurdleRate');
         if (hIn) hIn.value = chartHurdleRate;
     }

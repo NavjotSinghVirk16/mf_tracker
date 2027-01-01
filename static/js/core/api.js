@@ -3,7 +3,15 @@ export const state = {
     user: { user_id: '', role: 'user', display_name: '', email: '' },
     viewingOwner: sessionStorage.getItem('mf_viewing_owner') || '',
     sharedWithMe: [],
+    uiConfig: {},
 };
+
+export async function loadUiConfig() {
+    try {
+        const res = await fetch('/api/ui-config');
+        if (res.ok) state.uiConfig = await res.json();
+    } catch { }
+}
 
 export function isReadOnlyView() {
     return Boolean(state.viewingOwner && state.viewingOwner !== state.user.user_id);
@@ -26,8 +34,9 @@ export function localTodayIso() {
 /** @param {ParentNode} [root] */
 export function syncDatePickerBounds(root = document) {
     const today = localTodayIso();
+    const minBound = state.uiConfig?.min_from_date || '';
     root?.querySelectorAll?.('input[type="date"]').forEach(el => {
-        if (!el.min) el.min = '1970-01-01';
+        if (minBound && (!el.min || el.min === '1970-01-01')) el.min = minBound;
         if (!el.dataset?.allowFuture) el.max = today;
     });
 }

@@ -10,7 +10,7 @@ fn make_tx(
     tx_type: &str, desc: &str, units: f64, nav: f64, gross: f64, stamp: f64, stt: f64, net: f64,
 ) -> PortfolioTxRow {
     PortfolioTxRow {
-        folio_no: folio.into(), isin: isin.into(), scheme_code: Some(122639),
+        folio_no: folio.into(), amc_name: String::new(), isin: isin.into(), scheme_code: Some(122639),
         fund_name: fund.into(), category: cat.into(), tx_date: date.into(),
         tx_type: tx_type.into(), description: desc.into(), units, nav,
         gross_amount: gross, stamp_duty: stamp, stt, net_amount: net, balance_units: None,

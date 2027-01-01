@@ -187,5 +187,5 @@ pub fn calculate_capital_gains(
     s.total_capital_gain = round2(s.total_stcg + s.total_ltcg);
     s.total_stt_paid = round2(s.total_stt_paid);
 
-    CapitalGainsResponse { financial_year_filter: normalized_fy, available_financial_years: fy_set.into_iter().rev().collect(), summary: s, lots, tax_harvesting, has_ambiguous_txs: false }
+    CapitalGainsResponse { financial_year_filter: normalized_fy, available_financial_years: fy_set.into_iter().rev().collect(), summary: s, lots, tax_harvesting, has_ambiguous_txs: false, reinvest_switch_days: cfg.reinvest_switch_days.max(0), reinvest_purchase_days: cfg.reinvest_purchase_days.max(0) }
 }

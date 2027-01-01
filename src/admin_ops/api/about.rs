@@ -3,6 +3,33 @@ use axum::Json;
 use serde::Serialize;
 
 #[derive(Serialize)]
+pub struct UiRuntimeConfigResponse {
+    pub min_from_date: String,
+    pub copy_prompt_limit: usize,
+    pub default_hurdle_rate_pct: f64,
+    pub reinvest_switch_days: i64,
+    pub reinvest_purchase_days: i64,
+    pub default_sec_112a_limit: f64,
+    pub min_password_length: usize,
+}
+
+pub async fn get_ui_runtime_config() -> Json<UiRuntimeConfigResponse> {
+    let auth_cfg = crate::auth::config::AuthModuleConfig::load();
+    let browser_cfg = crate::browser_auto::config::BrowserAutoConfig::load();
+    let ai_cfg = crate::ai_assistant::config::AiAssistantConfig::load();
+    let port_cfg = crate::portfolio::config::PortfolioConfig::load();
+    Json(UiRuntimeConfigResponse {
+        min_from_date: browser_cfg.min_from_date,
+        copy_prompt_limit: ai_cfg.copy_prompt_limit.max(1),
+        default_hurdle_rate_pct: port_cfg.default_hurdle_rate_pct,
+        reinvest_switch_days: port_cfg.reinvest_switch_days.max(0),
+        reinvest_purchase_days: port_cfg.reinvest_purchase_days.max(0),
+        default_sec_112a_limit: port_cfg.default_sec_112a_limit,
+        min_password_length: auth_cfg.min_password_length.max(6),
+    })
+}
+
+#[derive(Serialize)]
 pub struct DependencyCredit {
     pub name: &'static str,
     pub license: &'static str,

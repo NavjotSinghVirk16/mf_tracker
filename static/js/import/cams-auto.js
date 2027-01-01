@@ -1,4 +1,4 @@
-import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal, localTodayIso, syncDatePickerBounds } from '../core/index.js';
+import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal, localTodayIso, state, syncDatePickerBounds } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from '../core/index.js';
@@ -183,14 +183,15 @@ export function validateCamsReqDates() {
     const toEl = document.getElementById('camsReqToDate');
     const errEl = document.getElementById('camsReqDateErr');
     const today = localTodayIso();
-    if (fromEl) { fromEl.min = '1970-01-01'; fromEl.max = (toEl?.value && toEl.value <= today) ? toEl.value : today; }
-    if (toEl) { toEl.min = (fromEl?.value && fromEl.value >= '1970-01-01') ? fromEl.value : '1970-01-01'; toEl.max = today; }
+    const minBound = state.uiConfig?.min_from_date || '';
+    if (fromEl) { if (minBound) fromEl.min = minBound; fromEl.max = (toEl?.value && toEl.value <= today) ? toEl.value : today; }
+    if (toEl) { toEl.min = (fromEl?.value && (!minBound || fromEl.value >= minBound)) ? fromEl.value : minBound; toEl.max = today; }
     const fVal = (fromEl?.value || '').trim();
     const tVal = (toEl?.value || '').trim();
     let msg = '';
-    if (fVal && fVal < '1970-01-01') msg = 'From Date cannot be earlier than 1970-01-01.';
+    if (minBound && fVal && fVal < minBound) msg = `From Date cannot be earlier than ${minBound}.`;
     else if (fVal && fVal > today) msg = `From Date cannot be after today (${today}).`;
-    else if (tVal && tVal < '1970-01-01') msg = 'To Date cannot be earlier than 1970-01-01.';
+    else if (minBound && tVal && tVal < minBound) msg = `To Date cannot be earlier than ${minBound}.`;
     else if (tVal && tVal > today) msg = `To Date cannot be after today (${today}).`;
     else if (fVal && tVal && fVal > tVal) msg = 'From Date cannot be after To Date.';
     if (errEl) {
@@ -219,6 +220,7 @@ export async function loadCamsAutoSettings() {
 
     const autoAllowed = Boolean(d.server_auto_enabled);
     portalBackendAvailable = Boolean(browserSt.enabled);
+    if (browserSt.min_from_date) state.uiConfig = { ...state.uiConfig, min_from_date: browserSt.min_from_date };
     const reqEnabled = portalBackendAvailable;
     syncDatePickerBounds();
     validateCamsReqDates();

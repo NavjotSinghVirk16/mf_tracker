@@ -20,7 +20,7 @@ pub fn calculate_dashboard(
     }
 
     struct HoldingAcc {
-        folio: String, isin: String, scheme_code: Option<i64>, fund_name: String,
+        folio: String, amc_name: String, isin: String, scheme_code: Option<i64>, fund_name: String,
         category: Category, fifo_lots: VecDeque<FifoLot>, total_cost_sold: f64,
         realised_gain: f64, last_tx_nav: f64, latest_cas_bal: Option<f64>,
         has_opening_baseline: bool, cashflows: Vec<Payment>,
@@ -35,12 +35,13 @@ pub fn calculate_dashboard(
         let fallback_date = parsed_date.unwrap_or(today);
         let key = (tx.folio_no.clone(), tx.isin.trim().to_uppercase());
         let entry = holdings_map.entry(key).or_insert_with(|| HoldingAcc {
-            folio: tx.folio_no.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
+            folio: tx.folio_no.clone(), amc_name: tx.amc_name.clone(), isin: tx.isin.trim().to_uppercase(), scheme_code: tx.scheme_code,
             fund_name: tx.fund_name.clone(), category: parse_category(&tx.category),
             fifo_lots: VecDeque::new(), total_cost_sold: 0.0, realised_gain: 0.0,
             last_tx_nav: tx.nav, latest_cas_bal: tx.balance_units,
             has_opening_baseline: tx.tx_type == "OPENING_BALANCE", cashflows: Vec::new(),
         });
+        if entry.amc_name.trim().is_empty() && !tx.amc_name.trim().is_empty() { entry.amc_name = tx.amc_name.clone(); }
         if entry.scheme_code.is_none() && tx.scheme_code.is_some() { entry.scheme_code = tx.scheme_code; }
         if !tx.fund_name.is_empty() { entry.fund_name = tx.fund_name.clone(); }
         if tx.nav > 0.0 { entry.last_tx_nav = tx.nav; }
@@ -114,7 +115,7 @@ pub fn calculate_dashboard(
             let xirr = if cur > 0.0 && !acc.cashflows.is_empty() { acc.cashflows.push(Payment { date: val_date, amount: cur }); compute_xirr_pct(&acc.cashflows) } else { 0.0 };
             tot_val += cur; tot_inv += inv; tot_unr += unr; tot_1d += d1;
             active_funds.push(FundSummary {
-                isin: acc.isin, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: true,
+                isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: true,
                 active_units: round4(raw_units), amount_invested: round2(inv), current_value: round2(cur),
                 unrealised_gain: round2(unr), unrealised_gain_pct: if inv > 0.0 { round2((unr / inv) * 100.0) } else { 0.0 },
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
@@ -126,7 +127,7 @@ pub fn calculate_dashboard(
             let xirr = if !acc.cashflows.is_empty() { compute_xirr_pct(&acc.cashflows) } else { 0.0 };
             let pct = if acc.total_cost_sold > 0.0 { (acc.realised_gain / acc.total_cost_sold) * 100.0 } else { 0.0 };
             exited_funds.push(FundSummary {
-                isin: acc.isin, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: false,
+                isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: false,
                 active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
                 absolute_gain_pct: round2(pct), xirr: round2(xirr), todays_gain: 0.0, todays_change_pct_of_total: 0.0,

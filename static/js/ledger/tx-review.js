@@ -282,7 +282,8 @@ export async function generateGeminiIsinHints(isin = '') {
 
 export async function copyGeminiPromptForIsins() {
     const targets = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0);
-    const list = (targets.length ? targets : isinLinkQueue).slice(0, 25).map(g => ({
+    const limit = Number(state.uiConfig?.copy_prompt_limit) || isinLinkQueue.length;
+    const list = (targets.length ? targets : isinLinkQueue).slice(0, limit).map(g => ({
         isin: g.isin, reason: g.reason,
         candidates: g.candidates.map(c => ({ scheme_code: c.scheme_code, scheme_name: c.scheme_name, amc: c.amc_name, isin_growth: c.isin_growth, isin_reinv: c.isin_reinv, status: c.scheme_status, min_nav_date: c.min_nav_date, max_nav_date: c.max_nav_date, latest_nav: c.latest_nav })),
     }));

@@ -11,6 +11,7 @@ pub enum Category {
 #[derive(Serialize, Debug)]
 pub struct FundSummary {
     pub isin: String,                    // e.g., "INF179K01XQ0"
+    pub amc_name: String,                // Canonical AMC name from folio/AMFI
     pub fund_name: String,               // e.g., "HDFC Mid-Cap Opp Dir-G"
     pub category: Category,              // e.g., Category::Equity
     pub folio: String,                   // e.g., "11517224 / 19"
@@ -140,6 +141,8 @@ pub struct CapitalGainsResponse {
     pub lots: Vec<CapitalGainLot>,
     pub tax_harvesting: TaxHarvestingSummary,
     pub has_ambiguous_txs: bool,
+    pub reinvest_switch_days: i64,
+    pub reinvest_purchase_days: i64,
 }
 
 /// Query parameters supported by `GET /api/portfolio-history` for slicing & dicing
@@ -217,6 +220,7 @@ pub struct PortfolioHistorySummary {
     pub is_nav_up_to_date: bool,
     pub has_partial_history: bool,
     pub has_ambiguous_txs: bool,
+    pub default_hurdle_rate_pct: f64,
 }
 
 /// Complete payload returned by `GET /api/portfolio-history`.

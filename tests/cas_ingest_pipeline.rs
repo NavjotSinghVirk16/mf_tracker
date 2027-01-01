@@ -188,7 +188,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
     ledger.import_cas_batch(&mut conn, "fy26.pdf", "USER", "", "2026-04-01", "2026-12-21", b"p1", &fixed, "always").unwrap();
 
     let txs = mf_tracker::portfolio::PortfolioTxRow {
-        folio_no: "F99".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
+        folio_no: "F99".into(), amc_name: "PPFAS".into(), isin: "INF879O01027".into(), scheme_code: Some(122639),
         fund_name: "Parag Parikh Flexi Cap".into(), category: "Equity".into(), tx_date: "2026-03-31".into(),
         tx_type: "OPENING_BALANCE".into(), description: "Opening".into(), units: 40.0, nav: 100.0,
         gross_amount: 4000.0, stamp_duty: 0.0, stt: 0.0, net_amount: 4000.0, balance_units: Some(40.0),

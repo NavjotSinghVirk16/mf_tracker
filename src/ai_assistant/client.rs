@@ -85,7 +85,7 @@ impl AiProvider for DirectAiAssistantProvider {
         let user_key = state.identity_provider.as_deref().and_then(|id| id.get_user_gemini_key(user_id)).unwrap_or_default();
         let server_avail = cfg.allow_server_key_fallback && !cfg.gemini_api_key.trim().is_empty();
         let source = if !user_key.trim().is_empty() { AiKeySource::UserKey } else if server_avail { AiKeySource::ServerFallback } else { AiKeySource::None };
-        AiStatusInfo { available: source != AiKeySource::None, source, server_fallback_available: server_avail, model: cfg.gemini_model }
+        AiStatusInfo { available: source != AiKeySource::None, source, server_fallback_available: server_avail, model: cfg.gemini_model, copy_prompt_limit: cfg.copy_prompt_limit.max(1) }
     }
 
     fn generate_structured_json(&self, state: &AppState, user_id: &str, prompt: &str) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> {

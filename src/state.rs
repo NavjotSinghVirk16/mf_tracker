@@ -83,6 +83,7 @@ pub struct AiStatusInfo {
     pub source: AiKeySource,
     pub server_fallback_available: bool,
     pub model: String,
+    pub copy_prompt_limit: usize,
 }
 
 pub trait AiProvider: Send + Sync {

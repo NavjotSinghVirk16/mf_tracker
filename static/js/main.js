@@ -1,4 +1,4 @@
-import { apiFetch, state, mfLog, isReadOnlyView, syncDatePickerBounds } from './core/index.js';
+import { apiFetch, state, mfLog, isReadOnlyView, syncDatePickerBounds, loadUiConfig } from './core/index.js';
 import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth/index.js';
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
 import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
@@ -148,6 +148,7 @@ async function waitForBackendReady() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     initPingPongScroller();
     await waitForBackendReady();
+    await loadUiConfig();
     await ensurePartialLoaded('overview');
     fetch('/api/auth/registration-status').then(r => r.ok ? r.json() : null).then(d => {
         if (d && d.allowed === false) {

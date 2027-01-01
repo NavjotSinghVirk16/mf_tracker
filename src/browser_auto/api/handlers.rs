@@ -4,12 +4,12 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct BrowserStatusDto { pub enabled: bool, pub mode: String, pub request_ist_hour: u32, pub request_ist_minute: u32, pub server_tz: String }
+pub struct BrowserStatusDto { pub enabled: bool, pub mode: String, pub request_ist_hour: u32, pub request_ist_minute: u32, pub server_tz: String, pub min_from_date: String }
 
 pub async fn browser_status_handler(_auth: AuthenticatedUser) -> Result<Json<BrowserStatusDto>, (StatusCode, String)> {
     let cfg = BrowserAutoConfig::load();
     let server_tz = crate::utils::configured_tz().name().to_string();
-    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute, server_tz }))
+    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute, server_tz, min_from_date: cfg.min_from_date }))
 }
 
 pub async fn get_schedule_handler(auth: AuthenticatedUser) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {

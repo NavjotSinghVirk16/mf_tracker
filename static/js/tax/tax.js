@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, state } from '../core/index.js';
 import { setTaxLotsData } from './tax-lots.js';
 
 export function switchTaxPane(pane) {
@@ -80,10 +80,12 @@ export async function loadCapitalGains() {
     const notesEl = document.getElementById('harvestNotesList');
     if (notesEl) notesEl.innerHTML = (th.notes || []).map(n => `<li>${escHtml(n)}</li>`).join('');
     setTaxLotsData(data.lots);
-    updateTaxChargesCard(fySelect.value, s.total_stt_paid || 0);
+    const swDays = data.reinvest_switch_days ?? state.uiConfig?.reinvest_switch_days ?? 0;
+    const buyDays = data.reinvest_purchase_days ?? state.uiConfig?.reinvest_purchase_days ?? 0;
+    updateTaxChargesCard(fySelect.value, s.total_stt_paid || 0, swDays, buyDays);
 }
 
-async function updateTaxChargesCard(selectedFy, lotsStt) {
+async function updateTaxChargesCard(selectedFy, lotsStt, switchWin, buyWin) {
     const totEl = document.getElementById('cgTaxesTotal');
     const splitEl = document.getElementById('cgTaxesSplit');
     if (!totEl || !splitEl) return;
@@ -120,7 +122,7 @@ async function updateTaxChargesCard(selectedFy, lotsStt) {
             let need = b.amt;
             for (const s of sales) {
                 const diffDays = (b.ms - s.ms) / 86400000;
-                const maxWindow = b.isSwitch ? 3 : 10;
+                const maxWindow = b.isSwitch ? switchWin : buyWin;
                 if (s.rem > 0 && diffDays >= 0 && diffDays <= maxWindow) {
                     const take = Math.min(s.rem, need);
                     s.rem -= take;

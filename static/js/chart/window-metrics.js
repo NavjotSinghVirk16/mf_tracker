@@ -92,7 +92,7 @@ export function aggregateSeriesByInterval(series, interval) {
     });
 }
 
-export function enrichSeriesAnalytics(series, hurdlePct = 12) {
+export function enrichSeriesAnalytics(series, hurdlePct = 0) {
     let peakVal = 0;
     let hurdleBal = 0;
     let prevMs = null;
@@ -118,8 +118,8 @@ export function enrichSeriesAnalytics(series, hurdlePct = 12) {
     });
 }
 
-export function estimateQuadraticTrendCagr(series) {
-    if (!series || series.length < 3) return 12;
+export function estimateQuadraticTrendCagr(series, fallbackRate) {
+    if (!series || series.length < 3) return fallbackRate;
     const t0 = parseDayMs(series[0].date);
     const pts = [];
     let twr = 1.0;
@@ -138,7 +138,7 @@ export function estimateQuadraticTrendCagr(series) {
         }
     }
     const spanT = pts.length > 1 ? pts[pts.length - 1].t : 0;
-    if (pts.length < 3 || spanT < 0.05) return 12;
+    if (pts.length < 3 || spanT < 0.05) return fallbackRate;
     let s0 = pts.length, s1 = 0, s2 = 0, s3 = 0, s4 = 0, sy0 = 0, sy1 = 0, sy2 = 0;
     for (const { t, y } of pts) {
         const t2 = t * t;
@@ -150,7 +150,7 @@ export function estimateQuadraticTrendCagr(series) {
         let piv = col;
         for (let r = col + 1; r < 3; r++) if (Math.abs(m[r][col]) > Math.abs(m[piv][col])) piv = r;
         [m[col], m[piv]] = [m[piv], m[col]];
-        if (Math.abs(m[col][col]) < 1e-12) return 12;
+        if (Math.abs(m[col][col]) < 1e-12) return fallbackRate;
         for (let r = col + 1; r < 3; r++) {
             const f = m[r][col] / m[col][col];
             for (let c = col; c <= 3; c++) m[r][c] -= f * m[col][c];
@@ -161,7 +161,7 @@ export function estimateQuadraticTrendCagr(series) {
     const c0 = (m[0][3] - m[0][1] * c1 - m[0][2] * c2) / m[0][0];
     const logEnd = (c0 + c1 * spanT + c2 * spanT * spanT) - c0;
     const cagr = (Math.exp(logEnd / spanT) - 1) * 100;
-    if (!isFinite(cagr)) return 12;
+    if (!isFinite(cagr)) return fallbackRate;
     return Math.round(Math.max(1, Math.min(50, cagr)) * 2) / 2;
 }
 
