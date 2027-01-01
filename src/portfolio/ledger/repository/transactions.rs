@@ -170,12 +170,20 @@ pub fn list_pending_reviews(conn: &Connection) -> Result<Vec<PendingReviewItem>,
     let mut out = Vec::new();
     for row in rows.flatten() {
         let cands: Vec<PendingReviewCandidate> = cand_st.query_map(params![row.1, row.3, row.0, row.5, win, row.8], |c| Ok(PendingReviewCandidate { id: c.get(0)?, tx_fingerprint: c.get(1)?, tx_date: c.get(2)?, tx_type: c.get(3)?, units: c.get(4)?, nav: c.get(5)?, gross_amount: c.get(6)?, net_amount: c.get(7)?, description: c.get(8)? })).map_err(|e| e.to_string())?.flatten().collect();
-        let mut snapshot_pages: Vec<SnapshotTabDto> = snap_st.query_map([row.0], |s| { let p: i64 = s.get(0)?; Ok(SnapshotTabDto { tx_id: row.0, page_no: p, label: format!("Suspected PDF (Pg {p})") }) }).map_err(|e| e.to_string())?.flatten().collect();
+        let mut by_page: std::collections::BTreeMap<i64, (i64, Vec<String>)> = std::collections::BTreeMap::new();
+        for p in snap_st.query_map([row.0], |s| s.get::<_, i64>(0)).map_err(|e| e.to_string())?.flatten() {
+            by_page.entry(p).or_insert_with(|| (row.0, Vec::new())).1.push("Suspected".to_string());
+        }
         for c in &cands {
             for p in snap_st.query_map([c.id], |s| s.get::<_, i64>(0)).map_err(|e| e.to_string())?.flatten() {
-                snapshot_pages.push(SnapshotTabDto { tx_id: c.id, page_no: p, label: format!("Match {} PDF (Pg {p})", c.tx_date) });
+                let tag = format!("Match {}", c.tx_date);
+                let ent = by_page.entry(p).or_insert_with(|| (c.id, Vec::new()));
+                if !ent.1.contains(&tag) { ent.1.push(tag); }
             }
         }
+        let snapshot_pages: Vec<SnapshotTabDto> = by_page.into_iter().map(|(page_no, (tx_id, tags))| SnapshotTabDto {
+            tx_id, page_no, label: if tags.is_empty() { format!("Pg {page_no}") } else { format!("Pg {page_no} ({})", tags.join(" • ")) },
+        }).collect();
         let presel = row.15.or_else(|| cands.first().map(|c| c.tx_fingerprint.clone()));
         out.push(PendingReviewItem { id: row.0, folio_no: row.2, isin: row.3, fund_name: row.4, tx_date: row.5, tx_type: row.6, description: row.7, units: row.8, nav: row.9, gross_amount: row.10, net_amount: row.11, review_status: row.12, review_reason: row.13, confidence_level: row.14, has_snapshot: !snapshot_pages.is_empty(), snapshot_pages, preselected_fingerprint: presel, candidates: cands });
     }

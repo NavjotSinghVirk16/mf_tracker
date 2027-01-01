@@ -180,12 +180,12 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                         });
                         pending_targets.push(crate::state::PendingReviewTarget {
                             tx_id: new_tx_id, folio_no: fc.to_string(), isin: isin_up.clone(),
-                            tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: item.gross_amount, counterpart_tx_date: cp_date,
+                            tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: raw_amt, counterpart_tx_date: cp_date,
                         });
                     } else if item.units > 1e-9 && is_near_statement_end(item.tx_date.trim(), statement_to) {
                         pending_targets.push(crate::state::PendingReviewTarget {
                             tx_id: new_tx_id, folio_no: fc.to_string(), isin: isin_up.clone(),
-                            tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: item.gross_amount, counterpart_tx_date: None,
+                            tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: raw_amt, counterpart_tx_date: None,
                         });
                     }
                 } else { skipped_duplicates += 1; }
