@@ -42,12 +42,12 @@ async fn test_view_request_credential_approval_and_granular_scopes() {
 
     // 1. Register Owner (Alice) & Viewer (Bob)
     let (s1, alice) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"alice","display_name":"Alice","email":"a@t.com","password":"AlicePass123!"}))).await;
+        Some(json!({"user_id":"alice","display_name":"Alice","email":"a@t.com","password":"VaultOwner99!"}))).await;
     assert_eq!(s1, StatusCode::CREATED);
     let alice_tok = alice["token"].as_str().unwrap();
 
     let (s2, bob) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"bob","display_name":"Bob","email":"b@t.com","password":"BobPass123!"}))).await;
+        Some(json!({"user_id":"bob","display_name":"Bob","email":"b@t.com","password":"ViewerKey88!"}))).await;
     assert_eq!(s2, StatusCode::CREATED);
     let bob_tok = bob["token"].as_str().unwrap();
 
@@ -63,7 +63,7 @@ async fn test_view_request_credential_approval_and_granular_scopes() {
 
     // 4. Wrong username or wrong password on approval must fail with 401 Unauthorized
     let (s_bad_u, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
-        Some(json!({"username":"wronguser","password":"AlicePass123!","scopes":scopes}))).await;
+        Some(json!({"username":"wronguser","password":"VaultOwner99!","scopes":scopes}))).await;
     assert_eq!(s_bad_u, StatusCode::UNAUTHORIZED);
 
     let (s_bad_p, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
@@ -72,7 +72,7 @@ async fn test_view_request_credential_approval_and_granular_scopes() {
 
     // 5. Valid credentials approve the request
     let (s_ok, _) = env.req("POST", "/api/auth/share-requests/bob/approve", Some(alice_tok), None,
-        Some(json!({"username":"alice","password":"AlicePass123!","scopes":scopes}))).await;
+        Some(json!({"username":"alice","password":"VaultOwner99!","scopes":scopes}))).await;
     assert_eq!(s_ok, StatusCode::OK);
 
     // 6. Verify allowed vs blocked scopes on Alice's vault
@@ -86,11 +86,11 @@ async fn test_write_isolation_and_immediate_revocation_eviction() {
     let env = TestEnv::new("isolation_and_revoke");
 
     let (_, alice) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+        Some(json!({"user_id":"alice","password":"VaultOwner99!"}))).await;
     let alice_tok = alice["token"].as_str().unwrap();
 
     let (_, bob) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+        Some(json!({"user_id":"bob","password":"ViewerKey88!"}))).await;
     let bob_tok = bob["token"].as_str().unwrap();
 
     // Alice grants Bob full read-only access
@@ -125,18 +125,18 @@ async fn test_self_account_deletion_password_check_last_admin_guard_and_vault_cl
 
     // 1. Register first user (auto-promoted to sole admin) & second standard user
     let (_, alice) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+        Some(json!({"user_id":"alice","password":"VaultOwner99!"}))).await;
     let alice_tok = alice["token"].as_str().unwrap();
 
     let (_, bob) = env.req("POST", "/api/auth/register", None, None,
-        Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+        Some(json!({"user_id":"bob","password":"ViewerKey88!"}))).await;
     let bob_tok = bob["token"].as_str().unwrap();
     let bob_vault = env.dir.join("users").join("portfolio_bob.db");
     assert!(bob_vault.exists(), "Bob's encrypted vault file must exist");
 
     // 2. Last remaining admin cannot self-delete
     assert_eq!(env.req("DELETE", "/api/auth/account", Some(alice_tok), None,
-        Some(json!({"password":"AlicePass123!"}))).await.0, StatusCode::BAD_REQUEST);
+        Some(json!({"password":"VaultOwner99!"}))).await.0, StatusCode::BAD_REQUEST);
 
     // 3. Wrong password on self-deletion must fail and leave vault intact
     assert_eq!(env.req("DELETE", "/api/auth/account", Some(bob_tok), None,
@@ -150,8 +150,9 @@ async fn test_self_account_deletion_password_check_last_admin_guard_and_vault_cl
         .header(header::AUTHORIZATION, format!("Bearer {bob_tok}"))
         .header("forwarded", "for=10.0.0.1;proto=https")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({"password":"BobPass123!"}).to_string()))
+        .body(Body::from(json!({"password":"ViewerKey88!"}).to_string()))
         .unwrap();
+
     del_req.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 12345))));
     let del_res = env.app.clone().oneshot(del_req).await.unwrap();
     assert_eq!(del_res.status(), StatusCode::OK);

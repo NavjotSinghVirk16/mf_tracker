@@ -67,9 +67,10 @@ export async function toggleUserRole(userId, newRole) {
 
 export function openResetModal(userId) {
     document.getElementById('resetTargetUserId').value = userId;
-    document.getElementById('resetModalSubtitle').textContent = `Set a new password for @${userId}`;
+    document.getElementById('resetModalSubtitle').textContent = `Set a new password for @${userId} (user will be required to change it at next login)`;
     document.getElementById('resetNewPassword').value = '';
     document.getElementById('resetModalError').classList.add('hidden');
+    window.renderContextualPwMeter?.('resetNewPassword', 'resetPwMeter', { userId });
     document.getElementById('adminResetModal').classList.remove('hidden');
 }
 

@@ -20,6 +20,7 @@ pub struct UserProfile {
     pub role: String, pub live_updates_enabled: bool, pub hitl_reversal_level: String,
     pub preferred_timezone: String,
     pub has_gemini_api_key: bool, pub ai_features: AiFeaturePrefs,
+    pub must_change_password: bool, pub password_change_reason: String,
     pub created_at: String, pub updated_at: String,
 }
 
@@ -67,9 +68,14 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
         ("preferred_timezone", "ALTER TABLE users ADD COLUMN preferred_timezone TEXT NOT NULL DEFAULT '';"),
         ("gemini_api_key", "ALTER TABLE users ADD COLUMN gemini_api_key TEXT NOT NULL DEFAULT '';"),
         ("ai_features_json", "ALTER TABLE users ADD COLUMN ai_features_json TEXT NOT NULL DEFAULT '{}';"),
+        ("must_change_password", "ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;"),
+        ("password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at TEXT NOT NULL DEFAULT '';"),
     ] {
         if !cols.iter().any(|c| c == col) { conn.execute(ddl, []).map_err(|e| format!("Failed adding {col}: {e}"))?; }
     }
+    let _ = conn.execute("UPDATE users SET password_changed_at = COALESCE(NULLIF(created_at, ''), datetime('now')) WHERE TRIM(password_changed_at) = ''", []);
+    let _ = conn.execute_batch("CREATE TABLE IF NOT EXISTS user_password_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_pw_hist_user ON user_password_history(user_id, id DESC);");
+    let _ = conn.execute("INSERT INTO user_password_history (user_id, password_hash, created_at) SELECT u.user_id, u.password_hash, COALESCE(NULLIF(u.password_changed_at, ''), datetime('now')) FROM users u WHERE NOT EXISTS (SELECT 1 FROM user_password_history h WHERE h.user_id = u.user_id)", []);
     let total: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
     let admins: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'admin'", [], |r| r.get(0)).unwrap_or(0);
     if total > 0 && admins == 0 { let _ = conn.execute("UPDATE users SET role = 'admin' WHERE rowid = (SELECT MIN(rowid) FROM users)", []); }
@@ -84,15 +90,34 @@ pub fn get_user_gemini_api_key(conn: &Connection, user_id: &str) -> Option<Strin
         .filter(|s| !s.is_empty())
 }
 
+pub fn compute_password_change_requirement(admin_forced: bool, pw_changed_at: &str) -> (bool, String) {
+    if admin_forced { return (true, "admin_reset".to_string()); }
+    let max_days = crate::auth::config::AuthModuleConfig::load().password_max_age_days;
+    if max_days == 0 { return (false, String::new()); }
+    let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(pw_changed_at.trim(), "%Y-%m-%d %H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(pw_changed_at.trim(), "%Y-%m-%dT%H:%M:%S")) else {
+        return (false, String::new());
+    };
+    let age_days = (chrono::Utc::now().naive_utc() - ndt).num_days();
+    if age_days >= i64::from(max_days) {
+        (true, format!("expired_{max_days}d"))
+    } else {
+        (false, String::new())
+    }
+}
+
 pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile, String> {
     let clean_id = normalize_user_id(user_id)?;
-    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, preferred_timezone, gemini_api_key, ai_features_json, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
+    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, preferred_timezone, gemini_api_key, ai_features_json, must_change_password, password_changed_at, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
         let raw_key: String = r.get(7)?;
         let raw_ai: String = r.get(8)?;
-        let raw_ca: String = r.get(9)?;
-        let raw_ua: String = r.get(10)?;
+        let forced: bool = r.get::<_, i64>(9)? != 0;
+        let pw_at: String = r.get(10)?;
+        let raw_ca: String = r.get(11)?;
+        let raw_ua: String = r.get(12)?;
+        let (must_change, reason) = compute_password_change_requirement(forced, &pw_at);
         let ai_features: AiFeaturePrefs = serde_json::from_str(&raw_ai).unwrap_or_default();
-        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, preferred_timezone: r.get(6)?, has_gemini_api_key: !raw_key.trim().is_empty(), ai_features, created_at: crate::utils::utc_db_to_iso(&raw_ca), updated_at: crate::utils::utc_db_to_iso(&raw_ua) })
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, preferred_timezone: r.get(6)?, has_gemini_api_key: !raw_key.trim().is_empty(), ai_features, must_change_password: must_change, password_change_reason: reason, created_at: crate::utils::utc_db_to_iso(&raw_ca), updated_at: crate::utils::utc_db_to_iso(&raw_ua) })
     }).map_err(|e| format!("Failed loading user profile: {e}"))
 }
 

@@ -115,6 +115,29 @@ impl FromRequestParts<AppState> for AdminUser {
     }
 }
 
+pub async fn enforce_password_change_middleware(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let path = req.uri().path();
+    if path.starts_with("/api/")
+        && !matches!(path, "/api/health" | "/api/ui-config" | "/api/auth/registration-status" | "/api/auth/register" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/me" | "/api/auth/change-password")
+        && let Some(tok) = extract_session_token(req.headers())
+        && let Some((uid, _)) = state.get_session(&tok)
+    {
+        let blocked = state.auth_db.lock().ok()
+            .and_then(|c| get_user_profile(&c, &uid).ok())
+            .map(|p| p.must_change_password)
+            .unwrap_or(false);
+        if blocked {
+            return (StatusCode::FORBIDDEN, Json(ErrorResponse { error: "Password change required before accessing your account".into() })).into_response();
+        }
+    }
+    next.run(req).await
+}
+
 fn extract_session_token(headers: &HeaderMap) -> Option<String> {
     if let Some(bearer) = headers
         .get(header::AUTHORIZATION)

@@ -8,7 +8,7 @@ mod users;
 
 pub use crypto::{derive_sqlcipher_hex_key, init_auth_db, open_encrypted_db, open_service_encrypted_db};
 pub use guards::{
-    extractors::{AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard},
+    extractors::{AdminUser, AuthenticatedUser, ErrorResponse, OwnerWriteGuard, enforce_password_change_middleware},
     shared_viewer::PortfolioViewer,
 };
 pub use sharing::ShareScopes;

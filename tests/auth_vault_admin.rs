@@ -23,8 +23,11 @@ fn test_sqlcipher_vault_rekey_preserves_data_across_user_and_admin_resets() {
     let mut auth = init_auth_db(dir.join("auth.db"), "root", "AdminRootPass1!").unwrap();
     let (r1, k1) = register_user_with_details(&auth, "alice", "Alice", "a@b.com", "InitialPass123!").unwrap();
     assert_eq!(r1, "admin");
-    let (r2, _) = register_user_with_details(&auth, "bob", "Bob", "b@b.com", "BobPass123!").unwrap();
+    let (r2, _) = register_user_with_details(&auth, "bob", "Bob", "b@b.com", "ViewerKey88!").unwrap();
     assert_eq!(r2, "user");
+
+    assert!(register_user_with_details(&auth, "navjot", "Navjot Singh", "n@t.com", "weakpass").is_err(), "Missing uppercase/digit/symbol must be blocked");
+    assert!(register_user_with_details(&auth, "navjot", "Navjot Singh", "n@t.com", "N@vSecret99!").is_ok(), "All 4 character classes & >=8 chars must succeed");
 
     let db_path = user_portfolio_db_path(&dir, "alice");
     let port = init_user_portfolio_db(&db_path, &k1).unwrap();
@@ -87,9 +90,9 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
         (s, v)
     }
 
-    let (_, admin) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"alice","password":"AlicePass123!"}))).await;
+    let (_, admin) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"alice","password":"VaultOwner99!"}))).await;
     let a_tok = admin["token"].as_str().unwrap();
-    let (_, bob) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"bob","password":"BobPass123!"}))).await;
+    let (_, bob) = call(&app, "POST", "/api/auth/register", None, Some(json!({"user_id":"bob","password":"ViewerKey88!"}))).await;
     let b_tok = bob["token"].as_str().unwrap();
 
     assert_eq!(call(&app, "GET", "/api/about", None, None).await.0, StatusCode::UNAUTHORIZED);
@@ -101,7 +104,15 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     assert_eq!(call(&app, "GET", "/api/admin/users", Some(b_tok), None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(call(&app, "GET", "/api/admin/users", Some(a_tok), None).await.1.as_array().unwrap().len(), 2);
     assert_eq!(call(&app, "POST", "/api/admin/users/bob/role", Some(a_tok), Some(json!({"role":"admin"}))).await.0, StatusCode::OK);
-    assert_eq!(call(&app, "POST", "/api/admin/users/bob/reset-password", Some(a_tok), Some(json!({"new_password":"NewBobPass123!"}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "POST", "/api/admin/users/bob/reset-password", Some(a_tok), Some(json!({"new_password":"RotatedKey77!"}))).await.0, StatusCode::OK);
+    let (_, bob_login) = call(&app, "POST", "/api/auth/login", None, Some(json!({"user_id":"bob","password":"RotatedKey77!"}))).await;
+    assert_eq!(bob_login["must_change_password"], true);
+    let b_tok2 = bob_login["token"].as_str().unwrap();
+    assert_eq!(call(&app, "GET", "/api/dashboard", Some(b_tok2), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, "POST", "/api/auth/change-password", Some(b_tok2), Some(json!({"current_password":"RotatedKey77!","new_password":"ViewerKey88!"}))).await.0, StatusCode::BAD_REQUEST, "Password reuse must be blocked");
+    assert_eq!(call(&app, "POST", "/api/auth/change-password", Some(b_tok2), Some(json!({"current_password":"RotatedKey77!","new_password":"FreshVault66!"}))).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "GET", "/api/auth/me", Some(b_tok2), None).await.0, StatusCode::UNAUTHORIZED, "All sessions must be revoked after password change");
+
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/sql", Some(a_tok), Some(json!({"target_db":"auth","sql":"SELECT COUNT(*) FROM users"}))).await.1["rows"][0][0], 2);
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/action", Some(a_tok), Some(json!({"action":"wal_checkpoint"}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/admin/log-level", Some(a_tok), Some(json!({"filter":"mf_tracker=info"}))).await.1["filter"], "mf_tracker=info");

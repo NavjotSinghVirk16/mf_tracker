@@ -58,16 +58,22 @@ pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUs
     Ok(Json(UserProfileResponse { profile, ai_status }))
 }
 
-pub async fn change_password(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<ChangePasswordRequest>) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorResponse>)> {
+pub async fn change_password(State(state): State<AppState>, headers: axum::http::HeaderMap, auth: AuthenticatedUser, Json(p): Json<ChangePasswordRequest>) -> Response {
     let (auth_db, port_db, uid) = (state.auth_db.clone(), auth.portfolio_db.clone(), auth.user_id.clone());
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
         let mut aconn = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
         let pconn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
         change_user_password_and_rekey(&mut aconn, &pconn, &uid, &p.current_password, &p.new_password)
-    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
-      .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
-    state.revoke_other_sessions(&auth.user_id, &auth.token);
-    Ok(Json(serde_json::json!({ "message": "Vault password updated and SQLCipher portfolio database re-encrypted" })))
+    }).await;
+    match res {
+        Ok(Ok(())) => {
+            state.revoke_other_sessions(&auth.user_id, "");
+            let cookie = build_session_cookie("", 0, is_secure_request(&headers));
+            (StatusCode::OK, [(header::SET_COOKIE, cookie)], Json(serde_json::json!({ "message": "Password updated and all sessions signed out. Please sign in with your new password.", "signed_out": true }))).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })).into_response(),
+    }
 }
 
 pub async fn delete_own_account(State(state): State<AppState>, headers: axum::http::HeaderMap, auth: AuthenticatedUser, Json(p): Json<DeleteOwnAccountRequest>) -> Response {

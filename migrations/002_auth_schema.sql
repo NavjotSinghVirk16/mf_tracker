@@ -13,9 +13,21 @@ CREATE TABLE IF NOT EXISTS users (
     preferred_timezone TEXT NOT NULL DEFAULT '',
     gemini_api_key     TEXT NOT NULL DEFAULT '',
     ai_features_json   TEXT NOT NULL DEFAULT '{}',
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    password_changed_at TEXT NOT NULL DEFAULT (datetime('now')),
     created_at         TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS user_password_history (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id            TEXT NOT NULL,
+    password_hash      TEXT NOT NULL,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_pw_hist_user ON user_password_history(user_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS portfolio_shares (
     owner_user_id      TEXT NOT NULL,

@@ -12,7 +12,7 @@ pub struct RegisterRequest { pub user_id: String, #[serde(default)] pub display_
 pub struct AuthCredentials { pub user_id: String, pub password: String }
 
 #[derive(Serialize)]
-pub struct AuthResponse { pub user_id: String, pub role: String, pub token: String, pub message: String }
+pub struct AuthResponse { pub user_id: String, pub role: String, pub token: String, pub must_change_password: bool, pub message: String }
 
 fn session_cookie_max_age_secs() -> i64 {
     crate::auth::config::AuthModuleConfig::load().session_ttl_hours.max(1) as i64 * 3600
@@ -50,7 +50,7 @@ pub async fn register(State(state): State<AppState>, headers: axum::http::Header
         Ok(Ok((clean_id, role, pconn))) => {
             let token = state.create_session(clean_id.clone(), pconn);
             let msg = if role == "admin" { "Administrator account created and encrypted portfolio initialized" } else { "Account created and encrypted portfolio initialized" };
-            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, message: msg.into() })).into_response()
+            (StatusCode::CREATED, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, must_change_password: false, message: msg.into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Registration worker failed".into() })).into_response(),
@@ -68,8 +68,9 @@ pub async fn login(State(state): State<AppState>, headers: axum::http::HeaderMap
     }).await;
     match res {
         Ok(Ok((clean_id, role, pconn))) => {
+            let must_change = state.auth_db.lock().ok().and_then(|c| get_user_profile(&c, &clean_id).ok()).map(|p| p.must_change_password).unwrap_or(false);
             let token = state.create_session(clean_id.clone(), pconn);
-            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, message: "Login successful".into() })).into_response()
+            (StatusCode::OK, [(header::SET_COOKIE, build_session_cookie(&token, session_cookie_max_age_secs(), is_secure_request(&headers)))], Json(AuthResponse { user_id: clean_id, role, token, must_change_password: must_change, message: "Login successful".into() })).into_response()
         }
         Ok(Err(e)) => (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })).into_response(),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Auth worker failed".into() })).into_response(),
@@ -103,6 +104,6 @@ pub async fn me(State(state): State<AppState>, auth: AuthenticatedUser) -> Resul
         get_user_profile(&c, &uid)
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Session worker panicked".into() })))?
       .map_err(|e| (StatusCode::UNAUTHORIZED, Json(ErrorResponse { error: e })))?;
-    Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role, "live_updates_enabled": p.live_updates_enabled, "hitl_reversal_level": p.hitl_reversal_level, "preferred_timezone": p.preferred_timezone })))
+    Ok(Json(serde_json::json!({ "authenticated": true, "user_id": p.user_id, "display_name": p.display_name, "email": p.email, "role": p.role, "live_updates_enabled": p.live_updates_enabled, "hitl_reversal_level": p.hitl_reversal_level, "preferred_timezone": p.preferred_timezone, "must_change_password": p.must_change_password, "password_change_reason": p.password_change_reason })))
 }
 

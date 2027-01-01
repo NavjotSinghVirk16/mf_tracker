@@ -325,10 +325,12 @@
             <form onsubmit="submitAdminPasswordReset(event)" class="space-y-3 text-xs">
                 <input type="hidden" id="resetTargetUserId" />
                 <div>
-                    <label class="block text-slate-400 mb-1">New Password (minimum 8 characters)</label>
-                    <input id="resetNewPassword" type="password" required minlength="8" placeholder="Enter new password"
+                    <label class="block text-slate-400 mb-1">New Password</label>
+                    <input id="resetNewPassword" type="password" required oninput="renderContextualPwMeter('resetNewPassword', 'resetPwMeter', { userId: document.getElementById('resetTargetUserId')?.value })" placeholder="Enter new strong password"
                         class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <div id="resetPwMeter" class="mt-1.5 space-y-1"></div>
                 </div>
+
                 <p class="text-[11px] text-slate-400 leading-relaxed">
                     The user's SQLCipher portfolio DB will be re-encrypted in place with zero data loss.
                 </p>
@@ -400,7 +402,46 @@
         </div>
     </div>
 
+    <!-- MANDATORY FORCED PASSWORD CHANGE MODAL (NON-DISMISSIBLE) -->
+    <div id="forcedPasswordModal"
+        class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-card border border-amber-500/60 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div>
+                <h3 class="text-base font-bold text-amber-300">Password Rotation Required</h3>
+                <p id="forcedPwReasonText" class="text-xs text-slate-300 mt-1 leading-relaxed">Your administrator reset your password or your password reached its maximum age. Choose a new private password to continue.</p>
+            </div>
+            <form onsubmit="submitForcedPasswordChange(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Current / Temporary Password</label>
+                    <input id="forcedPwCurrent" type="password" required autocomplete="current-password"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="text-slate-400">New Password</label>
+                        <button type="button" onclick="togglePassVisibility('forcedPwNew', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
+                    </div>
+                    <input id="forcedPwNew" type="password" required autocomplete="new-password"
+                        oninput="renderContextualPwMeter('forcedPwNew', 'forcedPwMeter')"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                    <div id="forcedPwMeter" class="mt-1.5 space-y-1"></div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Confirm New Password</label>
+                    <input id="forcedPwConfirm" type="password" required autocomplete="new-password"
+                        class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-blue-500" />
+                </div>
+                <div id="forcedPwErr" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg p-2"></div>
+                <div class="flex items-center justify-between gap-2 pt-1">
+                    <button type="button" onclick="logout()" class="px-3.5 py-2 rounded-xl bg-bg border border-border text-xs text-slate-300 hover:text-white">Lock / Sign Out</button>
+                    <button type="submit" id="btnSubmitForcedPw" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold text-xs text-white">Update Password &amp; Re-Key Vault</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- DELETE MY ACCOUNT CONFIRMATION MODAL -->
+
     <div id="deleteSelfModal"
         class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-card border border-red-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">

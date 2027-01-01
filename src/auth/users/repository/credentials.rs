@@ -4,6 +4,35 @@ use argon2::{Argon2, password_hash::{PasswordHash, PasswordHasher, PasswordVerif
 use rand::RngCore;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
+pub fn validate_password_policy(password: &str) -> Result<(), String> {
+    let cfg = crate::auth::config::AuthModuleConfig::load();
+    let min_len = cfg.min_password_length.max(6);
+    if password.len() < min_len { return Err(format!("Password must be at least {min_len} characters long")); }
+    if !cfg.require_password_complexity { return Ok(()); }
+    if !password.chars().any(|c| c.is_ascii_uppercase()) || !password.chars().any(|c| c.is_ascii_lowercase())
+        || !password.chars().any(|c| c.is_ascii_digit()) || !password.chars().any(|c| !c.is_ascii_alphanumeric()) {
+        return Err("Password must include uppercase, lowercase, number, and special symbol".into());
+    }
+    Ok(())
+}
+
+pub fn check_and_record_password_history(tx: &rusqlite::Transaction<'_>, user_id: &str, new_pw: &str, new_hash: &str) -> Result<(), String> {
+    let keep = crate::auth::config::AuthModuleConfig::load().password_history_count;
+    if keep > 0 {
+        let mut st = tx.prepare("SELECT password_hash FROM user_password_history WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2").map_err(|e| e.to_string())?;
+        let old_hashes: Vec<String> = st.query_map(params![user_id, keep as i64], |r| r.get(0)).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+        for h in old_hashes {
+            if let Ok(parsed) = PasswordHash::new(&h) && Argon2::default().verify_password(new_pw.as_bytes(), &parsed).is_ok() {
+                return Err(format!("New password must not match any of your last {keep} passwords"));
+            }
+        }
+    }
+    tx.execute("INSERT INTO user_password_history (user_id, password_hash, created_at) VALUES (?1, ?2, datetime('now'))", params![user_id, new_hash]).map_err(|e| e.to_string())?;
+    let prune_keep = keep.max(1) as i64;
+    let _ = tx.execute("DELETE FROM user_password_history WHERE user_id = ?1 AND id NOT IN (SELECT id FROM user_password_history WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)", params![user_id, prune_keep]);
+    Ok(())
+}
+
 pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name: &str, email: &str, password: &str) -> Result<(String, String), String> {
     let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
@@ -12,8 +41,7 @@ pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name
     if !email_clean.is_empty() && (!email_clean.contains('@') || email_clean.len() > cfg.max_email_length) {
         return Err("Please enter a valid email address".into());
     }
-    let min_len = cfg.min_password_length;
-    if password.len() < min_len { return Err(format!("Password must be at least {min_len} characters long")); }
+    validate_password_policy(password)?;
     let existing: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if existing > 0 && !cfg.allow_registration {
         return Err("New user registration is disabled by the server administrator.".into());
@@ -24,10 +52,11 @@ pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name
     OsRng.fill_bytes(&mut db_salt);
     let hex_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{password}"), &db_salt)?;
     let rows = conn.execute(
-        "INSERT OR IGNORE INTO users (user_id, display_name, email, role, password_hash, db_salt_hex, portfolio_key_hex) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT OR IGNORE INTO users (user_id, display_name, email, role, password_hash, db_salt_hex, portfolio_key_hex, must_change_password, password_changed_at) VALUES (?1,?2,?3,?4,?5,?6,?7,0,datetime('now'))",
         params![clean_id, name_clean, email_clean, role, pw_hash, hex::encode(db_salt), hex_key],
     ).map_err(|e| format!("Database error registering user: {e}"))?;
     if rows == 0 { return Err(format!("User '{clean_id}' already exists")); }
+    let _ = conn.execute("INSERT INTO user_password_history (user_id, password_hash, created_at) VALUES (?1, ?2, datetime('now'))", params![clean_id, pw_hash]);
     Ok((role.to_string(), hex_key))
 }
 pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &str) -> Result<(String, String, String), String> {
@@ -47,8 +76,7 @@ pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &
 
 pub fn change_user_password_and_rekey(auth_conn: &mut Connection, port_conn: &Connection, user_id: &str, current_pw: &str, new_pw: &str) -> Result<(), String> {
     let clean_id = normalize_user_id(user_id)?;
-    let min_len = crate::auth::config::AuthModuleConfig::load().min_password_length;
-    if new_pw.len() < min_len { return Err(format!("New password must be at least {min_len} characters long")); }
+    validate_password_policy(new_pw)?;
     if current_pw == new_pw { return Err("New password must be different from your current password".into()); }
     verify_login_and_derive_key(auth_conn, &clean_id, current_pw)?;
     let pw_hash = Argon2::default().hash_password(new_pw.as_bytes(), &SaltString::generate(&mut OsRng)).map_err(|e| e.to_string())?.to_string();
@@ -56,7 +84,8 @@ pub fn change_user_password_and_rekey(auth_conn: &mut Connection, port_conn: &Co
     OsRng.fill_bytes(&mut salt);
     let new_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{new_pw}"), &salt)?;
     let tx = auth_conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
-    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    check_and_record_password_history(&tx, &clean_id, new_pw, &pw_hash)?;
+    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, must_change_password=0, password_changed_at=datetime('now'), updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
     if updated == 0 { return Err(format!("User '{clean_id}' not found")); }
     port_conn.execute_batch(&format!("PRAGMA rekey = \"x'{new_key}'\";")).map_err(|e| format!("PRAGMA rekey failed: {e}"))?;
     tx.commit().map_err(|e| e.to_string())?;

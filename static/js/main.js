@@ -1,5 +1,6 @@
 import { apiFetch, state, mfLog, isReadOnlyView, syncDatePickerBounds, loadUiConfig } from './core/index.js';
-import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength } from './auth/index.js';
+import { setAuthMode, handleAuth, logout, enterApp, togglePassVisibility, updatePasswordStrength, renderContextualPwMeter, submitForcedPasswordChange } from './auth/index.js';
+
 import { loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, openFundDrawerByKey } from './overview/index.js';
 import { closeFundDrawer, setDrawerTxFilter } from './overview/index.js';
 import { cycleKpiDelta } from './overview/index.js';
@@ -109,7 +110,7 @@ export async function switchSettingsSubtab(sub) {
 
 Object.assign(window, {
     mfLog, resetAppUiOnLogout, closeFundDrawer, openFundDrawerByKey, openChartForIsin, setDrawerTxFilter, showPartialInfoPopover, hidePartialInfoPopover,
-    setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength,
+    setAuthMode, handleAuth, logout, togglePassVisibility, updatePasswordStrength, renderContextualPwMeter, submitForcedPasswordChange,
     switchTab, switchSettingsSubtab, loadDashboard, setHoldingsFilter, renderHoldings, onHoldingFilterSelectChange, onHoldingSortMetricChange, toggleHoldingSortDir, cycleKpiDelta,
     loadChartData, setChartViewMode, zoomOutCyclone, setChartPeriod, setChartInterval, setChartLeftMetric, setChartRightMetric, toggleChartOverlay, setChartHurdleRate, setChartStatus, onChartFilterChange, toggleChartFund, clearSelectedChartFunds, toggleChartCategory, clearSelectedChartCategories, toggleMultiSelectMenu, toggleChartMaximize, resetChartFilters, toggleChartSeries, toggleMobileActionMenu, closeMobileActionMenu,
     toggleTxBubbleMode,
@@ -156,6 +157,16 @@ async function waitForBackendReady() {
             document.getElementById('tabLoginMode')?.parentElement?.classList.replace('grid-cols-2', 'grid-cols-1');
         }
     }).catch(() => {});
+    const authNotice = sessionStorage.getItem('mf_auth_notice');
+    if (authNotice) {
+        sessionStorage.removeItem('mf_auth_notice');
+        const errBox = document.getElementById('authError');
+        if (errBox) {
+            errBox.className = 'text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-700/50 rounded-lg p-2.5';
+            errBox.textContent = authNotice;
+            errBox.classList.remove('hidden');
+        }
+    }
     if (!state.token) return;
     try {
         const res = await apiFetch('/api/auth/me');

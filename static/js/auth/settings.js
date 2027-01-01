@@ -362,11 +362,11 @@ export async function handleChangePassword(e) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Password change failed');
-        msg.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
-        msg.textContent = data.message;
-        msg.classList.remove('hidden');
-        ['pwCurrent', 'pwNew', 'pwConfirm'].forEach(id => document.getElementById(id).value = '');
+        sessionStorage.setItem('mf_auth_notice', data.message || 'Password updated and all sessions signed out. Please sign in with your new password.');
+        localStorage.removeItem('mf_token');
+        window.location.replace('/');
     } catch (err) {
+
         msg.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         msg.textContent = err.message;
         msg.classList.remove('hidden');

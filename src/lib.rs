@@ -23,5 +23,6 @@ pub fn build_api_router(shared_state: AppState) -> Router {
         .merge(crate::cas_ingest::router())
         .nest("/api/cams-auto", crate::cams_automation::router())
         .nest("/api/browser", crate::browser_auto::router())
+        .layer(axum::middleware::from_fn_with_state(shared_state.clone(), crate::auth::enforce_password_change_middleware))
         .with_state(shared_state)
 }
