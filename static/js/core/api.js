@@ -1,16 +1,10 @@
 export const state = {
     token: localStorage.getItem('mf_token') || '',
-    user: { user_id: '', role: 'user', display_name: '', email: '', preferred_timezone: localStorage.getItem('mf_preferred_tz') || '' },
+    user: { user_id: '', role: 'user', display_name: '', email: '' },
     viewingOwner: sessionStorage.getItem('mf_viewing_owner') || '',
     sharedWithMe: [],
     uiConfig: {},
 };
-
-export function activeDisplayTimeZone() {
-    const pref = (state.user?.preferred_timezone || localStorage.getItem('mf_preferred_tz') || '').trim();
-    if (pref) return pref;
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
-}
 
 export async function loadUiConfig() {
     try {
@@ -30,24 +24,6 @@ export function fmtINR(v) { return inrFmt.format(v || 0); }
 export function signClass(v) { return v > 0 ? 'text-gain' : (v < 0 ? 'text-loss' : 'text-slate-300'); }
 export function escHtml(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-export function formatIsoToDdMmmYyyy(isoInput) {
-    const clean = String(isoInput || '').trim();
-    if (!clean) return '';
-    const dt = /^\d{4}-\d{2}-\d{2}$/.test(clean) ? new Date(`${clean}T00:00:00Z`) : new Date(clean);
-    if (isNaN(dt.getTime())) return clean;
-    const tz = activeDisplayTimeZone();
-    try {
-        const parts = new Intl.DateTimeFormat('en-GB', {
-            timeZone: tz, day: '2-digit', month: 'short', year: 'numeric', timeZoneName: 'short',
-        }).formatToParts(dt);
-        const get = (t) => parts.find(p => p.type === t)?.value || '';
-        const dd = get('day'), mon = get('month'), yyyy = get('year'), zn = get('timeZoneName');
-        return zn ? `${dd}-${mon}-${yyyy} ${zn}` : `${dd}-${mon}-${yyyy}`;
-    } catch {
-        return dt.toISOString().slice(0, 10);
-    }
 }
 
 export function localTodayIso() {
@@ -77,10 +53,9 @@ export function formatUtcToLocal(utcStr) {
     if (!utcStr) return '';
     const iso = utcStr.includes('T') ? utcStr : utcStr.replace(' ', 'T') + 'Z';
     const dt = new Date(iso);
-    const tz = activeDisplayTimeZone();
     return isNaN(dt.getTime())
         ? `${utcStr} UTC`
-        : dt.toLocaleString([], { timeZone: tz, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+        : dt.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
 export function formatServerWallClockToLocal(hour, minute, serverTz = 'Asia/Kolkata') {
@@ -96,8 +71,8 @@ export function formatServerWallClockToLocal(hour, minute, serverTz = 'Asia/Kolk
         const sign = m?.[1] === '-' ? -1 : 1;
         const offMins = m ? sign * (parseInt(m[2], 10) * 60 + parseInt(m[3] || '0', 10)) : 330;
         const localDt = new Date(utcGuess.getTime() - offMins * 60000);
-        const viewerTz = activeDisplayTimeZone();
-        const localTxt = localDt.toLocaleTimeString([], { timeZone: viewerTz, hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+        const localTxt = localDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+        const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
         return viewerTz && viewerTz !== serverTz ? `${localTxt} (${hh}:${mm} ${serverTz})` : localTxt;
     } catch {
         return `${hh}:${mm} (${serverTz})`;

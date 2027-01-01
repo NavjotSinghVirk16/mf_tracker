@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge, ambiguousInfoBadge, formatIsoToDdMmmYyyy, state } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, mfLog, partialInfoBadge, ambiguousInfoBadge, state } from '../core/index.js';
 import { toggleChartMaximize as toggleFs, bindFullscreenListeners } from './chart-fullscreen.js';
 import { bindMultiSelectGlobals, renderMultiSelectOptions, renderSingleSelectOptions, toggleMultiSelectMenu } from './multi-select.js';
 import { computeWindowSummary, aggregateSeriesByInterval, enrichSeriesAnalytics, buildVolumeBubbleBuckets, estimateQuadraticTrendCagr } from './window-metrics.js';
@@ -33,28 +33,17 @@ let activeChartReqId = 0;
 let currentSeries = [];
 let currentSummary = null;
 
-function updateChartStatusIndicator(summaryOrStatus) {
+function updateChartStatusIndicator(status) {
     const badge = document.getElementById('chartUpdateBadge');
     const dot = document.getElementById('chartUpdateDot');
     const txt = document.getElementById('chartUpdateText');
     if (!badge || !dot || !txt) return;
-    const s = typeof summaryOrStatus === 'object' && summaryOrStatus ? summaryOrStatus : { update_status: summaryOrStatus };
-    const code = s.nav_status_state || (s.update_status === 'Partial Fund NAV' ? 'partial_current' : (s.update_status === 'Exited All' ? 'exited' : 'up_to_date'));
-    const fresh = s.nav_fresh_count ?? 0;
-    const tot = s.nav_active_total ?? 0;
-    const refFmt = s.nav_reference_date ? formatIsoToDdMmmYyyy(s.nav_reference_date) : '';
-    const styles = {
-        up_to_date: ['border-emerald-500/40 text-emerald-300', 'bg-emerald-400', tot ? `All Fund Values Updated (${fresh}/${tot})` : 'All Fund Values Updated'],
-        holiday_uniform: ['border-sky-500/45 text-sky-300', 'bg-sky-400', refFmt ? `NAVs as on ${refFmt} (${tot}/${tot})` : `Holiday / Carry-Forward NAVs (${tot}/${tot})`],
-        partial_current: ['border-amber-500/45 text-amber-300', 'bg-amber-400', refFmt ? `Partial Fund NAV (${fresh}/${tot} on ${refFmt})` : `Partial Fund NAV (${fresh}/${tot})`],
-        stale_uneven: ['border-orange-500/45 text-orange-300', 'bg-orange-400', refFmt ? `Stale & Uneven NAVs (Latest: ${refFmt})` : 'Stale & Uneven NAVs'],
-        no_data: ['border-rose-500/50 text-rose-300', 'bg-rose-500', 'No NAV Data Available'],
-        exited: ['border-slate-500/40 text-slate-300', 'bg-slate-400', 'Exited All'],
-    };
-    const [bCls, dCls, label] = styles[code] || styles.up_to_date;
-    badge.className = `group inline-flex items-center justify-center h-6 min-w-6 px-1.5 hover:px-2.5 active:px-2.5 rounded-full bg-bg border text-[10px] leading-none font-medium transition-all duration-200 select-none shrink-0 ${bCls}`;
-    dot.className = `w-2 h-2 rounded-full shrink-0 ${dCls}`;
-    txt.textContent = label;
+    const st = status || 'All Fund Values Updated';
+    const isPartial = st === 'Partial Fund NAV';
+    const isExited = st === 'Exited All';
+    badge.className = `group inline-flex items-center justify-center h-6 min-w-6 px-1.5 hover:px-2.5 active:px-2.5 rounded-full bg-bg border text-[10px] leading-none font-medium transition-all duration-200 select-none shrink-0 ${isPartial ? 'border-amber-500/40 text-amber-300' : (isExited ? 'border-rose-500/40 text-rose-300' : 'border-emerald-500/35 text-emerald-300')}`;
+    dot.className = `w-2 h-2 rounded-full shrink-0 ${isPartial ? 'bg-amber-400' : (isExited ? 'bg-rose-400' : 'bg-emerald-400')}`;
+    txt.textContent = st;
 }
 
 export function resizeChart() {
@@ -395,7 +384,7 @@ export async function loadChartData() {
     currentSummary = data.summary;
     currentZoomRange = Array.of(0, Math.max(0, currentSeries.length - 1));
     mfLog.debug('Chart', `Prepared ${currentSeries.length} points from ${(data.series || []).length} raw rows in ${(performance.now() - tAgg).toFixed(1)}ms (total ${(performance.now() - t0).toFixed(1)}ms)`);
-    updateChartStatusIndicator(data.summary);
+    updateChartStatusIndicator(data.summary.update_status);
     updateSummaryFromRange(0, currentSeries.length - 1);
 
     cachedActiveFunds = (data.available_funds || []).filter(f => f.is_active);
