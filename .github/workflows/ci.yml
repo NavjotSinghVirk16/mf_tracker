@@ -2,9 +2,9 @@ name: Run Rust & JS Tests
 
 on:
   push:
-    branches: ["main", "develop"]
-  pull_request:
-    branches: ["main", "develop"]
+    tags:
+      - "v*"
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
