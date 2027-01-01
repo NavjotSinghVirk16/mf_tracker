@@ -188,7 +188,19 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                             tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: raw_amt, counterpart_tx_date: None,
                         });
                     }
-                } else { skipped_duplicates += 1; }
+                } else {
+                    skipped_duplicates += 1;
+                    if r_stat == "pending_review"
+                        && let Ok(existing_id) = tx.query_row("SELECT id FROM transactions WHERE tx_fingerprint = ?1", params![fp], |r| r.get::<_, i64>(0))
+                        && tx.query_row("SELECT COUNT(*) FROM tx_review_snapshots WHERE tx_id = ?1", params![existing_id], |r| r.get::<_, i64>(0)).unwrap_or(0) <= 1
+                    {
+                        let cp_date = rev_fp.as_deref().and_then(|fp_link| tx.query_row("SELECT tx_date FROM transactions WHERE tx_fingerprint = ?1", params![fp_link], |r| r.get::<_, String>(0)).ok());
+                        pending_targets.push(crate::state::PendingReviewTarget {
+                            tx_id: existing_id, folio_no: fc.to_string(), isin: isin_up.clone(),
+                            tx_date: item.tx_date.trim().to_string(), units: item.units, gross_amount: raw_amt, counterpart_tx_date: cp_date,
+                        });
+                    }
+                }
             }
             let unit_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
             let _ = tx.execute(
