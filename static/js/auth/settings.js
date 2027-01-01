@@ -104,7 +104,14 @@ export async function loadAccountProfile() {
         apiFetch('/api/auth/profile'),
         apiFetch('/api/portfolio/stats'),
     ]);
-    if (!profRes.ok) return;
+    if (!profRes.ok) {
+        const aiMsg = document.getElementById('aiAssistantMsg');
+        if (aiMsg) {
+            aiMsg.className = 'text-xs text-red-400';
+            aiMsg.textContent = `Profile API error (HTTP ${profRes.status}) — rebuild release binary if recently updated.`;
+        }
+        return;
+    }
     const p = await profRes.json();
     const st = statsRes.ok ? await statsRes.json() : { total_folios: 0, total_transactions: 0, total_cas_imports: 0, folios: [] };
 
@@ -205,28 +212,41 @@ function syncAiAssistantCard(p) {
 }
 
 export async function handleSaveAiAssistant(e) {
-    e.preventDefault();
+    if (e?.preventDefault) e.preventDefault();
     const msg = document.getElementById('aiAssistantMsg');
-    if (msg) msg.textContent = 'Saving...';
-    const payload = {
-        display_name: document.getElementById('accDisplayName')?.value ?? state.user.display_name,
-        email: document.getElementById('accEmail')?.value ?? state.user.email,
-        gemini_api_key: document.getElementById('accGeminiKeyInput')?.value.trim() || null,
-        ai_features: {
-            isin_disambiguation: Boolean(document.getElementById('aiFeatIsinToggle')?.checked),
-            tx_reversal_review: Boolean(document.getElementById('aiFeatTxToggle')?.checked),
-            tax_harvest_insights: Boolean(document.getElementById('aiFeatTaxToggle')?.checked),
-        },
-    };
-    const res = await apiFetch('/api/auth/profile', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (res.ok) syncAiAssistantCard(data);
     if (msg) {
-        msg.className = res.ok ? 'text-xs text-emerald-400' : 'text-xs text-red-400';
-        msg.textContent = res.ok ? 'Gemini AI Assistant settings saved.' : (data.error || 'Failed saving AI settings');
+        msg.className = 'text-xs text-slate-300';
+        msg.textContent = 'Saving...';
     }
+    try {
+        const rawKey = (document.getElementById('accGeminiKeyInput')?.value || '').trim();
+        const payload = {
+            display_name: document.getElementById('accDisplayName')?.value ?? state.user.display_name ?? '',
+            email: document.getElementById('accEmail')?.value ?? state.user.email ?? '',
+            gemini_api_key: rawKey || null,
+            ai_features: {
+                isin_disambiguation: Boolean(document.getElementById('aiFeatIsinToggle')?.checked),
+                tx_reversal_review: Boolean(document.getElementById('aiFeatTxToggle')?.checked),
+                tax_harvest_insights: Boolean(document.getElementById('aiFeatTaxToggle')?.checked),
+            },
+        };
+        const res = await apiFetch('/api/auth/profile', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Failed saving AI settings (HTTP ${res.status})`);
+        syncAiAssistantCard(data);
+        if (msg) {
+            msg.className = 'text-xs text-emerald-400';
+            msg.textContent = 'Gemini AI Assistant settings saved.';
+        }
+    } catch (err) {
+        if (msg) {
+            msg.className = 'text-xs text-red-400';
+            msg.textContent = err?.message || 'Failed saving AI settings';
+        }
+    }
+    return false;
 }
 
 export async function clearUserGeminiKey() {

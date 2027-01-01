@@ -93,12 +93,12 @@
             <span id="aiAssistantStatusPill" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-border text-[11px] font-semibold">Not Configured</span>
         </div>
 
-        <form onsubmit="handleSaveAiAssistant(event)" class="space-y-3 text-xs">
+        <form onsubmit="handleSaveAiAssistant(event); return false;" class="space-y-3 text-xs">
             <div>
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <label class="text-slate-400">Personal Gemini API Key</label>
                     <div class="flex items-center gap-2.5">
-                        <a href="https:||||aistudio****google****com||apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] text-emerald-400 hover:underline">Get Free Key ↗</a>
+                        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] text-emerald-400 hover:underline">Get Free Key ↗</a>
                         <button type="button" onclick="togglePassVisibility('accGeminiKeyInput', this)" class="text-[11px] text-blue-400 hover:underline">Show</button>
                         <button type="button" id="btnClearGeminiKey" onclick="clearUserGeminiKey()" class="hidden text-[11px] text-rose-400 hover:underline">Clear Key</button>
                     </div>

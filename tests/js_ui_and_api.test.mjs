@@ -355,4 +355,37 @@ test('settings: #subtab-about exists in settings.html and loadAboutInfo renders 
     assert.ok(box.innerHTML.includes('v1.1.0-beta.1') && box.innerHTML.includes('Informational Use Only'));
 });
 
+test('settings: handleSaveAiAssistant saves personal key and updates status pill without reload', async () => {
+    const els = new Map([
+        ['accDisplayName', { value: 'Navjot' }],
+        ['accEmail', { value: 'n@t.com' }],
+        ['accGeminiKeyInput', { value: 'AIzaTestKey999', placeholder: '' }],
+        ['aiFeatIsinToggle', { checked: true }],
+        ['aiFeatTxToggle', { checked: false }],
+        ['aiFeatTaxToggle', { checked: false }],
+        ['aiAssistantStatusPill', { textContent: '', className: '' }],
+        ['btnClearGeminiKey', { classList: { toggle: () => {} } }],
+        ['aiAssistantMsg', { textContent: '', className: '' }],
+    ]);
+    globalThis.document = { getElementById: (id) => els.get(id) || null, querySelectorAll: () => [] };
+    globalThis.fetch = async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        assert.equal(body.gemini_api_key, 'AIzaTestKey999');
+        return {
+            ok: true, status: 200,
+            json: async () => ({
+                has_gemini_api_key: true,
+                ai_status: { source: 'user_key', server_fallback_available: false },
+                ai_features: body.ai_features,
+            }),
+        };
+    };
+    const { handleSaveAiAssistant } = await import('../static/js/auth/index.js');
+    let prevented = false;
+    await handleSaveAiAssistant({ preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(els.get('aiAssistantStatusPill').textContent, 'Personal Key Active');
+    assert.equal(els.get('accGeminiKeyInput').value, '');
+});
+
 test.after(() => process.exit(0));
