@@ -56,7 +56,7 @@
     "default": "",
     "deprecated_note": null,
     "description": "Optional server-wide Google AI Studio key used when personal user keys are absent.",
-    "doc_url": "https://google.com",
+    "doc_url": "https://aistudio.google.com/apikey",
     "env": "AI_GEMINI_API_KEY",
     "example": "AIzaSy...",
     "group": "primary",

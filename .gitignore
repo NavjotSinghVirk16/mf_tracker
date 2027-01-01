@@ -26,3 +26,4 @@ project_context.md
 .cargo/
 .vscode/
 cheatcodes/
+/local_docker/
