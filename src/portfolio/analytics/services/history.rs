@@ -56,8 +56,9 @@ pub fn calculate_portfolio_history(
             folio: m.folio.clone(), isin: m.isin.clone(), scheme_code: m.scheme_code, fund_name: m.fund_name.clone(),
             category: m.category.clone(), is_active, current_units: round4(clean_u), current_value: if is_active && lnav > 0.0 { round2(clean_u * lnav) } else { 0.0 },
         });
+        let recon_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
         if isin_filter.as_ref().is_none_or(|i| i.contains(&m.isin)) {
-            if m.has_ob || m.latest_cas_bal.is_some_and(|cb| (cb - m.total_units).abs() > 0.005) { has_partial_history = true; }
+            if m.has_ob || m.latest_cas_bal.is_some_and(|cb| (cb - m.total_units).abs() > recon_tol) { has_partial_history = true; }
             selected_keys.insert(key.clone());
         }
     }

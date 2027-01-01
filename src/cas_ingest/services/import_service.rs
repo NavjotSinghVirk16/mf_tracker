@@ -108,13 +108,14 @@ pub fn process_and_import_cams_pdf(
     let prev_day = chrono::NaiveDate::parse_from_str(&min_date, "%Y-%m-%d")
         .map(|d| (d - chrono::Duration::days(1)).format("%Y-%m-%d").to_string())
         .unwrap_or_else(|_| min_date.clone());
+    let tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
     for sm in &parsed_stmt.scheme_meta {
         let isin_up = sm.isin.trim().to_uppercase();
-        if !sm.pdf_math_ok || sm.open_units <= 0.001 { continue; }
+        if !sm.pdf_math_ok || sm.open_units <= tol { continue; }
         let (prior_u, prior_cost) =
             ledger_provider.get_prior_units_and_cost(portfolio_conn, &sm.folio_no, &isin_up, &min_date);
         let delta_u = sm.open_units - prior_u;
-        if delta_u > 0.005 {
+        if delta_u > tol {
             let meta = isin_cache.get(&isin_up).and_then(|o| o.as_ref());
             let cost = sm.pre_period_cost.map(|pc| (pc - prior_cost).max(0.0)).unwrap_or_else(|| delta_u * sm.first_tx_nav);
             let nav = if delta_u > 0.0 { cost / delta_u } else { sm.first_tx_nav };

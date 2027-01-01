@@ -110,11 +110,12 @@ pub fn calculate_capital_gains(
     let mut eligible = Vec::new();
     let mut tot_elig_ltcg = 0.0;
     let mut skipped_incomplete_funds: Vec<String> = Vec::new();
+    let recon_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
     for (_, q) in queues {
         let tot_u: f64 = q.lots.iter().map(|l| l.units).sum();
         if !matches!(q.category, Category::Equity) || tot_u <= cfg.active_units_epsilon { continue; }
         let has_missing_txs = q.lots.iter().any(|l| l.is_synthetic)
-            || q.latest_cas_bal.is_some_and(|cb| (cb - tot_u).abs() > 0.005);
+            || q.latest_cas_bal.is_some_and(|cb| (cb - tot_u).abs() > recon_tol);
         if has_missing_txs {
             skipped_incomplete_funds.push(q.fund_name.clone());
             continue;

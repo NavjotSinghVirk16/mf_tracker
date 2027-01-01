@@ -33,7 +33,7 @@ pub async fn generate_gemini_json(cfg: &AiAssistantConfig, api_key: &str, prompt
     if key.is_empty() {
         return Err("No Gemini API key available. Add your free key in Settings -> Profile or use Copy/Paste JSON.".into());
     }
-    let mut models = vec![if cfg.gemini_model.trim().is_empty() { "gemini-3.5-flash-lite".to_string() } else { cfg.gemini_model.trim().to_string() }];
+    let mut models = vec![if cfg.gemini_model.trim().is_empty() { AiAssistantConfig::default().gemini_model } else { cfg.gemini_model.trim().to_string() }];
     for m in &cfg.fallback_models {
         let t = m.trim();
         if !t.is_empty() && !models.iter().any(|x| x == t) { models.push(t.to_string()); }

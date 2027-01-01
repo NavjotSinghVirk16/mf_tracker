@@ -56,7 +56,7 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
         return Ok(Json(CasUploadResponse { requires_confirmation: true, mismatches, total_parsed: 0, inserted_count: 0, skipped_duplicates: 0, pending_review_count: 0, missing_history: Vec::new(), parse_warnings: Vec::new(), reconciliation_warnings: Vec::new() }));
     };
     let mut missing_history: Vec<MissingHistoryNotice> = rep.scheme_meta.iter()
-        .filter(|s| s.pdf_math_ok && s.open_units > 0.001)
+        .filter(|s| s.pdf_math_ok && s.open_units > tol)
         .map(|s| MissingHistoryNotice { folio_no: s.folio_no.clone(), isin: s.isin.clone(), fund_name: s.fund_name.clone(), statement_from: rep.statement_from.clone(), opening_units: s.open_units, is_gap_redemption: false })
         .collect();
     let mut true_warnings = Vec::new();

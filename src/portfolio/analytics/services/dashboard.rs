@@ -84,6 +84,7 @@ pub fn calculate_dashboard(
     }
 
     let eps = PortfolioConfig::load().active_units_epsilon;
+    let recon_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
     let val_date = latest_valuation_date.map_or(today, |d| d.max(today));
     let (mut active_funds, mut exited_funds) = (Vec::new(), Vec::new());
     let (mut tot_val, mut tot_inv, mut tot_unr, mut tot_real, mut tot_1d) = (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -92,7 +93,7 @@ pub fn calculate_dashboard(
     for (_, mut acc) in holdings_map {
         let raw_units: f64 = acc.fifo_lots.iter().map(|l| l.units).sum();
         let rem_cost: f64 = acc.fifo_lots.iter().map(|l| l.cost).sum();
-        let unrec_gap = acc.latest_cas_bal.is_some_and(|cb| (cb - raw_units).abs() > 0.005);
+        let unrec_gap = acc.latest_cas_bal.is_some_and(|cb| (cb - raw_units).abs() > recon_tol);
         let partial_note = if unrec_gap {
             Some("Missing intermediate CAS transactions. Import missing statements for exact cost, P&L & XIRR.".into())
         } else if acc.has_opening_baseline {

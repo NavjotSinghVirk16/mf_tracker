@@ -96,8 +96,9 @@ pub async fn generate_isin_ai_hints_handler(
     if groups.is_empty() {
         return Ok(Json(serde_json::json!({ "updated": 0, "message": "All pending ISINs already have Gemini hints." })));
     }
+    let chunk_size = crate::ai_assistant::config::AiAssistantConfig::load().isin_batch_chunk_size.max(1);
     let mut total_saved = 0usize;
-    for chunk in groups.chunks(60) {
+    for chunk in groups.chunks(chunk_size) {
         let prompt = crate::nav_sync::services::gemini_hints::build_gemini_isin_prompt(chunk);
         let raw_json = ai.generate_structured_json(&state, &admin.auth.user_id, &prompt).await
             .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;

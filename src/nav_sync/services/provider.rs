@@ -102,14 +102,7 @@ impl NavProvider for SqliteNavProvider {
     ) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String> {
         let conn = open_readonly_nav_db(&self.nav_db_path).map_err(|e| e.to_string())?;
         let mut linked_st = conn.prepare_cached("SELECT scheme_code FROM scheme_isin_links WHERE isin = ?1 AND status = 'confirmed' ORDER BY priority DESC, scheme_code ASC").map_err(|e| e.to_string())?;
-        let mut fallback_st = conn.prepare_cached(
-            "SELECT s.scheme_code, (SELECT MAX(nav_date) FROM nav_history WHERE scheme_code = s.scheme_code) AS max_d
-             FROM schemes s LEFT JOIN scheme_isin_links l ON l.isin = ?1 AND l.scheme_code = s.scheme_code
-             WHERE (s.isin_growth = ?1 OR s.isin_reinv = ?1) AND COALESCE(l.status, 'unlinked') != 'ignored'
-             ORDER BY CASE WHEN s.isin_growth = ?1 THEN 0 ELSE 1 END ASC,
-                      CASE s.status WHEN 'active' THEN 0 WHEN 'reactivated' THEN 1 ELSE 2 END ASC,
-                      max_d DESC, s.scheme_code DESC LIMIT 1"
-        ).map_err(|e| e.to_string())?;
+        let mut fallback_st = conn.prepare_cached(crate::nav_sync::repository::isin_links::DETERMINISTIC_ISIN_SCHEME_SQL).map_err(|e| e.to_string())?;
         let mut isin_codes: HashMap<String, Vec<i64>> = HashMap::new();
         for (raw, code_opt) in items {
             let clean = raw.trim().to_uppercase();

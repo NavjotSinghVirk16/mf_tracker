@@ -10,6 +10,8 @@ crate::define_module_config! {
         http_timeout_secs: u64 = 45 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Gemini HTTP Timeout", description: "Request timeout for Gemini API calls.", min: 5.0, max: 300.0, unit: "secs" },
         max_retries: u32 = 3 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Max Retry Attempts per Model", description: "Maximum retry attempts per Gemini model before falling back.", min: 1.0, max: 10.0 },
         retry_backoff_base_secs: u64 = 2 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Retry Backoff Base", description: "Base exponential backoff delay between retries.", min: 1.0, max: 60.0, unit: "secs" },
+        isin_batch_chunk_size: usize = 60 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Gemini ISIN Batch Chunk Size", description: "Maximum pending ISINs sent per Gemini API request.", min: 5.0, max: 200.0 },
+        copy_prompt_limit: usize = 25 => { kind: "int", categories: &["AI Assistant"], group: "advanced", tier: "advanced", hot_reload: true, env: None, label: "Manual Copy-Prompt ISIN Limit", description: "Maximum ISINs included when copying a manual Gemini prompt.", min: 5.0, max: 100.0 },
     }
 }
 

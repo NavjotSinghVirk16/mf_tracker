@@ -190,6 +190,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                     }
                 } else { skipped_duplicates += 1; }
             }
+            let unit_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
             let _ = tx.execute(
                 "DELETE FROM transactions WHERE tx_type = 'OPENING_BALANCE' AND EXISTS (
                     SELECT 1 FROM transactions t_prev WHERE t_prev.folio_id IN (SELECT f2.id FROM folios f2 WHERE f2.folio_no = (SELECT f1.folio_no FROM folios f1 WHERE f1.id = transactions.folio_id))
@@ -197,8 +198,8 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
                  ) AND ABS(COALESCE(balance_units, units) - COALESCE((
                     SELECT SUM(t2.units) FROM transactions t2 WHERE t2.folio_id IN (SELECT f2.id FROM folios f2 WHERE f2.folio_no = (SELECT f1.folio_no FROM folios f1 WHERE f1.id = transactions.folio_id))
                     AND t2.isin = transactions.isin AND t2.tx_type != 'OPENING_BALANCE' AND t2.tx_date <= transactions.tx_date
-                 ), 0.0)) <= 0.005",
-                [],
+                 ), 0.0)) <= ?1",
+                params![unit_tol],
             );
         }
         let win = crate::portfolio::config::PortfolioConfig::load().reversal_match_window_days.max(1);

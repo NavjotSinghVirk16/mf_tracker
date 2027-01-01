@@ -169,14 +169,15 @@ pub fn parse_casparser_json(raw_json: &str) -> Result<ParsedCasStatement, String
                 });
             }
 
+            let tol = cfg.reconciliation_tolerance.max(0.0);
             let slice = &transactions[scheme_start_idx..];
             let open_u = scheme.open.unwrap_or(0.0);
             let close_u = scheme.close.unwrap_or(0.0);
             let period_net: f64 = slice.iter().map(|t| t.units).sum();
             let close_ok = scheme
                 .close_calculated
-                .map_or(true, |cc| (cc - close_u).abs() <= 0.002);
-            let pdf_math_ok = close_ok && ((open_u + period_net) - close_u).abs() <= 0.002;
+                .map_or(true, |cc| (cc - close_u).abs() <= tol);
+            let pdf_math_ok = close_ok && ((open_u + period_net) - close_u).abs() <= tol;
             let period_buy_cost: f64 = slice
                 .iter()
                 .filter(|t| t.units > 0.0 && t.tx_type != "Reversal")
