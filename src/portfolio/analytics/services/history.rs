@@ -101,7 +101,7 @@ pub fn calculate_portfolio_history(
     }
 
     let ordered_keys: Vec<HKey> = selected_keys.into_iter().collect();
-    let mut states: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0); ordered_keys.len()];
+    let mut states: Vec<(f64, f64, f64, Option<NaiveDate>)> = vec![(0.0, 0.0, 0.0, None); ordered_keys.len()];
     let (mut xirr_cfs, mut warm_rate, mut prev_pnl, mut prev_val, mut daily_points) = (Vec::new(), 0.12_f64, None, None, Vec::new());
 
     for &day in &timeline {
@@ -110,9 +110,9 @@ pub fn calculate_portfolio_history(
             let st = &mut states[i];
             if let Some(agg) = tx_grid.get(key).and_then(|m| m.get(&day)) {
                 day_cf += agg.cashflow; st.0 += agg.units; if st.0.abs() < 1e-6 { st.0 = 0.0; }
-                st.1 += agg.cashflow; if let Some(n) = agg.tx_nav { st.2 = n; }
+                st.1 += agg.cashflow; if let Some(n) = agg.tx_nav { st.2 = n; st.3 = Some(day); }
             }
-            if let Some(&nv) = nav_histories.get(&key.isin).and_then(|h| h.get(&day)) { st.2 = nv; }
+            if let Some(&nv) = nav_histories.get(&key.isin).and_then(|h| h.get(&day)) { st.2 = nv; st.3 = Some(day); }
             if st.0 > eps { act_tot += 1; if st.2 > 0.0 { act_nav += 1; day_val += st.0 * st.2; } }
             day_cum_cf += st.1;
         }
@@ -143,17 +143,39 @@ pub fn calculate_portfolio_history(
     };
     if series.is_empty() { return Err("No chart data points available in the requested date range".into()); }
     let (first, last) = (&series[0], series.last().unwrap());
+    let nav_cfg = crate::nav_sync::config::NavSyncConfig::load();
+    let now_ist = chrono::Utc::now().with_timezone(&chrono_tz::Asia::Kolkata);
+    let cutoff_ist = chrono::NaiveTime::from_hms_opt(nav_cfg.night_ist_hour.min(23), nav_cfg.night_ist_minute.min(59), 0).unwrap_or_else(|| chrono::NaiveTime::from_hms_opt(23, 45, 0).unwrap());
+    let ist_fresh_target = if now_ist.time() >= cutoff_ist { now_ist.date_naive() } else { now_ist.date_naive() - chrono::Duration::days(1) };
+    let expected_date = end_date.min(ist_fresh_target);
+    let active_dates: Vec<Option<NaiveDate>> = states.iter().filter(|st| st.0 > eps).map(|st| st.3).collect();
+    let nav_active_total = active_dates.len();
+    let nav_fresh_count = active_dates.iter().filter(|d| d.is_some_and(|dt| dt >= expected_date)).count();
+    let max_fund_date = active_dates.iter().flatten().copied().max();
+    let all_same_date = max_fund_date.is_some() && active_dates.iter().all(|d| *d == max_fund_date);
+    let (nav_status_state, legacy_status, ref_date_opt) = if nav_active_total == 0 {
+        ("exited".to_string(), "Exited All".to_string(), None)
+    } else if max_fund_date.is_none() {
+        ("no_data".to_string(), "No NAV Data Available".to_string(), None)
+    } else if nav_fresh_count == nav_active_total {
+        ("up_to_date".to_string(), "All Fund Values Updated".to_string(), max_fund_date)
+    } else if nav_fresh_count > 0 {
+        ("partial_current".to_string(), "Partial Fund NAV".to_string(), max_fund_date)
+    } else if all_same_date {
+        ("holiday_uniform".to_string(), "All Fund Values Updated".to_string(), max_fund_date)
+    } else {
+        ("stale_uneven".to_string(), "Partial Fund NAV".to_string(), max_fund_date)
+    };
     let summary = PortfolioHistorySummary {
         start_date: first.date.clone(), end_date: last.date.clone(), total_points: series.len(), starting_value: first.current_value,
         ending_invested: last.invested_amount, ending_value: last.current_value, ending_profit_loss: last.profit_loss,
         ending_absolute_gain_pct: last.absolute_gain_pct, ending_xirr: last.xirr,
         max_daily_gain: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::max)),
         max_daily_loss: round2(series.iter().map(|p| p.daily_change).fold(0.0_f64, f64::min)),
-        is_nav_up_to_date: last.update_status == "All Fund Values Updated",
-        update_status: last.update_status.clone(),
-        has_partial_history,
-        has_ambiguous_txs: false,
-        default_hurdle_rate_pct: cfg.default_hurdle_rate_pct,
+        is_nav_up_to_date: matches!(nav_status_state.as_str(), "up_to_date" | "holiday_uniform"),
+        update_status: legacy_status, nav_status_state, nav_fresh_count, nav_active_total,
+        nav_reference_date: ref_date_opt.map(|d| crate::utils::market_date_to_iso(&d.format("%Y-%m-%d").to_string())),
+        has_partial_history, has_ambiguous_txs: false, default_hurdle_rate_pct: cfg.default_hurdle_rate_pct,
     };
     Ok(PortfolioHistoryResponse { applied_interval, summary, available_funds, series })
 }
