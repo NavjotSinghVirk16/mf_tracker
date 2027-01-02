@@ -19,7 +19,7 @@ pub struct UserProfile {
     pub user_id: String, pub display_name: String, pub email: String,
     pub role: String, pub live_updates_enabled: bool, pub hitl_reversal_level: String,
     pub short_horizon_return_mode: String, pub zoom_return_mode: String,
-    pub preferred_timezone: String,
+    pub sec_112a_buffer: f64, pub preferred_timezone: String,
     pub has_gemini_api_key: bool, pub ai_features: AiFeaturePrefs,
     pub zero_knowledge_mode: bool, pub allow_daily_cas_requests: bool,
     pub must_change_password: bool, pub password_change_reason: String,
@@ -87,6 +87,7 @@ pub fn ensure_user_profile_columns(conn: &Connection) -> Result<(), String> {
         ("hitl_reversal_level", "ALTER TABLE users ADD COLUMN hitl_reversal_level TEXT NOT NULL DEFAULT 'always';"),
         ("short_horizon_return_mode", "ALTER TABLE users ADD COLUMN short_horizon_return_mode TEXT NOT NULL DEFAULT 'simple_under_1y';"),
         ("zoom_return_mode", "ALTER TABLE users ADD COLUMN zoom_return_mode TEXT NOT NULL DEFAULT 'keep_portfolio_mode';"),
+        ("sec_112a_buffer", "ALTER TABLE users ADD COLUMN sec_112a_buffer REAL NOT NULL DEFAULT 0.0;"),
         ("preferred_timezone", "ALTER TABLE users ADD COLUMN preferred_timezone TEXT NOT NULL DEFAULT '';"),
         ("gemini_api_key", "ALTER TABLE users ADD COLUMN gemini_api_key TEXT NOT NULL DEFAULT '';"),
         ("ai_features_json", "ALTER TABLE users ADD COLUMN ai_features_json TEXT NOT NULL DEFAULT '{}';"),
@@ -132,7 +133,7 @@ pub fn compute_password_change_requirement(admin_forced: bool, pw_changed_at: &s
 
 pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile, String> {
     let clean_id = normalize_user_id(user_id)?;
-    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, short_horizon_return_mode, zoom_return_mode, preferred_timezone, gemini_api_key, ai_features_json, zero_knowledge_mode, allow_daily_cas_requests, must_change_password, password_changed_at, created_at, updated_at FROM users WHERE user_id = ?1", params![clean_id], |r| {
+    conn.query_row("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, short_horizon_return_mode, zoom_return_mode, preferred_timezone, gemini_api_key, ai_features_json, zero_knowledge_mode, allow_daily_cas_requests, must_change_password, password_changed_at, created_at, updated_at, sec_112a_buffer FROM users WHERE user_id = ?1", params![clean_id], |r| {
         let raw_key: String = r.get(9)?;
         let raw_ai: String = r.get(10)?;
         let zk_mode: bool = r.get::<_, i64>(11)? != 0;
@@ -141,13 +142,14 @@ pub fn get_user_profile(conn: &Connection, user_id: &str) -> Result<UserProfile,
         let pw_at: String = r.get(14)?;
         let raw_ca: String = r.get(15)?;
         let raw_ua: String = r.get(16)?;
+        let buf_val: f64 = r.get::<_, f64>(17).unwrap_or(0.0).max(0.0);
         let (must_change, reason) = compute_password_change_requirement(forced, &pw_at);
         let ai_features: AiFeaturePrefs = serde_json::from_str(&raw_ai).unwrap_or_default();
-        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, short_horizon_return_mode: r.get(6)?, zoom_return_mode: r.get(7)?, preferred_timezone: r.get(8)?, has_gemini_api_key: !raw_key.trim().is_empty(), ai_features, zero_knowledge_mode: zk_mode, allow_daily_cas_requests: allow_daily, must_change_password: must_change, password_change_reason: reason, created_at: crate::utils::utc_db_to_iso(&raw_ca), updated_at: crate::utils::utc_db_to_iso(&raw_ua) })
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, short_horizon_return_mode: r.get(6)?, zoom_return_mode: r.get(7)?, sec_112a_buffer: buf_val, preferred_timezone: r.get(8)?, has_gemini_api_key: !raw_key.trim().is_empty(), ai_features, zero_knowledge_mode: zk_mode, allow_daily_cas_requests: allow_daily, must_change_password: must_change, password_change_reason: reason, created_at: crate::utils::utc_db_to_iso(&raw_ca), updated_at: crate::utils::utc_db_to_iso(&raw_ua) })
     }).map_err(|e| format!("Failed loading user profile: {e}"))
 }
 
-pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str, live_updates: Option<bool>, hitl_level: Option<&str>, return_mode: Option<&str>, zoom_mode: Option<&str>, preferred_tz: Option<&str>, zero_knowledge: Option<bool>, new_gemini_key: Option<&str>, clear_gemini_key: bool, ai_features: Option<&AiFeaturePrefs>) -> Result<UserProfile, String> {
+pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str, email: &str, live_updates: Option<bool>, hitl_level: Option<&str>, return_mode: Option<&str>, zoom_mode: Option<&str>, preferred_tz: Option<&str>, zero_knowledge: Option<bool>, new_gemini_key: Option<&str>, clear_gemini_key: bool, ai_features: Option<&AiFeaturePrefs>, sec_112a_buffer: Option<f64>) -> Result<UserProfile, String> {
     let cfg = crate::auth::config::AuthModuleConfig::load();
     let clean_id = normalize_user_id(user_id)?;
     let (name_clean, email_clean) = (display_name.trim(), email.trim());
@@ -163,6 +165,7 @@ pub fn update_user_profile(conn: &Connection, user_id: &str, display_name: &str,
     let norm_tz = match preferred_tz { Some(v) => Some(normalize_preferred_timezone(v)?), None => None };
     let key_patch: Option<String> = if clear_gemini_key { Some(String::new()) } else { new_gemini_key.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string) };
     let ai_json_patch: Option<String> = ai_features.and_then(|f| serde_json::to_string(f).ok());
-    conn.execute("UPDATE users SET display_name = ?1, email = ?2, live_updates_enabled = COALESCE(?3, live_updates_enabled), hitl_reversal_level = COALESCE(?4, hitl_reversal_level), short_horizon_return_mode = COALESCE(?5, short_horizon_return_mode), zoom_return_mode = COALESCE(?6, zoom_return_mode), preferred_timezone = COALESCE(?7, preferred_timezone), zero_knowledge_mode = COALESCE(?8, zero_knowledge_mode), portfolio_key_hex = CASE WHEN COALESCE(?8, zero_knowledge_mode) = 1 THEN '' ELSE portfolio_key_hex END, gemini_api_key = COALESCE(?9, gemini_api_key), ai_features_json = COALESCE(?10, ai_features_json), updated_at = datetime('now') WHERE user_id = ?11", params![name_clean, email_clean, live_updates.map(|b| b as i64), norm_hitl, norm_ret, norm_zoom, norm_tz, zero_knowledge.map(|b| b as i64), key_patch, ai_json_patch, clean_id]).map_err(|e| e.to_string())?;
+    let clean_buf = sec_112a_buffer.filter(|v| v.is_finite()).map(|v| v.max(0.0));
+    conn.execute("UPDATE users SET display_name = ?1, email = ?2, live_updates_enabled = COALESCE(?3, live_updates_enabled), hitl_reversal_level = COALESCE(?4, hitl_reversal_level), short_horizon_return_mode = COALESCE(?5, short_horizon_return_mode), zoom_return_mode = COALESCE(?6, zoom_return_mode), preferred_timezone = COALESCE(?7, preferred_timezone), zero_knowledge_mode = COALESCE(?8, zero_knowledge_mode), portfolio_key_hex = CASE WHEN COALESCE(?8, zero_knowledge_mode) = 1 THEN '' ELSE portfolio_key_hex END, gemini_api_key = COALESCE(?9, gemini_api_key), ai_features_json = COALESCE(?10, ai_features_json), sec_112a_buffer = COALESCE(?11, sec_112a_buffer), updated_at = datetime('now') WHERE user_id = ?12", params![name_clean, email_clean, live_updates.map(|b| b as i64), norm_hitl, norm_ret, norm_zoom, norm_tz, zero_knowledge.map(|b| b as i64), key_patch, ai_json_patch, clean_buf, clean_id]).map_err(|e| e.to_string())?;
     get_user_profile(conn, &clean_id)
 }

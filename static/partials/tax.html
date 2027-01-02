@@ -4,12 +4,17 @@
             <h2 class="text-sm sm:text-base font-bold leading-tight">Tax &amp; Capital Gains</h2>
             <p class="text-[11px] text-slate-400">Section 112A LTCG harvesting &amp; FIFO realised ledger</p>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
             <select id="taxFySelect" onchange="loadCapitalGains()" style="color-scheme: dark;"
                 class="px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500"></select>
             <input id="taxLimitInput" type="number" step="5000" onchange="loadCapitalGains()"
                 class="w-24 sm:w-28 px-2.5 py-1.5 rounded-xl bg-bg border border-border text-xs text-right text-slate-100 focus:outline-none focus:border-blue-500"
-                title="Annual LTCG Exemption Limit (INR)" />
+                title="Annual Sec 112A LTCG Exemption Limit (INR)" />
+            <div class="inline-flex items-center gap-1 bg-bg border border-border rounded-xl px-2 py-1 text-xs" title="Optional Safety Buffer subtracted from limit (0 = use full limit)">
+                <span class="text-[10px] text-slate-400">Buffer:</span>
+                <input id="taxBufferInput" type="number" min="0" step="500" onchange="onTaxBufferChange(this.value)"
+                    class="w-16 bg-transparent text-right text-xs text-slate-100 focus:outline-none" />
+            </div>
         </div>
     </div>
 
@@ -98,6 +103,7 @@
 
     <div id="taxPane-harvest" class="space-y-2.5">
         <div id="harvestCandidates" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+        <div id="blockedLossTranchesBox" class="hidden space-y-2 pt-1"></div>
         <details class="pt-1 text-[11px] text-slate-400">
             <summary class="cursor-pointer hover:text-slate-200 select-none">Tax Harvesting Rules &amp; Notes</summary>
             <ul id="harvestNotesList" class="mt-2 space-y-1 pl-4 list-disc text-slate-400"></ul>

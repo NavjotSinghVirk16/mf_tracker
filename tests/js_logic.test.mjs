@@ -152,8 +152,10 @@ test('pingpong-scroll: alternate bounce & reset jump-back behavior', async () =>
 
     const altEl = makeMockEl('alternate', 300, 100);
     const resetEl = makeMockEl('reset', 300, 100);
+    const wiggleEl = makeMockEl('wiggle', 300, 100);
     const { scanPingPongElements } = await import('../static/js/core/index.js');
-    scanPingPongElements({ querySelectorAll: () => [altEl, resetEl] });
+    scanPingPongElements({ querySelectorAll: () => [altEl, resetEl, wiggleEl] });
+    assert.equal(wiggleEl.scrollLeft, 0);
 
     const pump = (stepMs, count) => {
         for (let i = 0; i < count; i++) {

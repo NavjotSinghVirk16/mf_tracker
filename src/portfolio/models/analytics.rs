@@ -126,16 +126,32 @@ pub struct TaxHarvestCandidate {
 
 /// Complete Indian Equity LTCG Tax-Harvesting Analysis for the current Financial Year.
 #[derive(Serialize, Debug, Clone)]
+pub struct BlockedLossTranche {
+    pub folio: String,
+    pub isin: String,
+    pub fund_name: String,
+    pub purchase_date: String,
+    pub holding_days: i64,
+    pub underwater_units: f64,
+    pub estimated_loss: f64,
+    pub unlocked_ltcg_gain: f64,
+    pub net_harvestable_gain: f64,
+    pub is_opted_in: bool,
+}
+
+#[derive(Serialize, Debug, Clone)]
 pub struct TaxHarvestingSummary {
     pub current_fy: String,                        // e.g., "2026-27"
     pub annual_ltcg_exemption_limit: f64, // Default Rs. 1,25,000 (Sec 112A) or custom limit
+    pub safety_buffer: f64,               // Optional user headroom buffer (default Rs. 0)
     pub already_realised_equity_ltcg_this_fy: f64, // Equity LTCG already booked in `current_fy`
-    pub remaining_exemption_headroom: f64, // max(0.0, limit - already_realised_equity_ltcg_this_fy)
+    pub remaining_exemption_headroom: f64, // max(0.0, limit - buffer - already_realised_equity_ltcg_this_fy)
     pub total_eligible_unrealised_ltcg: f64, // Total FIFO-safe unrealised Equity LTCG currently harvestable
     pub recommended_harvest_gain: f64, // Gain harvested by `candidates` (capped at remaining_exemption_headroom)
     pub recommended_redemption_amount: f64, // Total redemption value across `candidates`
     pub unused_headroom_after_harvest: f64, // Remaining exemption left after executing all `candidates`
     pub candidates: Vec<TaxHarvestCandidate>,
+    pub blocked_loss_tranches: Vec<BlockedLossTranche>,
     pub notes: Vec<String>,
     pub has_partial_history: bool,
     pub partial_history_note: Option<String>,

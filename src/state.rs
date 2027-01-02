@@ -108,6 +108,7 @@ pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
     fn get_user_hitl_level(&self, _user_id: &str) -> String { "always".to_string() }
     fn get_user_return_modes(&self, _user_id: &str) -> (String, String) { ("simple_under_1y".into(), "keep_portfolio_mode".into()) }
+    fn get_user_sec_112a_buffer(&self, _user_id: &str) -> f64 { crate::portfolio::config::PortfolioConfig::load().default_sec_112a_buffer.max(0.0) }
     fn get_user_gemini_key(&self, _user_id: &str) -> Option<String> { None }
     fn can_request_daily_cas(&self, _user_id: &str) -> bool { false }
     fn is_zero_knowledge_user(&self, _user_id: &str) -> bool { false }

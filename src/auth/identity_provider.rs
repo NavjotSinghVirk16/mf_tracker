@@ -35,6 +35,13 @@ impl IdentityProvider for SqliteIdentityProvider {
             .unwrap_or_else(|| ("simple_under_1y".into(), "keep_portfolio_mode".into()))
     }
 
+    fn get_user_sec_112a_buffer(&self, user_id: &str) -> f64 {
+        self.auth_db.lock().ok()
+            .and_then(|c| get_user_profile(&c, user_id).ok())
+            .map(|p| p.sec_112a_buffer.max(0.0))
+            .unwrap_or(0.0)
+    }
+
     fn get_user_gemini_key(&self, user_id: &str) -> Option<String> {
         let c = self.auth_db.lock().ok()?;
         crate::auth::users::repository::users::get_user_gemini_api_key(&c, user_id)

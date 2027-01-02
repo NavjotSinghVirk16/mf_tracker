@@ -102,7 +102,7 @@ function renderLotTable(items, showFundCol) {
         if (metric === 'days') return dir * (a.holding_days - b.holding_days);
         return dir * a.sale_date.localeCompare(b.sale_date);
     });
-    return `<div data-pingpong="reset" onclick="event.stopPropagation()" class="w-full max-w-full overflow-x-auto no-scrollbar cursor-default">
+    return `<div data-pingpong="wiggle" onclick="event.stopPropagation()" class="w-full max-w-full overflow-x-auto no-scrollbar cursor-default">
         <table class="w-full text-left text-[11px] whitespace-nowrap">
             <thead class="text-slate-400 border-b border-border/60">
                 <tr>${showFundCol ? '<th class="py-1 pr-2">Fund / Folio</th>' : ''}<th class="py-1 pr-2">Buy → Sell</th><th class="py-1 px-1.5">Term</th><th class="py-1 px-1.5">Units</th><th class="py-1 px-1.5 text-right">Total Cost</th><th class="py-1 px-1.5 text-right">Sale Value</th><th class="py-1 pl-1.5 text-right">Booked P&amp;L</th></tr>

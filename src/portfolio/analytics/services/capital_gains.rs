@@ -1,5 +1,5 @@
 use super::{fifo::*, nav_lookup::NavSnapshot};
-use crate::portfolio::{config::PortfolioConfig, models::analytics::{CapitalGainLot, CapitalGainsResponse, CapitalGainsSummary, Category, GainTerm, TaxHarvestCandidate, TaxHarvestingSummary}};
+use crate::portfolio::{config::PortfolioConfig, models::analytics::{BlockedLossTranche, CapitalGainLot, CapitalGainsResponse, CapitalGainsSummary, Category, GainTerm, TaxHarvestCandidate, TaxHarvestingSummary}};
 use crate::utils::{round2, round4};
 use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -47,9 +47,23 @@ pub fn calculate_capital_gains(
     fy_filter: Option<&str>,
     custom_exemption_limit: Option<f64>,
 ) -> CapitalGainsResponse {
+    calculate_capital_gains_with_options(transactions, nav_by_code, nav_by_isin, fy_filter, custom_exemption_limit, None, &[])
+}
+
+pub fn calculate_capital_gains_with_options(
+    transactions: &[PortfolioTxRow],
+    nav_by_code: &HashMap<i64, NavSnapshot>,
+    nav_by_isin: &HashMap<String, NavSnapshot>,
+    fy_filter: Option<&str>,
+    custom_exemption_limit: Option<f64>,
+    custom_buffer: Option<f64>,
+    include_loss_folios: &[String],
+) -> CapitalGainsResponse {
     let cfg = PortfolioConfig::load();
     let normalized_fy = fy_filter.map(|s| s.trim().trim_start_matches("FY").trim_start_matches("fy").trim().to_string()).filter(|s| !s.is_empty());
     let annual_limit = custom_exemption_limit.filter(|v| *v > 0.0).unwrap_or(cfg.default_sec_112a_limit);
+    let safety_buffer = custom_buffer.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(cfg.default_sec_112a_buffer.max(0.0));
+    let opt_in_set: BTreeSet<String> = include_loss_folios.iter().map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty()).collect();
 
     let mut queues: HashMap<(String, String), ActiveQueueMeta> = HashMap::new();
     let mut all_lots: Vec<CapitalGainLot> = Vec::new();
@@ -105,9 +119,15 @@ pub fn calculate_capital_gains(
     let current_fy = indian_financial_year(today);
     fy_set.insert(current_fy.clone());
     let realised_eq_ltcg: f64 = all_lots.iter().filter(|l| l.financial_year == current_fy && matches!(l.category, Category::Equity) && l.gain_term == GainTerm::LTCG).map(|l| l.capital_gain).sum();
-    let remaining_headroom = (annual_limit - realised_eq_ltcg).max(0.0);
+    let remaining_headroom = (annual_limit - safety_buffer - realised_eq_ltcg).max(0.0);
 
-    let mut eligible = Vec::new();
+    #[derive(Clone)]
+    struct HarvestLotSpec {
+        folio: String, isin: String, fund_name: String, pd: NaiveDate, elig_since: NaiveDate,
+        units: f64, pnav: f64, lnav: f64, cpu: f64, gpu: f64, lg: f64,
+    }
+    let mut bundles: Vec<(NaiveDate, String, Vec<HarvestLotSpec>)> = Vec::new();
+    let mut blocked_loss_tranches: Vec<BlockedLossTranche> = Vec::new();
     let mut tot_elig_ltcg = 0.0;
     let mut skipped_incomplete_funds: Vec<String> = Vec::new();
     let recon_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
@@ -122,36 +142,99 @@ pub fn calculate_capital_gains(
         }
         let latest_nav = q.scheme_code.and_then(|c| nav_by_code.get(&c).map(|s| s.latest_nav)).or_else(|| nav_by_isin.get(&q.isin).map(|s| s.latest_nav)).unwrap_or(q.last_tx_nav);
         if latest_nav <= 0.0 { continue; }
+        let pair_key = format!("{}|{}", q.folio.trim().to_uppercase(), q.isin.trim().to_uppercase());
+        let is_opted_in = opt_in_set.contains(&pair_key);
+        let mut ltcg_prefix: Vec<HarvestLotSpec> = Vec::new();
         for lot in &q.lots {
             let cutoff = add_calendar_months(lot.purchase_date, cfg.equity_ltcg_months);
             if today <= cutoff { break; }
             let cpu = if lot.units > 0.0 { lot.cost / lot.units } else { lot.purchase_nav };
             let gpu = latest_nav - cpu;
-            let lg = lot.units * gpu;
-            if gpu > 0.0001 && lg > 1.0 {
-                tot_elig_ltcg += lg;
-                eligible.push((q.folio.clone(), q.isin.clone(), q.fund_name.clone(), lot.purchase_date, cutoff + chrono::Duration::days(1), lot.units, lot.purchase_nav, latest_nav, cpu, gpu, lg));
+            ltcg_prefix.push(HarvestLotSpec {
+                folio: q.folio.clone(), isin: q.isin.clone(), fund_name: q.fund_name.clone(),
+                pd: lot.purchase_date, elig_since: cutoff + chrono::Duration::days(1),
+                units: lot.units, pnav: lot.purchase_nav, lnav: latest_nav, cpu, gpu, lg: lot.units * gpu,
+            });
+        }
+        if let Some(first_loss_idx) = ltcg_prefix.iter().position(|x| x.gpu <= 0.0) {
+            let mut loss_u = 0.0;
+            let mut loss_amt = 0.0;
+            let mut unlocked_gain = 0.0;
+            for x in &ltcg_prefix[first_loss_idx..] {
+                if x.lg < 0.0 { loss_u += x.units; loss_amt += -x.lg; }
+                else if x.lg > 1.0 { unlocked_gain += x.lg; }
+            }
+            if unlocked_gain > 1.0 {
+                let first_loss = &ltcg_prefix[first_loss_idx];
+                blocked_loss_tranches.push(BlockedLossTranche {
+                    folio: q.folio.clone(), isin: q.isin.clone(), fund_name: q.fund_name.clone(),
+                    purchase_date: first_loss.pd.format("%Y-%m-%d").to_string(),
+                    holding_days: (today - first_loss.pd).num_days(),
+                    underwater_units: round4(loss_u), estimated_loss: round2(loss_amt),
+                    unlocked_ltcg_gain: round2(unlocked_gain),
+                    net_harvestable_gain: round2(unlocked_gain - loss_amt),
+                    is_opted_in,
+                });
+            }
+            if !is_opted_in {
+                ltcg_prefix.truncate(first_loss_idx);
+            } else if unlocked_gain - loss_amt <= 1.0 {
+                ltcg_prefix.clear();
+            }
+        }
+        let active_lots: Vec<HarvestLotSpec> = ltcg_prefix.into_iter().filter(|x| x.lg < -0.01 || x.lg > 1.0).collect();
+        if !active_lots.is_empty() {
+            let net_bundle_gain: f64 = active_lots.iter().map(|x| x.lg).sum();
+            if net_bundle_gain > 1.0 {
+                tot_elig_ltcg += net_bundle_gain;
+                bundles.push((active_lots[0].pd, q.folio.clone(), active_lots));
             }
         }
     }
-    eligible.sort_by(|a, b| a.3.cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
+    bundles.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    blocked_loss_tranches.sort_by(|a, b| b.net_harvestable_gain.partial_cmp(&a.net_harvestable_gain).unwrap_or(std::cmp::Ordering::Equal));
 
     let (mut headroom_left, mut candidates, mut rec_gain, mut rec_redeem) = (remaining_headroom, Vec::new(), 0.0, 0.0);
-    for (folio, isin, fund_name, pd, elig_since, units, pnav, lnav, cpu, gpu, lg) in eligible {
+    for (_, _, b_lots) in bundles {
         if headroom_left <= 1.0 { break; }
-        let (ru, partial) = if lg <= headroom_left { (units, false) } else { ((headroom_left / gpu).min(units), true) };
-        if ru <= 0.0001 { continue; }
-        let (cb, rv, gh) = (ru * cpu, ru * lnav, ru * gpu);
-        headroom_left = (headroom_left - gh).max(0.0); rec_gain += gh; rec_redeem += rv;
-        candidates.push(TaxHarvestCandidate {
-            folio, isin, fund_name, purchase_date: pd.format("%Y-%m-%d").to_string(), ltcg_eligible_since: elig_since.format("%Y-%m-%d").to_string(),
-            holding_days: (today - pd).num_days(), total_lot_units: round4(units), suggested_redeem_units: round4(ru), is_partial_lot: partial,
-            purchase_nav: round4(pnav), latest_nav: round4(lnav), cost_basis_of_suggested: round2(cb), redemption_value_of_suggested: round2(rv), estimated_ltcg_harvested: round2(gh),
-        });
+        let loss_sum: f64 = b_lots.iter().filter(|x| x.lg < 0.0).map(|x| -x.lg).sum();
+        let gain_sum: f64 = b_lots.iter().filter(|x| x.lg > 0.0).map(|x| x.lg).sum();
+        if gain_sum - loss_sum <= 1.0 { continue; }
+        let mut gain_budget = (headroom_left + loss_sum).min(gain_sum);
+        if gain_budget <= loss_sum + 1.0 { continue; }
+        for lot in b_lots {
+            let (ru, partial) = if lot.lg <= 0.0 {
+                (lot.units, false)
+            } else if gain_budget <= 1.0 {
+                break;
+            } else if lot.lg <= gain_budget {
+                gain_budget -= lot.lg;
+                (lot.units, false)
+            } else {
+                let u = (gain_budget / lot.gpu).min(lot.units);
+                gain_budget = 0.0;
+                (u, true)
+            };
+            if ru <= 0.0001 { continue; }
+            let (cb, rv, gh) = (ru * lot.cpu, ru * lot.lnav, ru * lot.gpu);
+            headroom_left = (headroom_left - gh).max(0.0);
+            rec_gain += gh;
+            rec_redeem += rv;
+            candidates.push(TaxHarvestCandidate {
+                folio: lot.folio, isin: lot.isin, fund_name: lot.fund_name,
+                purchase_date: lot.pd.format("%Y-%m-%d").to_string(),
+                ltcg_eligible_since: lot.elig_since.format("%Y-%m-%d").to_string(),
+                holding_days: (today - lot.pd).num_days(),
+                total_lot_units: round4(lot.units), suggested_redeem_units: round4(ru), is_partial_lot: partial,
+                purchase_nav: round4(lot.pnav), latest_nav: round4(lot.lnav),
+                cost_basis_of_suggested: round2(cb), redemption_value_of_suggested: round2(rv),
+                estimated_ltcg_harvested: round2(gh),
+            });
+        }
     }
     let notes = vec![
-        format!("Statutory Section 112A Equity LTCG exemption limit is ₹1,25,000/FY (configured limit: ₹{annual_limit:.2})."),
-        "FIFO Safeguard: Only tranches held > 12 months at the front of each folio's FIFO queue are suggested; scanning stops before any <= 12-month STCG lot.".into(),
+        format!("Statutory Section 112A Equity LTCG exemption limit is ₹1,25,000/FY (configured limit: ₹{annual_limit:.2}, safety buffer: ₹{safety_buffer:.2}). Only the incremental amount exceeding ₹1,25,000 is taxed at 12.5% + cess."),
+        "FIFO Safeguard: By default, scanning stops before any underwater/loss-making tranche or <= 12-month STCG lot. Opt in below to clear an underwater LTCG tranche and unlock profitable LTCG lots behind it.".into(),
         "Reinvestment Note: In Indian mutual funds, you can immediately reinvest harvested proceeds on the same/next day (there is no wash-sale disallowance rule on LTCG harvesting in India).".into(),
     ];
     let has_partial_history = !skipped_incomplete_funds.is_empty();
@@ -159,10 +242,11 @@ pub fn calculate_capital_gains(
         "Tax-harvesting suggestions are unavailable due to incomplete transaction history. Upload a CAS covering your full investment period to unlock your harvest plan.".into()
     });
     let tax_harvesting = TaxHarvestingSummary {
-        current_fy, annual_ltcg_exemption_limit: round2(annual_limit), already_realised_equity_ltcg_this_fy: round2(realised_eq_ltcg),
+        current_fy, annual_ltcg_exemption_limit: round2(annual_limit), safety_buffer: round2(safety_buffer),
+        already_realised_equity_ltcg_this_fy: round2(realised_eq_ltcg),
         remaining_exemption_headroom: round2(remaining_headroom), total_eligible_unrealised_ltcg: round2(tot_elig_ltcg),
         recommended_harvest_gain: round2(rec_gain), recommended_redemption_amount: round2(rec_redeem),
-        unused_headroom_after_harvest: round2(headroom_left), candidates, notes,
+        unused_headroom_after_harvest: round2(headroom_left), candidates, blocked_loss_tranches, notes,
         has_partial_history, partial_history_note,
     };
 

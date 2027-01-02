@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     hitl_reversal_level TEXT NOT NULL DEFAULT 'always',
     short_horizon_return_mode TEXT NOT NULL DEFAULT 'simple_under_1y',
     zoom_return_mode TEXT NOT NULL DEFAULT 'keep_portfolio_mode',
+    sec_112a_buffer REAL NOT NULL DEFAULT 0.0,
     preferred_timezone TEXT NOT NULL DEFAULT '',
     gemini_api_key     TEXT NOT NULL DEFAULT '',
     ai_features_json   TEXT NOT NULL DEFAULT '{}',

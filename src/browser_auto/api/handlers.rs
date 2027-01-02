@@ -4,12 +4,13 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct BrowserStatusDto { pub enabled: bool, pub mode: String, pub request_ist_hour: u32, pub request_ist_minute: u32, pub server_tz: String, pub min_from_date: String }
+pub struct BrowserStatusDto { pub enabled: bool, pub mode: String, pub request_ist_hour: u32, pub request_ist_minute: u32, pub server_tz: String, pub min_from_date: String, pub post_request_retry_delays_secs: Vec<u64> }
 
 pub async fn browser_status_handler(_auth: AuthenticatedUser) -> Result<Json<BrowserStatusDto>, (StatusCode, String)> {
     let cfg = BrowserAutoConfig::load();
+    let delays = cfg.effective_post_request_delays();
     let server_tz = crate::utils::configured_tz().name().to_string();
-    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute, server_tz, min_from_date: cfg.min_from_date }))
+    Ok(Json(BrowserStatusDto { enabled: cfg.is_enabled(), mode: cfg.mode, request_ist_hour: cfg.request_ist_hour, request_ist_minute: cfg.request_ist_minute, server_tz, min_from_date: cfg.min_from_date, post_request_retry_delays_secs: delays }))
 }
 
 pub async fn get_schedule_handler(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {

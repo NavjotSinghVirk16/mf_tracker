@@ -67,6 +67,25 @@ fn test_capital_gains_sec_111a_112a_50aa_and_harvest_fifo_safeguard() {
     assert_eq!(cg.tax_harvesting.candidates.len(), 2);
     let harvest_f3 = cg.tax_harvesting.candidates.iter().find(|c| c.folio == "F3").unwrap();
     assert!((harvest_f3.suggested_redeem_units - 50.0).abs() < 1e-4);
+
+    // Underwater front LTCG lot blocks profitable LTCG lot behind it until user opts in
+    let loss_block_txs = vec![
+        make_tx("F9", "INF999999999", "Loss Block Fund", "Equity", "2022-01-01", "Purchase", "Underwater Lot", 10.0, 250.0, 2500.0, 0.0, 0.0, 2500.0),
+        make_tx("F9", "INF999999999", "Loss Block Fund", "Equity", "2023-01-01", "Purchase", "Profitable Lot", 50.0, 100.0, 5000.0, 0.0, 0.0, 5000.0),
+    ];
+    let mut b_nav = HashMap::new();
+    b_nav.insert("INF999999999".into(), NavSnapshot { latest_nav: 200.0, prev_nav: 199.0, latest_nav_date: Some("2026-12-20".into()) });
+    let cg_blocked = mf_tracker::portfolio::calculate_capital_gains_with_options(&loss_block_txs, &HashMap::new(), &b_nav, None, Some(125_000.0), Some(1000.0), &[]);
+    assert!(cg_blocked.tax_harvesting.candidates.is_empty(), "Must stop before underwater front tranche by default");
+    assert_eq!(cg_blocked.tax_harvesting.blocked_loss_tranches.len(), 1);
+    assert_eq!(cg_blocked.tax_harvesting.blocked_loss_tranches[0].estimated_loss, 500.0);
+    assert_eq!(cg_blocked.tax_harvesting.blocked_loss_tranches[0].unlocked_ltcg_gain, 5000.0);
+    assert_eq!(cg_blocked.tax_harvesting.blocked_loss_tranches[0].net_harvestable_gain, 4500.0);
+    assert_eq!(cg_blocked.tax_harvesting.remaining_exemption_headroom, 124_000.0);
+
+    let cg_opted = mf_tracker::portfolio::calculate_capital_gains_with_options(&loss_block_txs, &HashMap::new(), &b_nav, None, Some(125_000.0), Some(0.0), &["F9|INF999999999".into()]);
+    assert_eq!(cg_opted.tax_harvesting.candidates.len(), 2, "Opt-in must include underwater front lot + profitable lot");
+    assert_eq!(cg_opted.tax_harvesting.recommended_harvest_gain, 4500.0);
 }
 
 #[test]

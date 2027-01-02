@@ -216,7 +216,7 @@ export function renderCasImportHistory() {
         listEl.innerHTML = `<div class="rounded-xl bg-bg border border-border p-4 text-center text-slate-500">${msg}</div>`;
         return;
     }
-    listEl.innerHTML = `<div data-pingpong="reset" class="w-full max-w-full overflow-x-auto no-scrollbar border border-border rounded-xl">
+    listEl.innerHTML = `<div data-pingpong="wiggle" class="w-full max-w-full overflow-x-auto no-scrollbar border border-border rounded-xl">
         <table class="w-full text-left text-xs whitespace-nowrap">
             <thead class="bg-bg text-slate-400 border-b border-border">
                 <tr>

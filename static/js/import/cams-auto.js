@@ -1,4 +1,4 @@
-import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal, localTodayIso, state, syncDatePickerBounds } from '../core/index.js';
+import { apiFetch, escHtml, formatUtcToLocal, formatServerWallClockToLocal, localTodayIso, showAppToast, state, syncDatePickerBounds } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 import { loadCasImportHistory } from './import.js';
 import { setButtonBusy, showBoxSpinner } from '../core/index.js';
@@ -12,6 +12,7 @@ let minReqIntervalDays = 7;
 let lastNonZeroReqDays = 7;
 let rememberedAutoGenOn = false;
 let imapDrawerExpanded = false;
+let postRequestRetryDelays = Array.of(300, 180, 420);
 
 function isImapReady() {
     const email = (document.getElementById('camsImapUser')?.value || '').trim();
@@ -221,6 +222,9 @@ export async function loadCamsAutoSettings() {
 
     const autoAllowed = Boolean(d.server_auto_enabled);
     portalBackendAvailable = Boolean(browserSt.enabled);
+    if (Array.isArray(browserSt.post_request_retry_delays_secs) && browserSt.post_request_retry_delays_secs.length) {
+        postRequestRetryDelays = browserSt.post_request_retry_delays_secs;
+    }
     if (browserSt.min_from_date) state.uiConfig = { ...state.uiConfig, min_from_date: browserSt.min_from_date };
     const reqEnabled = portalBackendAvailable;
     syncDatePickerBounds();
@@ -349,6 +353,18 @@ export async function handleSaveCamsAuto(e) {
     } finally { setButtonBusy(btn, false, '', 'Save Settings'); }
 }
 
+export async function autoSaveCamsSection1() {
+    const email = (document.getElementById('camsImapUser')?.value || '').trim();
+    if (!email) return;
+    try {
+        await persistCamsSettingsFromForm();
+        showAppToast('CAMS sync settings saved.', 'success');
+        await loadCamsAutoSettings();
+    } catch (err) {
+        showAppToast(err?.message || 'Failed saving CAMS settings', 'warn');
+    }
+}
+
 export async function triggerCamsInboxSyncNow(btnId = 'btnSyncCamsNow', idleLabel = 'Sync Inbox Now') {
     const box = document.getElementById('camsAutoStatusBox');
     const isSaveFlow = btnId === 'btnSaveImapAndSync';
@@ -361,8 +377,10 @@ export async function triggerCamsInboxSyncNow(btnId = 'btnSyncCamsNow', idleLabe
         return;
     }
     const btn = document.getElementById(btnId) || document.getElementById('btnSyncCamsNow');
+    const otherBtn = document.getElementById(isSaveFlow ? 'btnSyncCamsNow' : 'btnSaveImapAndSync');
     const busyLabel = isSaveFlow ? 'Saving IMAP & Scanning...' : 'Scanning Inbox...';
     setButtonBusy(btn, true, busyLabel, idleLabel);
+    if (otherBtn) { otherBtn.disabled = true; otherBtn.classList.add('opacity-60', 'cursor-not-allowed'); }
     showBoxSpinner(box, isSaveFlow ? 'Saving IMAP settings and scanning inbox for CAMS CAS PDFs...' : 'Scanning IMAP inbox for CAMS CAS PDFs...');
     try {
         if (isSaveFlow) {
@@ -390,7 +408,10 @@ export async function triggerCamsInboxSyncNow(btnId = 'btnSyncCamsNow', idleLabe
         box.className = 'rounded-xl p-2.5 text-xs border bg-red-950/40 border-red-700/50 text-red-300';
         box.textContent = err.message;
         box.classList.remove('hidden');
-    } finally { setButtonBusy(btn, false, '', idleLabel); }
+    } finally {
+        setButtonBusy(btn, false, '', idleLabel);
+        if (otherBtn) { otherBtn.disabled = false; otherBtn.classList.remove('opacity-60', 'cursor-not-allowed'); }
+    }
 }
 
 export function syncMaxEmailsHint() {
@@ -437,9 +458,14 @@ export async function triggerCamsCasRequest() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `CAS request failed (HTTP ${res.status})`);
         if (data.submitted) await loadCamsAutoSettings();
+        let cumMins = 0;
+        const retryLabels = postRequestRetryDelays.map(s => {
+            cumMins += Math.max(1, Math.round(Number(s) / 60));
+            return `${cumMins}m`;
+        }).join(', ');
         box.className = 'rounded-xl p-2.5 text-xs border bg-emerald-950/40 border-emerald-700/50 text-emerald-300';
         box.textContent = data.submitted
-            ? `${data.message} Auto-IMAP fetch scheduled in 5 minutes.`
+            ? `${data.message} Auto-IMAP fetch scheduled at ${retryLabels || '5m'}.`
             : (data.message || 'CAMS CAS request completed.');
         box.classList.remove('hidden');
     } catch (err) {

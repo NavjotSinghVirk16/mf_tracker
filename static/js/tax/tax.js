@@ -1,5 +1,26 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, state } from '../core/index.js';
+import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, state, isReadOnlyView } from '../core/index.js';
 import { setTaxLotsData } from './tax-lots.js';
+
+const includedLossFolios = new Set();
+
+export function toggleIncludeLossFolio(pairKey) {
+    const clean = String(pairKey || '').trim().toUpperCase();
+    if (!clean) return;
+    if (includedLossFolios.has(clean)) includedLossFolios.delete(clean);
+    else includedLossFolios.add(clean);
+    loadCapitalGains();
+}
+
+export async function onTaxBufferChange(val) {
+    const num = Math.max(0, Number(val) || 0);
+    if (!isReadOnlyView()) {
+        await apiFetch('/api/auth/profile', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ display_name: state.user?.display_name || '', email: state.user?.email || '', sec_112a_buffer: num }),
+        }).catch(() => {});
+    }
+    await loadCapitalGains();
+}
 
 export function switchTaxPane(pane) {
     const isHarvest = pane === 'harvest';
@@ -18,15 +39,21 @@ export function switchTaxPane(pane) {
 export async function loadCapitalGains() {
     const fySelect = document.getElementById('taxFySelect');
     const limitEl = document.getElementById('taxLimitInput');
+    const bufEl = document.getElementById('taxBufferInput');
     const params = new URLSearchParams();
     if (limitEl?.value) params.set('limit', limitEl.value);
+    if (bufEl && bufEl.value !== '') params.set('buffer', bufEl.value);
     if (fySelect.value && fySelect.value !== 'ALL') params.set('fy', fySelect.value);
+    if (includedLossFolios.size > 0) params.set('include_loss_folios', Array.from(includedLossFolios).join(','));
 
     const res = await apiFetch(`/api/capital-gains?${params.toString()}`);
     if (!res.ok) return;
     const data = await res.json();
     if (limitEl && !limitEl.value && data.tax_harvesting?.annual_ltcg_exemption_limit) {
         limitEl.value = data.tax_harvesting.annual_ltcg_exemption_limit;
+    }
+    if (bufEl && bufEl.value === '' && data.tax_harvesting?.safety_buffer != null) {
+        bufEl.value = data.tax_harvesting.safety_buffer;
     }
 
     if (fySelect.options.length === 0) {
@@ -63,19 +90,54 @@ export async function loadCapitalGains() {
     const candEl = document.getElementById('harvestCandidates');
     candEl.innerHTML = th.candidates.length === 0
         ? `<div class="bg-bg border border-border rounded-xl p-3.5 text-xs text-slate-400">No FIFO-safe LTCG harvest candidates available right now.</div>`
-        : th.candidates.map(c => `<div class="bg-bg border border-border rounded-xl p-2.5 text-xs space-y-1.5">
+        : th.candidates.map(c => {
+            const isLossLeg = c.estimated_ltcg_harvested < 0;
+            const badgeCls = isLossLeg ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-400';
+            const badgeTxt = isLossLeg ? `${fmtINR(c.estimated_ltcg_harvested)} (FIFO Clear)` : `+${fmtINR(c.estimated_ltcg_harvested)}`;
+            return `<div class="bg-bg border ${isLossLeg ? 'border-rose-500/40' : 'border-border'} rounded-xl p-2.5 text-xs space-y-1.5">
             <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                     <div class="font-semibold text-slate-100 leading-snug truncate">${escHtml(c.fund_name)}</div>
                     <div class="text-[11px] text-slate-400">Folio: ${escHtml(c.folio)} • Bought ${escHtml(c.purchase_date)} (${c.holding_days}d)</div>
                 </div>
-                <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-semibold shrink-0">+${fmtINR(c.estimated_ltcg_harvested)}</span>
+                <span class="px-2 py-0.5 rounded ${badgeCls} font-semibold shrink-0">${badgeTxt}</span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-slate-300 pt-1.5 border-t border-border/60">
                 <span>Redeem: <b>${c.suggested_redeem_units.toFixed(4)}</b>u${c.is_partial_lot ? ' (Partial)' : ''}</span>
                 <span>Val: <b>${fmtINR(c.redemption_value_of_suggested)}</b> <span class="text-slate-400">(Cost ${inrCompact.format(c.cost_basis_of_suggested)})</span></span>
             </div>
-        </div>`).join('');
+        </div>`;
+        }).join('');
+
+    const blockedBox = document.getElementById('blockedLossTranchesBox');
+    const blocked = th.blocked_loss_tranches || [];
+    if (blockedBox) {
+        blockedBox.classList.toggle('hidden', blocked.length === 0);
+        const excessTaxable = Math.max(0, (th.already_realised_equity_ltcg_this_fy || 0) - (th.annual_ltcg_exemption_limit || 125000));
+        blockedBox.innerHTML = blocked.length === 0 ? '' : `<div class="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3 space-y-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+                <span class="font-bold text-amber-300">Underwater LTCG Tranches Blocking Profitable Lots (${blocked.length})</span>
+                <span class="text-[11px] text-slate-400">Toggle a fund to include its loss tranche and unlock the LTCG lots behind it</span>
+            </div>
+            <div class="space-y-2">${blocked.map(b => {
+                const pairKey = `${b.folio}|${b.isin}`.toUpperCase();
+                const netPos = b.net_harvestable_gain > 1;
+                const badge = netPos
+                    ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">Net Benefit: +${fmtINR(b.net_harvestable_gain)} Tax-Free LTCG</span>`
+                    : `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-border text-[10px] font-semibold">No Net Gain (${fmtINR(b.net_harvestable_gain)})</span>`;
+                const explain = netPos
+                    ? `Booking <b>-${fmtINR(b.estimated_loss)}</b> loss first unlocks <b>+${fmtINR(b.unlocked_ltcg_gain)}</b> LTCG behind it → harvests <b>+${fmtINR(b.net_harvestable_gain)}</b> net tax-free LTCG.`
+                    : `Front loss (<b>-${fmtINR(b.estimated_loss)}</b>) exceeds the <b>+${fmtINR(b.unlocked_ltcg_gain)}</b> LTCG behind it.${excessTaxable > 0 ? ` However, booking this loss can still offset your <b>${fmtINR(excessTaxable)}</b> excess taxable LTCG this FY.` : ''}`;
+                return `<div class="bg-bg border border-border rounded-xl p-2.5 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="min-w-0"><span class="font-semibold text-slate-100">${escHtml(b.fund_name)}</span> <span class="text-[11px] text-slate-400">• Folio ${escHtml(b.folio)} • Bought ${escHtml(b.purchase_date)} (${b.holding_days}d)</span></div>
+                        <div class="flex items-center gap-2 shrink-0">${badge}<label class="inline-flex items-center gap-1.5 cursor-pointer select-none"><input type="checkbox" ${b.is_opted_in ? 'checked' : ''} onchange="toggleIncludeLossFolio('${escHtml(pairKey)}')" class="rounded border-border bg-card text-blue-500" /><span class="text-[11px] font-semibold text-blue-300">Include</span></label></div>
+                    </div>
+                    <div class="text-[11px] text-slate-300 leading-snug">${explain}</div>
+                </div>`;
+            }).join('')}</div>
+        </div>`;
+    }
 
     const notesEl = document.getElementById('harvestNotesList');
     if (notesEl) notesEl.innerHTML = (th.notes || []).map(n => `<li>${escHtml(n)}</li>`).join('');

@@ -6,7 +6,7 @@ mod models;
 mod routes;
 mod vault;
 
-pub use analytics::services::capital_gains::calculate_capital_gains;
+pub use analytics::services::capital_gains::{calculate_capital_gains, calculate_capital_gains_with_options};
 pub use analytics::services::dashboard::calculate_dashboard;
 pub use analytics::services::fifo::{PortfolioTxRow, has_ambiguous_transactions};
 pub use analytics::services::history::calculate_portfolio_history;
