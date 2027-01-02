@@ -84,8 +84,14 @@ fn test_cas_identity_mismatch_guard() {
     let ok = ledger.detect_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "NAVJOT   SINGH", "n@example.com", &["abcde1234f".into()]);
     assert!(ok.is_empty());
 
+    let prior_match = ledger.detect_identity_mismatches(&conn, "Navjot", "n@example.com", "NAVJOT SINGH", "n@example.com", &["abcde1234f".into()]);
+    assert_eq!(prior_match.len(), 1);
+    assert_eq!(prior_match[0].field_key, "name");
+    assert!(prior_match[0].matches_prior_cas);
+
     let bad = ledger.detect_identity_mismatches(&conn, "Navjot Singh", "n@example.com", "RAHUL SHARMA", "other@example.com", &["ZZZZZ9999Z".into()]);
     assert_eq!(bad.len(), 3);
+    assert!(!bad[0].matches_prior_cas);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

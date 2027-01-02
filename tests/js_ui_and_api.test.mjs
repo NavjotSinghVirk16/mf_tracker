@@ -388,4 +388,19 @@ test('settings: handleSaveAiAssistant saves personal key and updates status pill
     assert.equal(els.get('accGeminiKeyInput').value, '');
 });
 
+test('cas-review: renders unified mismatch card with separate profile sync checkboxes and trust actions', async () => {
+    const { buildUnifiedCasReviewCardHtml } = await import('../static/js/ledger/index.js');
+    const html = buildUnifiedCasReviewCardHtml({
+        rule_key: 'pan:ZZZZZ9999Z', source: 'imap',
+        investor_name: 'RAHUL SHARMA', investor_email: 'rahul@example.com', investor_pan: 'ZZZZZ9999Z',
+        statement_from: '2025-04-01', statement_to: '2026-03-31', batch_count: 2, staged_tx_count: 14,
+        mismatches: [
+            { field_key: 'name', field: 'Investor Name', existing_value: 'Navjot', cas_value: 'RAHUL SHARMA', matches_prior_cas: false },
+            { field_key: 'email', field: 'Email Address', existing_value: 'nav@example.com', cas_value: 'rahul@example.com', matches_prior_cas: false },
+        ],
+    }, { isModal: false });
+    assert.ok(html.includes('IMAP Auto-Fetch') && html.includes('Update Profile Display Name') && html.includes('Update Profile Email Address'));
+    assert.ok(html.includes('Import &amp; Always Auto-Sync') && html.includes('Discard &amp; Auto-Reject Future'));
+});
+
 test.after(() => process.exit(0));

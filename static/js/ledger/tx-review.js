@@ -1,8 +1,10 @@
 import { apiFetch, fmtINR, escHtml, isReadOnlyView, showAppToast, showBoxSpinner, state } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
+import { buildUnifiedCasReviewCardHtml } from './cas-review.js';
 
 let reviewQueue = [];
 let isinLinkQueue = [];
+let stagedCasQueue = [];
 let hitlCategoryFilter = 'all';
 let hitlConfidenceFilter = 'all';
 let unsubscribedIsinDrawerOpen = false;
@@ -41,23 +43,25 @@ export async function refreshHitlHub() {
     if (isReadOnlyView()) {
         reviewQueue = [];
         isinLinkQueue = [];
+        stagedCasQueue = [];
         updateHitlTreeBadges(0);
         renderHitlHubSections();
         return [];
     }
     isHitlLoading = true;
     const txBox = document.getElementById('hitlTxReviewSection');
-    if (txBox && reviewQueue.length === 0 && isinLinkQueue.length === 0) {
-        showBoxSpinner(txBox, 'Loading pending reviews and multi-scheme ISINs...');
+    if (txBox && reviewQueue.length === 0 && isinLinkQueue.length === 0 && stagedCasQueue.length === 0) {
+        showBoxSpinner(txBox, 'Loading pending reviews and staged CAS statements...');
     }
     try {
-        const reqs = [apiFetch('/api/portfolio/reviews/pending')];
+        const reqs = [apiFetch('/api/portfolio/reviews/pending'), apiFetch('/api/cas/staged')];
         if (state.user?.role === 'admin') reqs.push(apiFetch('/api/admin/isin-links/pending'));
-        const [txRes, isinRes] = await Promise.all(reqs);
+        const [txRes, casRes, isinRes] = await Promise.all(reqs);
         reviewQueue = txRes?.ok ? await txRes.json() : [];
+        stagedCasQueue = casRes?.ok ? await casRes.json() : [];
         isinLinkQueue = isinRes?.ok ? await isinRes.json() : [];
         const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
-        const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + subIsinCount;
+        const activeCount = reviewQueue.filter(r => r.review_status === 'pending_review').length + stagedCasQueue.length + subIsinCount;
         updateHitlTreeBadges(activeCount || reviewQueue.length);
     } finally {
         isHitlLoading = false;
@@ -69,7 +73,7 @@ export async function refreshHitlHub() {
 export async function checkPendingTxReviews(promptIfAny = false) {
     const items = await refreshHitlHub();
     const subIsinCount = isinLinkQueue.filter(g => (g.subscriber_count || 0) > 0).length;
-    const pendingCnt = items.filter(r => r.review_status === 'pending_review').length + subIsinCount;
+    const pendingCnt = items.filter(r => r.review_status === 'pending_review').length + stagedCasQueue.length + subIsinCount;
     if (promptIfAny && pendingCnt > 0) showAppToast(`${pendingCnt} item(s) need review in Transactions → Action Needed.`, 'warn');
     return items;
 }
@@ -148,9 +152,9 @@ function renderHitlHubSections() {
     const isinBox = document.getElementById('hitlIsinReviewSection');
     const pendingTxs = reviewQueue.filter(r => r.review_status === 'pending_review');
     const heldTxs = reviewQueue.filter(r => r.review_status === 'hold');
-    const totalAll = reviewQueue.length + isinLinkQueue.length;
+    const totalAll = reviewQueue.length + stagedCasQueue.length + isinLinkQueue.length;
     if (bar) {
-        const tabs = [{ id: 'all', label: 'All', cnt: totalAll }, { id: 'tx_pending', label: 'Reversals & Twins', cnt: pendingTxs.length }, { id: 'tx_hold', label: 'Held / Missing CAS', cnt: heldTxs.length }, { id: 'isin', label: 'Multi-Scheme ISINs', cnt: isinLinkQueue.length }].filter(t => t.id === 'all' || t.cnt > 0);
+        const tabs = [{ id: 'all', label: 'All', cnt: totalAll }, { id: 'cas_staged', label: 'CAS Identity Mismatches', cnt: stagedCasQueue.length }, { id: 'tx_pending', label: 'Reversals & Twins', cnt: pendingTxs.length }, { id: 'tx_hold', label: 'Held / Missing CAS', cnt: heldTxs.length }, { id: 'isin', label: 'Multi-Scheme ISINs', cnt: isinLinkQueue.length }].filter(t => t.id === 'all' || t.cnt > 0);
         if (!tabs.some(t => t.id === hitlCategoryFilter)) hitlCategoryFilter = 'all';
         bar.innerHTML = tabs.map(t => `<button type="button" onclick="setHitlCategoryFilter('${t.id}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap transition ${hitlCategoryFilter === t.id ? 'bg-blue-600 text-white border-blue-500' : 'bg-bg text-slate-400 border-border hover:text-white'}">${t.label} <span class="opacity-75">(${t.cnt})</span></button>`).join('');
     }
@@ -179,11 +183,15 @@ function renderHitlHubSections() {
         bar.className = 'flex flex-wrap items-center gap-1.5';
         bar.innerHTML += confRow;
     }
-    const rawVisTxs = hitlCategoryFilter === 'isin' ? [] : (hitlCategoryFilter === 'tx_pending' ? pendingTxs : (hitlCategoryFilter === 'tx_hold' ? heldTxs : reviewQueue));
+    const showCasStaged = stagedCasQueue.length > 0 && (hitlCategoryFilter === 'all' || hitlCategoryFilter === 'cas_staged');
+    const casStagedHtml = showCasStaged ? `<div class="space-y-2"><div class="text-xs font-bold text-amber-300">Staged CAS Statements Awaiting Identity Confirmation (${stagedCasQueue.length})</div>${stagedCasQueue.map(g => buildUnifiedCasReviewCardHtml(g, { isModal: false })).join('')}</div>` : '';
+    const rawVisTxs = (hitlCategoryFilter === 'isin' || hitlCategoryFilter === 'cas_staged') ? [] : (hitlCategoryFilter === 'tx_pending' ? pendingTxs : (hitlCategoryFilter === 'tx_hold' ? heldTxs : reviewQueue));
     const visTxs = rawVisTxs.filter(matchTxConf);
     if (txBox) {
         txBox.classList.toggle('hidden', hitlCategoryFilter === 'isin');
-        txBox.innerHTML = visTxs.length === 0 ? `<div class="rounded-xl bg-bg border border-border p-4 text-xs text-slate-400">No portfolio transactions in this filter.</div>` : visTxs.map(item => buildTxReviewCardHtml(item, false)).join('');
+        const txCardsHtml = visTxs.map(item => buildTxReviewCardHtml(item, false)).join('');
+        const emptyHtml = (!casStagedHtml && !txCardsHtml) ? `<div class="rounded-xl bg-bg border border-border p-4 text-xs text-slate-400">No pending items in this filter.</div>` : '';
+        txBox.innerHTML = `${casStagedHtml}${txCardsHtml}${emptyHtml}`;
     }
     const filteredIsinQueue = isinLinkQueue.filter(matchIsinConf);
     const showIsin = isinLinkQueue.length > 0 && (hitlCategoryFilter === 'all' || hitlCategoryFilter === 'isin');

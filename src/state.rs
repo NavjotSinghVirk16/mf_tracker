@@ -121,7 +121,7 @@ pub trait CasIngestProvider: Send + Sync {
     ) -> Result<CasPdfImportStats, String>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CasLedgerTx {
     pub folio_no: String,
     pub amc_id: i64,
@@ -166,11 +166,39 @@ pub struct CasImportBatchStats {
     pub pending_targets: Vec<PendingReviewTarget>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CasIdentityMismatch {
+    pub field_key: String,
     pub field: String,
     pub existing_value: String,
     pub cas_value: String,
+    pub matches_prior_cas: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CasIdentityRuleDto {
+    pub rule_key: String,
+    pub pan: String,
+    pub investor_name: String,
+    pub investor_email: String,
+    pub policy: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StagedCasGroupDto {
+    pub rule_key: String,
+    pub source: String,
+    pub investor_name: String,
+    pub investor_email: String,
+    pub investor_pan: String,
+    pub statement_from: String,
+    pub statement_to: String,
+    pub batch_count: usize,
+    pub staged_tx_count: usize,
+    pub file_names: Vec<String>,
+    pub mismatches: Vec<CasIdentityMismatch>,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -255,6 +283,54 @@ pub trait PortfolioLedgerProvider: Send + Sync {
         _mime: &str,
         _bytes: &[u8],
     ) -> Result<(), String> { Ok(()) }
+
+    fn lookup_identity_policy(
+        &self,
+        _port_conn: &Connection,
+        _cas_name: &str,
+        _cas_email: &str,
+        _cas_pans: &[String],
+    ) -> (String, String) { (String::new(), "pending".into()) }
+
+    fn stage_cas_batch(
+        &self,
+        _port_conn: &mut Connection,
+        _source: &str,
+        _file_name: &str,
+        _investor_name: &str,
+        _investor_email: &str,
+        _investor_pan: &str,
+        _statement_from: &str,
+        _statement_to: &str,
+        _raw_pdf_bytes: &[u8],
+        _mismatches: &[CasIdentityMismatch],
+        _transactions: &[CasLedgerTx],
+    ) -> Result<StagedCasGroupDto, String> { Err("Staging not implemented".into()) }
+
+    fn list_staged_cas_groups(&self, _port_conn: &Connection) -> Result<Vec<StagedCasGroupDto>, String> { Ok(Vec::new()) }
+
+    fn resolve_staged_cas_group(
+        &self,
+        _port_conn: &mut Connection,
+        _rule_key: &str,
+        _action: &str,
+        _remember_policy: Option<&str>,
+        _hitl_level: &str,
+    ) -> Result<Option<CasImportBatchStats>, String> { Ok(None) }
+
+    fn list_cas_identity_rules(&self, _port_conn: &Connection) -> Result<Vec<CasIdentityRuleDto>, String> { Ok(Vec::new()) }
+
+    fn upsert_cas_identity_rule(
+        &self,
+        _port_conn: &Connection,
+        _rule_key: &str,
+        _pan: &str,
+        _investor_name: &str,
+        _investor_email: &str,
+        _policy: &str,
+    ) -> Result<(), String> { Ok(()) }
+
+    fn delete_cas_identity_rule(&self, _port_conn: &Connection, _rule_key: &str) -> Result<(), String> { Ok(()) }
 }
 
 pub trait PortfolioMaintenanceProvider: Send + Sync {

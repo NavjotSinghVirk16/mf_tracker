@@ -47,7 +47,7 @@ async function handleAppEvent(raw) {
         if (ev.message) showAppToast(ev.message, 'warn');
         return;
     }
-    if (ev.message) showAppToast(ev.message, ev.kind === 'cas_imported' ? 'success' : 'info');
+    if (ev.message) showAppToast(ev.message, ev.kind === 'cas_imported' ? 'success' : (ev.kind === 'cas_staged' ? 'warn' : 'info'));
     await refreshActiveViews(`sse_${ev.kind || 'update'}`);
 }
 

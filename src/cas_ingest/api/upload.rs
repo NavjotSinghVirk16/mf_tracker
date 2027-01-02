@@ -12,7 +12,10 @@ pub struct MissingHistoryNotice {
 
 #[derive(Serialize)]
 pub struct CasUploadResponse {
-    pub requires_confirmation: bool, pub mismatches: Vec<CasIdentityMismatch>,
+    pub requires_confirmation: bool,
+    pub auto_rejected_investor: Option<String>,
+    pub staged_group: Option<crate::state::StagedCasGroupDto>,
+    pub mismatches: Vec<CasIdentityMismatch>,
     pub total_parsed: usize, pub inserted_count: usize, pub skipped_duplicates: usize,
     pub pending_review_count: usize,
     pub missing_history: Vec<MissingHistoryNotice>,
@@ -41,19 +44,25 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
     let id_prov = state.identity_provider.clone();
     let tol = CasIngestConfig::load().reconciliation_tolerance;
     let (port_db, uid) = (auth.portfolio_db.clone(), auth.user_id.clone());
-    let (rep_opt, unrec, mismatches) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let (rep_opt, unrec, staged_opt, rejected_who) = tokio::task::spawn_blocking(move || -> Result<_, String> {
         let (p_name, p_email) = id_prov.as_ref().map(|p| p.get_user_contact(&uid)).unwrap_or_default();
         let hitl_lvl = id_prov.as_ref().map(|p| p.get_user_hitl_level(&uid)).unwrap_or_else(|| "always".into());
         let mut port_conn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
         match import_service::process_and_import_cams_pdf(nav_prov.as_ref(), ledger_prov.as_ref(), &mut port_conn, &file_name, &bytes, pdf_password.as_deref(), &p_name, &p_email, confirm_mismatch, &hitl_lvl)? {
-            CasImportOutcome::MismatchWarning(m) => Ok((None, Vec::new(), m)),
-            CasImportOutcome::Imported(rep) => Ok((Some(rep), ledger_prov.find_unreconciled_holdings(&port_conn, tol)?, Vec::new())),
+            CasImportOutcome::Staged(grp) => Ok((None, Vec::new(), Some(grp), None)),
+            CasImportOutcome::AutoRejected(who) => Ok((None, Vec::new(), None, Some(who))),
+            CasImportOutcome::Imported(rep) => Ok((Some(rep), ledger_prov.find_unreconciled_holdings(&port_conn, tol)?, None, None)),
         }
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "CAS worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
 
+    if let Some(who) = rejected_who {
+        return Ok(Json(CasUploadResponse { requires_confirmation: false, auto_rejected_investor: Some(who), staged_group: None, mismatches: Vec::new(), total_parsed: 0, inserted_count: 0, skipped_duplicates: 0, pending_review_count: 0, missing_history: Vec::new(), parse_warnings: Vec::new(), reconciliation_warnings: Vec::new() }));
+    }
     let Some(rep) = rep_opt else {
-        return Ok(Json(CasUploadResponse { requires_confirmation: true, mismatches, total_parsed: 0, inserted_count: 0, skipped_duplicates: 0, pending_review_count: 0, missing_history: Vec::new(), parse_warnings: Vec::new(), reconciliation_warnings: Vec::new() }));
+        let mis = staged_opt.as_ref().map(|g| g.mismatches.clone()).unwrap_or_default();
+        let cnt = staged_opt.as_ref().map(|g| g.staged_tx_count).unwrap_or(0);
+        return Ok(Json(CasUploadResponse { requires_confirmation: true, auto_rejected_investor: None, staged_group: staged_opt, mismatches: mis, total_parsed: cnt, inserted_count: 0, skipped_duplicates: 0, pending_review_count: 0, missing_history: Vec::new(), parse_warnings: Vec::new(), reconciliation_warnings: Vec::new() }));
     };
     let mut missing_history: Vec<MissingHistoryNotice> = rep.scheme_meta.iter()
         .filter(|s| s.pdf_math_ok && s.open_units > tol)
@@ -72,5 +81,5 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
     if summary.inserted_count > 0 {
         let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "cas_imported", "user_id": auth.user_id, "message": format!("CAS imported: {} new transaction(s) added", summary.inserted_count) }).to_string());
     }
-    Ok(Json(CasUploadResponse { requires_confirmation: false, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, pending_review_count: summary.pending_review_count, missing_history, parse_warnings: rep.parse_warnings, reconciliation_warnings: true_warnings }))
+    Ok(Json(CasUploadResponse { requires_confirmation: false, auto_rejected_investor: None, staged_group: None, mismatches: Vec::new(), total_parsed: summary.total_parsed, inserted_count: summary.inserted_count, skipped_duplicates: summary.skipped_duplicates, pending_review_count: summary.pending_review_count, missing_history, parse_warnings: rep.parse_warnings, reconciliation_warnings: true_warnings }))
 }

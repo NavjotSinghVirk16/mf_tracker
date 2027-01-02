@@ -164,6 +164,42 @@ export async function loadAccountProfile() {
     }
     if (delBtn) delBtn.disabled = isSoleAdmin;
     soleNote?.classList.toggle('hidden', !isSoleAdmin);
+    await loadCasIdentityRules();
+}
+
+export async function loadCasIdentityRules() {
+    const box = document.getElementById('casIdentityRulesList');
+    if (!box) return;
+    const res = await apiFetch('/api/cas/identity-rules');
+    if (!res.ok) return;
+    const rules = await res.json();
+    box.innerHTML = rules.length === 0
+        ? `<div class="text-slate-500">No saved CAS identity trust rules yet.</div>`
+        : rules.map(r => `<div class="bg-bg border border-border rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div><div class="font-semibold text-slate-100">${escHtml(r.investor_name || r.rule_key)} ${r.pan ? `(${escHtml(r.pan)})` : ''}</div><div class="text-[11px] text-slate-400">${escHtml(r.investor_email || '')}</div></div>
+            <div class="flex items-center gap-1.5">
+                <select onchange="updateCasIdentityRulePolicy('${escHtml(r.rule_key)}','${escHtml(r.pan)}','${escHtml(r.investor_name)}','${escHtml(r.investor_email)}',this.value)" style="color-scheme: dark;" class="px-2 py-1 rounded-lg bg-card border border-border text-[11px]">
+                    <option value="allow" ${r.policy === 'allow' ? 'selected' : ''}>Allow (Auto-Sync)</option>
+                    <option value="pending" ${r.policy === 'pending' ? 'selected' : ''}>Ask Every Time</option>
+                    <option value="reject" ${r.policy === 'reject' ? 'selected' : ''}>Reject (Auto-Skip)</option>
+                </select>
+                <button type="button" onclick="deleteCasIdentityRule('${escHtml(r.rule_key)}')" class="px-2 py-1 rounded-lg bg-red-600/20 text-red-300 border border-red-500/30 text-[11px]">Delete</button>
+            </div>
+        </div>`).join('');
+}
+
+export async function updateCasIdentityRulePolicy(ruleKey, pan, investorName, investorEmail, policy) {
+    await apiFetch('/api/cas/identity-rules', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rule_key: ruleKey, pan, investor_name: investorName, investor_email: investorEmail, policy }),
+    });
+    showAppToast(`Updated CAS trust rule to ${policy.toUpperCase()}.`, 'info');
+    await loadCasIdentityRules();
+}
+
+export async function deleteCasIdentityRule(ruleKey) {
+    await apiFetch(`/api/cas/identity-rules?rule_key=${encodeURIComponent(ruleKey)}`, { method: 'DELETE' });
+    await loadCasIdentityRules();
 }
 
 export async function toggleUserLiveUpdates(enabled) {

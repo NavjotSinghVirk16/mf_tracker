@@ -8,4 +8,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/cas/upload", post(upload_cas_pdf).layer(DefaultBodyLimit::max(max_bytes)))
         .route("/api/cas/imports", get(list_cas_imports_handler))
         .route("/api/cas/imports/{id}", delete(delete_cas_import_handler))
+        .route("/api/cas/staged", get(list_staged_cas_handler))
+        .route("/api/cas/staged/resolve", post(resolve_staged_cas_handler))
+        .route("/api/cas/identity-rules", get(list_cas_rules_handler).post(upsert_cas_rule_handler).delete(delete_cas_rule_handler))
 }

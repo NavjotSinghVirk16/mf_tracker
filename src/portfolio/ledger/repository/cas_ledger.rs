@@ -34,42 +34,36 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
         cas_pans: &[String],
     ) -> Vec<CasIdentityMismatch> {
         let mut out = Vec::new();
-        let norm = |s: &str| {
-            s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
-        };
-        let mut names: Vec<String> = if profile_name.trim().is_empty() {
-            Vec::new()
-        } else {
-            vec![profile_name.trim().into()]
-        };
-        if let Ok(mut st) = port_conn
-            .prepare("SELECT DISTINCT investor_name FROM folios WHERE TRIM(investor_name) != ''")
+        let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let mut prior_names: Vec<String> = Vec::new();
+        if let Ok(mut st) = port_conn.prepare("SELECT DISTINCT investor_name FROM folios WHERE TRIM(investor_name) != ''")
             && let Ok(rows) = st.query_map([], |r| r.get::<_, String>(0))
         {
             for n in rows.flatten() {
-                if !names.iter().any(|x| norm(x) == norm(&n)) {
-                    names.push(n);
-                }
+                if !prior_names.iter().any(|x| norm(x) == norm(&n)) { prior_names.push(n); }
             }
         }
-        if !cas_name.trim().is_empty()
-            && !names.is_empty()
-            && !names.iter().any(|n| norm(n) == norm(cas_name))
-        {
+        let cas_n = cas_name.trim();
+        let prof_n = profile_name.trim();
+        if !cas_n.is_empty() && norm(cas_n) != norm(prof_n) {
+            let matches_prior = prior_names.iter().any(|n| norm(n) == norm(cas_n));
             out.push(CasIdentityMismatch {
+                field_key: "name".into(),
                 field: "Investor Name".into(),
-                existing_value: names.join(" / "),
-                cas_value: cas_name.trim().into(),
+                existing_value: prof_n.into(),
+                cas_value: cas_n.into(),
+                matches_prior_cas: matches_prior,
             });
         }
-        if !cas_email.trim().is_empty()
-            && !profile_email.trim().is_empty()
-            && norm(cas_email) != norm(profile_email)
-        {
+        let cas_e = cas_email.trim();
+        let prof_e = profile_email.trim();
+        if !cas_e.is_empty() && norm(cas_e) != norm(prof_e) {
             out.push(CasIdentityMismatch {
+                field_key: "email".into(),
                 field: "Email Address".into(),
-                existing_value: profile_email.trim().into(),
-                cas_value: cas_email.trim().into(),
+                existing_value: prof_e.into(),
+                cas_value: cas_e.into(),
+                matches_prior_cas: false,
             });
         }
         let pans: Vec<String> = port_conn
@@ -81,7 +75,7 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             for p in cas_pans {
                 let up = p.trim().to_uppercase();
                 if !up.is_empty() && !pans.contains(&up) {
-                    out.push(CasIdentityMismatch { field: "PAN".into(), existing_value: pans.join(", "), cas_value: up });
+                    out.push(CasIdentityMismatch { field_key: "pan".into(), field: "PAN".into(), existing_value: pans.join(", "), cas_value: up, matches_prior_cas: false });
                 }
             }
         }
@@ -240,6 +234,48 @@ impl PortfolioLedgerProvider for DirectPortfolioLedgerProvider {
             "INSERT OR REPLACE INTO tx_review_snapshots (tx_id, page_no, image_mime, image_blob, created_at) VALUES (?1, ?2, ?3, ?4, datetime('now'))",
             params![tx_id, page_no as i64, mime, bytes],
         ).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn lookup_identity_policy(&self, port_conn: &Connection, cas_name: &str, cas_email: &str, cas_pans: &[String]) -> (String, String) {
+        super::cas_staging::lookup_policy(port_conn, cas_name, cas_email, cas_pans)
+    }
+
+    fn stage_cas_batch(
+        &self, port_conn: &mut Connection, source: &str, file_name: &str,
+        investor_name: &str, investor_email: &str, investor_pan: &str,
+        statement_from: &str, statement_to: &str, raw_pdf_bytes: &[u8],
+        mismatches: &[CasIdentityMismatch], transactions: &[CasLedgerTx],
+    ) -> Result<crate::state::StagedCasGroupDto, String> {
+        super::cas_staging::stage_cas_batch_impl(port_conn, source, file_name, investor_name, investor_email, investor_pan, statement_from, statement_to, raw_pdf_bytes, mismatches, transactions)
+    }
+
+    fn list_staged_cas_groups(&self, port_conn: &Connection) -> Result<Vec<crate::state::StagedCasGroupDto>, String> {
+        super::cas_staging::list_staged_groups_impl(port_conn)
+    }
+
+    fn resolve_staged_cas_group(
+        &self, port_conn: &mut Connection, rule_key: &str, action: &str,
+        remember_policy: Option<&str>, hitl_level: &str,
+    ) -> Result<Option<CasImportBatchStats>, String> {
+        super::cas_staging::resolve_staged_group_impl(self, port_conn, rule_key, action, remember_policy, hitl_level)
+    }
+
+    fn list_cas_identity_rules(&self, port_conn: &Connection) -> Result<Vec<crate::state::CasIdentityRuleDto>, String> {
+        super::cas_staging::list_rules_impl(port_conn)
+    }
+
+    fn upsert_cas_identity_rule(&self, port_conn: &Connection, rule_key: &str, pan: &str, investor_name: &str, investor_email: &str, policy: &str) -> Result<(), String> {
+        port_conn.execute(
+            "INSERT INTO cas_identity_rules (rule_key, pan, investor_name, investor_email, policy, updated_at) VALUES (?1,?2,?3,?4,?5,datetime('now'))
+             ON CONFLICT(rule_key) DO UPDATE SET policy=excluded.policy, updated_at=datetime('now')",
+            params![rule_key.trim(), pan.trim().to_uppercase(), investor_name.trim(), investor_email.trim(), policy.trim()],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn delete_cas_identity_rule(&self, port_conn: &Connection, rule_key: &str) -> Result<(), String> {
+        port_conn.execute("DELETE FROM cas_identity_rules WHERE rule_key = ?1", params![rule_key.trim()]).map_err(|e| e.to_string())?;
         Ok(())
     }
     fn find_unreconciled_holdings(&self, port_conn: &Connection, tolerance: f64) -> Result<Vec<CasUnreconciledHolding>, String> {

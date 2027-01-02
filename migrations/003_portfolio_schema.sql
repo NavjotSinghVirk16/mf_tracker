@@ -75,3 +75,41 @@ CREATE TABLE IF NOT EXISTS tx_review_snapshots (
     PRIMARY KEY (tx_id, page_no),
     FOREIGN KEY (tx_id) REFERENCES transactions(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS cas_identity_rules (
+    rule_key            TEXT PRIMARY KEY,
+    pan                 TEXT NOT NULL DEFAULT '',
+    investor_name       TEXT NOT NULL DEFAULT '',
+    investor_email      TEXT NOT NULL DEFAULT '',
+    policy              TEXT NOT NULL DEFAULT 'pending' CHECK (policy IN ('allow', 'reject', 'pending')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS staged_cas_batches (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_key            TEXT NOT NULL,
+    source              TEXT NOT NULL DEFAULT 'manual',
+    file_name           TEXT NOT NULL DEFAULT '',
+    file_hash           TEXT NOT NULL DEFAULT '',
+    investor_name       TEXT NOT NULL DEFAULT '',
+    investor_email      TEXT NOT NULL DEFAULT '',
+    investor_pan        TEXT NOT NULL DEFAULT '',
+    statement_from      TEXT NOT NULL DEFAULT '',
+    statement_to        TEXT NOT NULL DEFAULT '',
+    mismatches_json     TEXT NOT NULL DEFAULT '[]',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_staged_cas_rule ON staged_cas_batches(rule_key);
+
+CREATE TABLE IF NOT EXISTS staged_cas_transactions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id            INTEGER NOT NULL,
+    rule_key            TEXT NOT NULL,
+    tx_fingerprint      TEXT NOT NULL UNIQUE,
+    payload_json        TEXT NOT NULL,
+    FOREIGN KEY (batch_id) REFERENCES staged_cas_batches(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_staged_tx_rule ON staged_cas_transactions(rule_key);

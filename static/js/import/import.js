@@ -1,6 +1,7 @@
 import { apiFetch, escHtml, formatUtcToLocal, isReadOnlyView } from '../core/index.js';
 import { loadDashboard } from '../overview/index.js';
 import { setButtonBusy, showBoxSpinner } from '../core/index.js';
+import { buildUnifiedCasReviewCardHtml } from '../ledger/cas-review.js';
 
 function setCasDropHighlight(active) {
     const card = document.getElementById('casDropCard');
@@ -118,19 +119,17 @@ export async function handleCasUpload(e, confirmMismatch = false) {
         const res = await apiFetch('/api/cas/upload', { method: 'POST', body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'CAS upload failed');
-        if (data.requires_confirmation) {
-            awaitingConfirm = true;
-            pendingCasFile = file;
-            pendingCasPwd = pwd;
+        if (data.auto_rejected_investor) {
+            resBox.className = 'rounded-xl p-3.5 text-xs border bg-amber-950/40 border-amber-700/50 text-amber-200';
+            resBox.innerHTML = `<b>Auto-Rejected:</b> CAS for <b>${escHtml(data.auto_rejected_investor)}</b> matched your Auto-Reject rule in Settings → Profile.`;
+            resBox.classList.remove('hidden');
+            return;
+        }
+        if (data.requires_confirmation && data.staged_group) {
             resBox.classList.add('hidden');
-            document.getElementById('casMismatchList').innerHTML = (data.mismatches || []).map(m =>
-                `<div class="bg-bg border border-border rounded-xl p-2.5">
-                    <div class="font-semibold text-amber-300">${escHtml(m.field)}</div>
-                    <div class="text-slate-400">Your Vault: <b class="text-slate-200">${escHtml(m.existing_value)}</b></div>
-                    <div class="text-slate-400">CAS PDF: <b class="text-rose-300">${escHtml(m.cas_value)}</b></div>
-                </div>`
-            ).join('');
+            document.getElementById('casMismatchList').innerHTML = buildUnifiedCasReviewCardHtml(data.staged_group, { isModal: true });
             document.getElementById('casMismatchModal')?.classList.remove('hidden');
+            await window.refreshHitlHub?.();
             return;
         }
 

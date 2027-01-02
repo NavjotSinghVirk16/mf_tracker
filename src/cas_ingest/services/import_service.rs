@@ -4,7 +4,7 @@ use tracing::{debug_span, trace, warn};
 
 use crate::cas_ingest::parsers::parse_cas_pdf;
 use crate::state::{
-    CasIdentityMismatch, CasImportBatchStats, CasLedgerTx, NavProvider, PortfolioLedgerProvider,
+    CasImportBatchStats, CasLedgerTx, NavProvider, PortfolioLedgerProvider,
     ResolvedSchemeInfo,
 };
 
@@ -17,7 +17,8 @@ pub struct CasImportReport {
 
 pub enum CasImportOutcome {
     Imported(CasImportReport),
-    MismatchWarning(Vec<CasIdentityMismatch>),
+    Staged(crate::state::StagedCasGroupDto),
+    AutoRejected(String),
 }
 
 pub fn process_and_import_cams_pdf(
@@ -32,25 +33,48 @@ pub fn process_and_import_cams_pdf(
     confirm_mismatch: bool,
     hitl_level: &str,
 ) -> Result<CasImportOutcome, String> {
+    process_and_import_cams_pdf_with_source(
+        nav_provider, ledger_provider, portfolio_conn, "manual",
+        file_name, pdf_bytes, pdf_password, profile_name, profile_email, confirm_mismatch, hitl_level,
+    )
+}
+
+pub fn process_and_import_cams_pdf_with_source(
+    nav_provider: &dyn NavProvider,
+    ledger_provider: &dyn PortfolioLedgerProvider,
+    portfolio_conn: &mut Connection,
+    source: &str,
+    file_name: &str,
+    pdf_bytes: &[u8],
+    pdf_password: Option<&str>,
+    profile_name: &str,
+    profile_email: &str,
+    confirm_mismatch: bool,
+    hitl_level: &str,
+) -> Result<CasImportOutcome, String> {
     let _span = debug_span!("process_and_import_cams_pdf", pdf_bytes = pdf_bytes.len()).entered();
     let parsed_stmt = parse_cas_pdf(pdf_bytes, pdf_password)?;
     if parsed_stmt.transactions.is_empty() {
         return Err("No mutual fund transactions were found in the uploaded CAS PDF".to_string());
     }
 
-    if !confirm_mismatch {
-        let mut pans: Vec<String> = Vec::new();
-        for t in &parsed_stmt.transactions {
-            let p = t.pan.trim().to_uppercase();
-            if !p.is_empty() && !pans.contains(&p) { pans.push(p); }
-        }
-        let mismatches = ledger_provider.detect_identity_mismatches(
+    let mut pans: Vec<String> = Vec::new();
+    for t in &parsed_stmt.transactions {
+        let p = t.pan.trim().to_uppercase();
+        if !p.is_empty() && !pans.contains(&p) { pans.push(p); }
+    }
+    let (_, policy) = ledger_provider.lookup_identity_policy(portfolio_conn, &parsed_stmt.investor_name, &parsed_stmt.investor_email, &pans);
+    let mismatches = if confirm_mismatch || policy == "allow" {
+        Vec::new()
+    } else {
+        ledger_provider.detect_identity_mismatches(
             portfolio_conn, profile_name, profile_email,
             &parsed_stmt.investor_name, &parsed_stmt.investor_email, &pans,
-        );
-        if !mismatches.is_empty() {
-            return Ok(CasImportOutcome::MismatchWarning(mismatches));
-        }
+        )
+    };
+    if !confirm_mismatch && policy == "reject" {
+        let label = if parsed_stmt.investor_name.trim().is_empty() { pans.first().cloned().unwrap_or_else(|| "Unknown".into()) } else { parsed_stmt.investor_name.trim().to_string() };
+        return Ok(CasImportOutcome::AutoRejected(label));
     }
 
     let mut isin_cache: HashMap<String, Option<ResolvedSchemeInfo>> = HashMap::new();
@@ -130,6 +154,16 @@ pub fn process_and_import_cams_pdf(
         }
     }
 
+    if !mismatches.is_empty() {
+        let inv_pan = pans.first().cloned().unwrap_or_default();
+        let staged = ledger_provider.stage_cas_batch(
+            portfolio_conn, source, file_name,
+            &parsed_stmt.investor_name, &parsed_stmt.investor_email, &inv_pan,
+            &min_date, &max_date, pdf_bytes, &mismatches, &enriched_inputs,
+        )?;
+        return Ok(CasImportOutcome::Staged(staged));
+    }
+
     let summary = ledger_provider.import_cas_batch(
         portfolio_conn,
         file_name,
@@ -188,7 +222,7 @@ impl crate::state::CasIngestProvider for DirectCasIngestProvider {
         let (p_name, p_email) = id_prov.get_user_contact(user_id);
         let hitl_lvl = id_prov.get_user_hitl_level(user_id);
         let mut conn = id_prov.open_user_vault(user_id, vault)?;
-        match process_and_import_cams_pdf(nav, ledger, &mut conn, file_name, pdf_bytes, pdf_password, &p_name, &p_email, true, &hitl_lvl)? {
+        match process_and_import_cams_pdf_with_source(nav, ledger, &mut conn, "imap", file_name, pdf_bytes, pdf_password, &p_name, &p_email, false, &hitl_lvl)? {
             CasImportOutcome::Imported(rep) => {
                 let s = rep.summary;
                 if s.inserted_count > 0 {
@@ -199,7 +233,17 @@ impl crate::state::CasIngestProvider for DirectCasIngestProvider {
                 }
                 Ok(crate::state::CasPdfImportStats { total_parsed: s.total_parsed, inserted_count: s.inserted_count, skipped_duplicates: s.skipped_duplicates })
             }
-            CasImportOutcome::MismatchWarning(_) => Err("CAS identity mismatch".into()),
+            CasImportOutcome::Staged(grp) => {
+                let _ = state.nav_events_tx.send(serde_json::json!({
+                    "kind": "cas_staged", "user_id": user_id,
+                    "message": format!("CAS for {} staged for identity confirmation in Action Needed", grp.investor_name)
+                }).to_string());
+                Ok(crate::state::CasPdfImportStats { total_parsed: grp.staged_tx_count, inserted_count: 0, skipped_duplicates: 0 })
+            }
+            CasImportOutcome::AutoRejected(who) => {
+                tracing::info!(%user_id, investor = %who, "Auto-rejected CAS PDF matching user reject rule");
+                Ok(crate::state::CasPdfImportStats::default())
+            }
         }
     }
 }

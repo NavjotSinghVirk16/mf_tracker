@@ -107,8 +107,10 @@ where
 
     let mut uids: Vec<u32> = raw_uids.into_iter().collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
-    if cfg.max_emails_to_fetch > 0 && uids.len() > cfg.max_emails_to_fetch {
-        uids.truncate(cfg.max_emails_to_fetch);
+    let pdf_target = cfg.max_emails_to_fetch;
+    let scan_cap = if pdf_target > 0 { (pdf_target * 5).max(20) } else { uids.len() };
+    if uids.len() > scan_cap {
+        uids.truncate(scan_cap);
     }
 
     let mut report = ImapSyncReport {
@@ -122,6 +124,9 @@ where
     };
 
     for uid in uids {
+        if pdf_target > 0 && report.pdfs_processed >= pdf_target {
+            break;
+        }
         let uid_str = uid.to_string();
         let messages_stream = session
             .uid_fetch(&uid_str, "BODY.PEEK[]")
