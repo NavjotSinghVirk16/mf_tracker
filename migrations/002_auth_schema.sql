@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     preferred_timezone TEXT NOT NULL DEFAULT '',
     gemini_api_key     TEXT NOT NULL DEFAULT '',
     ai_features_json   TEXT NOT NULL DEFAULT '{}',
+    zero_knowledge_mode INTEGER NOT NULL DEFAULT 0,
     allow_daily_cas_requests INTEGER NOT NULL DEFAULT 0,
     must_change_password INTEGER NOT NULL DEFAULT 0,
     password_changed_at TEXT NOT NULL DEFAULT (datetime('now')),

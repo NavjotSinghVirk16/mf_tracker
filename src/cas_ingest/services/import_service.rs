@@ -215,14 +215,27 @@ impl crate::state::CasIngestProvider for DirectCasIngestProvider {
         pdf_bytes: &[u8],
         pdf_password: Option<&str>,
     ) -> Result<crate::state::CasPdfImportStats, String> {
+        let vault = state.vault()?;
+        let id_prov = state.identity_provider.as_deref().ok_or("IdentityProvider not configured")?;
+        let mut conn = id_prov.open_user_vault(user_id, vault)?;
+        self.import_pdf_into_unlocked_vault(state, user_id, &mut conn, file_name, pdf_bytes, pdf_password)
+    }
+
+    fn import_pdf_into_unlocked_vault(
+        &self,
+        state: &crate::state::AppState,
+        user_id: &str,
+        conn: &mut Connection,
+        file_name: &str,
+        pdf_bytes: &[u8],
+        pdf_password: Option<&str>,
+    ) -> Result<crate::state::CasPdfImportStats, String> {
         let nav = state.nav()?;
         let ledger = state.portfolio_ledger()?;
-        let vault = state.vault()?;
         let id_prov = state.identity_provider.as_deref().ok_or("IdentityProvider not configured")?;
         let (p_name, p_email) = id_prov.get_user_contact(user_id);
         let hitl_lvl = id_prov.get_user_hitl_level(user_id);
-        let mut conn = id_prov.open_user_vault(user_id, vault)?;
-        match process_and_import_cams_pdf_with_source(nav, ledger, &mut conn, "imap", file_name, pdf_bytes, pdf_password, &p_name, &p_email, false, &hitl_lvl)? {
+        match process_and_import_cams_pdf_with_source(nav, ledger, conn, "imap", file_name, pdf_bytes, pdf_password, &p_name, &p_email, false, &hitl_lvl)? {
             CasImportOutcome::Imported(rep) => {
                 let s = rep.summary;
                 if s.inserted_count > 0 {

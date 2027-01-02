@@ -8,7 +8,26 @@ use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router}
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/imap-sync", post(trigger_imap_sync_handler))
+        .route("/flush-staged", post(flush_staged_handler))
         .route("/settings", get(get_settings_handler).post(save_settings_handler))
+}
+
+async fn flush_staged_handler(State(state): State<AppState>, auth: AuthenticatedUser) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let queued = store::drain_staged_cas_pdfs(&auth.user_id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if queued.is_empty() { return Ok(Json(serde_json::json!({ "flushed_pdfs": 0, "inserted_count": 0 }))); }
+    let ingest = state.cas_ingest_provider.clone().ok_or((StatusCode::INTERNAL_SERVER_ERROR, "CasIngestProvider missing".into()))?;
+    let pwd = store::get_user_record(&auth.user_id).ok().flatten().map(|r| r.cas_pdf_password).filter(|s| !s.is_empty());
+    let (st, uid, port_db) = (state.clone(), auth.user_id.clone(), auth.portfolio_db.clone());
+    let (flushed_pdfs, inserted_count) = tokio::task::spawn_blocking(move || -> Result<(usize, usize), String> {
+        let mut conn = port_db.lock().map_err(|_| "Portfolio DB lock poisoned".to_string())?;
+        let (mut pdfs, mut ins) = (0, 0);
+        for (fname, bytes) in queued {
+            let s = ingest.import_pdf_into_unlocked_vault(&st, &uid, &mut conn, &fname, &bytes, pwd.as_deref())?;
+            pdfs += 1; ins += s.inserted_count;
+        }
+        Ok((pdfs, ins))
+    }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Worker panicked".into()))?.map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::json!({ "flushed_pdfs": flushed_pdfs, "inserted_count": inserted_count })))
 }
 
 async fn get_settings_handler(auth: AuthenticatedUser) -> Result<Json<UserCamsSettingsView>, (StatusCode, String)> {

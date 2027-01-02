@@ -25,16 +25,25 @@ pub fn execute_sql_on_conn(conn: &Connection, target_db: &str, sql: &str) -> Res
         });
     }
     let columns: Vec<String> = (0..col_count).map(|i| stmt.column_name(i).unwrap_or("col").to_string()).collect();
+    let redacted_cols: Vec<bool> = columns.iter().map(|c| {
+        matches!(c.trim().to_ascii_lowercase().as_str(), "portfolio_key_hex" | "password_hash" | "db_salt_hex" | "imap_app_password" | "cas_pdf_password" | "vault_password" | "gemini_api_key")
+    }).collect();
     let mut rows_iter = stmt.query([]).map_err(|e| format!("SQL query error: {e}"))?;
     let (mut rows, mut truncated) = (Vec::new(), false);
     while let Some(row) = rows_iter.next().map_err(|e| format!("SQL row fetch error: {e}"))? {
         if rows.len() >= max_rows { truncated = true; break; }
-        let vals = (0..col_count).map(|i| match row.get_ref(i).unwrap_or(ValueRef::Null) {
-            ValueRef::Null => serde_json::Value::Null,
-            ValueRef::Integer(n) => serde_json::json!(n),
-            ValueRef::Real(f) => serde_json::json!(f),
-            ValueRef::Text(t) => serde_json::json!(String::from_utf8_lossy(t).to_string()),
-            ValueRef::Blob(b) => serde_json::json!(format!("<BLOB {} bytes>", b.len())),
+        let vals = (0..col_count).map(|i| {
+            let v = row.get_ref(i).unwrap_or(ValueRef::Null);
+            if redacted_cols[i] && !matches!(v, ValueRef::Null) {
+                return serde_json::json!("[REDACTED]");
+            }
+            match v {
+                ValueRef::Null => serde_json::Value::Null,
+                ValueRef::Integer(n) => serde_json::json!(n),
+                ValueRef::Real(f) => serde_json::json!(f),
+                ValueRef::Text(t) => serde_json::json!(String::from_utf8_lossy(t).to_string()),
+                ValueRef::Blob(b) => serde_json::json!(format!("<BLOB {} bytes>", b.len())),
+            }
         }).collect();
         rows.push(vals);
     }

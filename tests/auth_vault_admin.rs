@@ -114,6 +114,9 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     assert_eq!(call(&app, "GET", "/api/auth/me", Some(b_tok2), None).await.0, StatusCode::UNAUTHORIZED, "All sessions must be revoked after password change");
 
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/sql", Some(a_tok), Some(json!({"target_db":"auth","sql":"SELECT COUNT(*) FROM users"}))).await.1["rows"][0][0], 2);
+    let (_, red_sql) = call(&app, "POST", "/api/admin/maintenance/sql", Some(a_tok), Some(json!({"target_db":"auth","sql":"SELECT user_id, portfolio_key_hex, password_hash FROM users LIMIT 1"}))).await;
+    assert_eq!(red_sql["rows"][0][1], "[REDACTED]");
+    assert_eq!(red_sql["rows"][0][2], "[REDACTED]");
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/action", Some(a_tok), Some(json!({"action":"wal_checkpoint"}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/admin/log-level", Some(a_tok), Some(json!({"filter":"mf_tracker=info"}))).await.1["filter"], "mf_tracker=info");
     assert_eq!(call(&app, "GET", "/api/admin/configs", Some(a_tok), None).await.1.as_array().unwrap().len(), 8);

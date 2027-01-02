@@ -217,6 +217,7 @@ export async function enterApp() {
     if (delBtn) delBtn.disabled = false;
     await refreshVaultSwitcher();
     if (state.user.live_updates_enabled !== false) startLiveSync();
+    try { await apiFetch('/api/cams-auto/flush-staged', { method: 'POST' }); } catch { }
     if (window.switchTab) await window.switchTab('overview');
     await loadDashboard();
     await window.checkPendingTxReviews?.(true);

@@ -103,6 +103,7 @@ pub trait IdentityProvider: Send + Sync {
     fn get_user_return_modes(&self, _user_id: &str) -> (String, String) { ("simple_under_1y".into(), "keep_portfolio_mode".into()) }
     fn get_user_gemini_key(&self, _user_id: &str) -> Option<String> { None }
     fn can_request_daily_cas(&self, _user_id: &str) -> bool { false }
+    fn is_zero_knowledge_user(&self, _user_id: &str) -> bool { false }
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;
     fn open_user_vault(
         &self,
@@ -120,6 +121,18 @@ pub trait CasIngestProvider: Send + Sync {
         pdf_bytes: &[u8],
         pdf_password: Option<&str>,
     ) -> Result<CasPdfImportStats, String>;
+
+    fn import_pdf_into_unlocked_vault(
+        &self,
+        _state: &AppState,
+        _user_id: &str,
+        _port_conn: &mut Connection,
+        _file_name: &str,
+        _pdf_bytes: &[u8],
+        _pdf_password: Option<&str>,
+    ) -> Result<CasPdfImportStats, String> {
+        Ok(CasPdfImportStats::default())
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

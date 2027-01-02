@@ -86,7 +86,12 @@ fn open_store_db() -> Result<Connection, String> {
             cas_pdf_password TEXT NOT NULL DEFAULT '', vault_password TEXT NOT NULL DEFAULT '',
             request_interval_days INTEGER NOT NULL DEFAULT 0, last_cas_request_at TEXT,
             last_sync_at TEXT, last_sync_status TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );"
+        );
+        CREATE TABLE IF NOT EXISTS staged_cas_pdfs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, filename TEXT NOT NULL,
+            pdf_blob BLOB NOT NULL, fetched_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_staged_cas_pdfs_user ON staged_cas_pdfs(user_id, id ASC);"
     ).map_err(|e| format!("Schema init failed: {e}"))?;
     let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN unseen_only INTEGER NOT NULL DEFAULT 1;", []);
     let _ = conn.execute("ALTER TABLE user_cams_configs ADD COLUMN max_emails_to_fetch INTEGER NOT NULL DEFAULT 1;", []);
@@ -130,6 +135,24 @@ pub fn record_sync_outcome(user_id: &str, status_msg: &str) {
             params![status_msg, user_id.trim().to_lowercase()],
         );
     }
+}
+
+pub fn enqueue_staged_cas_pdf(user_id: &str, filename: &str, pdf_bytes: &[u8]) -> Result<(), String> {
+    let conn = open_store_db()?;
+    conn.execute("INSERT INTO staged_cas_pdfs (user_id, filename, pdf_blob) VALUES (?1, ?2, ?3)", params![user_id.trim().to_lowercase(), filename, pdf_bytes]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn drain_staged_cas_pdfs(user_id: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let uid = user_id.trim().to_lowercase();
+    let conn = open_store_db()?;
+    let mut st = conn.prepare("SELECT filename, pdf_blob FROM staged_cas_pdfs WHERE user_id = ?1 ORDER BY id ASC").map_err(|e| e.to_string())?;
+    let items: Vec<(String, Vec<u8>)> = st.query_map(params![uid], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?.filter_map(Result::ok).collect();
+    drop(st);
+    if !items.is_empty() {
+        let _ = conn.execute("DELETE FROM staged_cas_pdfs WHERE user_id = ?1", params![uid]);
+    }
+    Ok(items)
 }
 pub fn upsert_user_settings(user_id: &str, inp: &UpsertUserCamsSettings) -> Result<UserCamsSettingsView, String> {
     let uid = user_id.trim().to_lowercase();

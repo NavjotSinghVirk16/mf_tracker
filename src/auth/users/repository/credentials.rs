@@ -61,10 +61,10 @@ pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name
 }
 pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &str) -> Result<(String, String, String), String> {
     let clean_id = normalize_user_id(user_id)?;
-    let rec: Option<(String, String, String, String)> = conn
-        .query_row("SELECT password_hash, db_salt_hex, role, portfolio_key_hex FROM users WHERE user_id = ?1", params![clean_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+    let rec: Option<(String, String, String, String, bool)> = conn
+        .query_row("SELECT password_hash, db_salt_hex, role, portfolio_key_hex, zero_knowledge_mode FROM users WHERE user_id = ?1", params![clean_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? != 0)))
         .optional().map_err(|e| e.to_string())?;
-    let Some((stored_hash, salt_hex, role, stored_key)) = rec else {
+    let Some((stored_hash, salt_hex, role, stored_key, zk_mode)) = rec else {
         tracing::warn!(user_id = %clean_id, "Login failed: user_id not found in auth.db");
         return Err("Invalid user ID or password".to_string());
     };
@@ -74,7 +74,7 @@ pub fn verify_login_and_derive_key(conn: &Connection, user_id: &str, password: &
         return Err("Invalid user ID or password".to_string());
     }
     let hex_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{password}"), &hex::decode(&salt_hex).map_err(|e| e.to_string())?)?;
-    if stored_key.len() != 64 {
+    if !zk_mode && stored_key.len() != 64 {
         let _ = conn.execute("UPDATE users SET portfolio_key_hex = ?1 WHERE user_id = ?2", params![hex_key, clean_id]);
     }
     Ok((clean_id, role, hex_key))
@@ -85,13 +85,15 @@ pub fn change_user_password_and_rekey(auth_conn: &mut Connection, port_conn: &Co
     validate_password_policy(new_pw)?;
     if current_pw == new_pw { return Err("New password must be different from your current password".into()); }
     verify_login_and_derive_key(auth_conn, &clean_id, current_pw)?;
+    let zk_mode: bool = auth_conn.query_row("SELECT zero_knowledge_mode FROM users WHERE user_id = ?1", params![clean_id], |r| Ok(r.get::<_, i64>(0)? != 0)).unwrap_or(false);
     let pw_hash = Argon2::default().hash_password(new_pw.as_bytes(), &SaltString::generate(&mut OsRng)).map_err(|e| e.to_string())?.to_string();
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
     let new_key = derive_sqlcipher_hex_key(&format!("{clean_id}:{new_pw}"), &salt)?;
+    let stored_new_key = if zk_mode { String::new() } else { new_key.clone() };
     let tx = auth_conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
     check_and_record_password_history(&tx, &clean_id, new_pw, &pw_hash)?;
-    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, must_change_password=0, password_changed_at=datetime('now'), updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), new_key, clean_id]).map_err(|e| e.to_string())?;
+    let updated = tx.execute("UPDATE users SET password_hash=?1, db_salt_hex=?2, portfolio_key_hex=?3, must_change_password=0, password_changed_at=datetime('now'), updated_at=datetime('now') WHERE user_id=?4", params![pw_hash, hex::encode(salt), stored_new_key, clean_id]).map_err(|e| e.to_string())?;
     if updated == 0 { return Err(format!("User '{clean_id}' not found")); }
     port_conn.execute_batch(&format!("PRAGMA rekey = \"x'{new_key}'\";")).map_err(|e| format!("PRAGMA rekey failed: {e}"))?;
     tx.commit().map_err(|e| e.to_string())?;

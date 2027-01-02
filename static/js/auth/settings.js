@@ -131,6 +131,8 @@ export async function loadAccountProfile() {
     if (retEl) retEl.value = p.short_horizon_return_mode || 'simple_under_1y';
     const zoomRetEl = document.getElementById('accZoomReturnMode');
     if (zoomRetEl) zoomRetEl.value = p.zoom_return_mode || 'keep_portfolio_mode';
+    const zkEl = document.getElementById('accZeroKnowledgeToggle');
+    if (zkEl) zkEl.checked = Boolean(p.zero_knowledge_mode);
     syncTimezoneProfileControls(p.preferred_timezone || '');
     const liveEl = document.getElementById('accLiveUpdatesToggle');
     if (liveEl) liveEl.checked = p.live_updates_enabled !== false;
@@ -364,6 +366,7 @@ export async function handleSaveProfile(e) {
     const hitl_reversal_level = document.getElementById('accHitlLevel')?.value || 'always';
     const short_horizon_return_mode = document.getElementById('accReturnMode')?.value || 'simple_under_1y';
     const zoom_return_mode = document.getElementById('accZoomReturnMode')?.value || 'keep_portfolio_mode';
+    const zero_knowledge_mode = Boolean(document.getElementById('accZeroKnowledgeToggle')?.checked);
     const preferred_timezone = document.getElementById('accUseLocalTzToggle')?.checked
         ? ''
         : (document.getElementById('accPreferredTimezone')?.value || '');
@@ -371,7 +374,7 @@ export async function handleSaveProfile(e) {
     const res = await apiFetch('/api/auth/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level, short_horizon_return_mode, zoom_return_mode, preferred_timezone })
+        body: JSON.stringify({ display_name, email, live_updates_enabled, hitl_reversal_level, short_horizon_return_mode, zoom_return_mode, zero_knowledge_mode, preferred_timezone })
     });
     const data = await res.json();
     if (res.ok) {
