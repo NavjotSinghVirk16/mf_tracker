@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     db_salt_hex        TEXT NOT NULL,
     portfolio_key_hex  TEXT NOT NULL DEFAULT '',
     hitl_reversal_level TEXT NOT NULL DEFAULT 'always',
+    short_horizon_return_mode TEXT NOT NULL DEFAULT 'simple_under_1y',
+    zoom_return_mode TEXT NOT NULL DEFAULT 'keep_portfolio_mode',
     preferred_timezone TEXT NOT NULL DEFAULT '',
     gemini_api_key     TEXT NOT NULL DEFAULT '',
     ai_features_json   TEXT NOT NULL DEFAULT '{}',

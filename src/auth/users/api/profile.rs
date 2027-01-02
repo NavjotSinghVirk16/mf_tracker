@@ -14,6 +14,10 @@ pub struct UpdateProfileRequest {
     #[serde(default)]
     pub hitl_reversal_level: Option<String>,
     #[serde(default)]
+    pub short_horizon_return_mode: Option<String>,
+    #[serde(default)]
+    pub zoom_return_mode: Option<String>,
+    #[serde(default)]
     pub preferred_timezone: Option<String>,
     #[serde(default)]
     pub gemini_api_key: Option<String>,
@@ -51,7 +55,7 @@ pub async fn update_profile(State(state): State<AppState>, auth: AuthenticatedUs
     let (auth_db, uid) = (state.auth_db.clone(), auth.user_id.clone());
     let profile = tokio::task::spawn_blocking(move || -> Result<UserProfile, String> {
         let c = auth_db.lock().map_err(|_| "Auth DB lock poisoned".to_string())?;
-        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled, p.hitl_reversal_level.as_deref(), p.preferred_timezone.as_deref(), p.gemini_api_key.as_deref(), p.clear_gemini_api_key, p.ai_features.as_ref())
+        update_user_profile(&c, &uid, &p.display_name, &p.email, p.live_updates_enabled, p.hitl_reversal_level.as_deref(), p.short_horizon_return_mode.as_deref(), p.zoom_return_mode.as_deref(), p.preferred_timezone.as_deref(), p.gemini_api_key.as_deref(), p.clear_gemini_api_key, p.ai_features.as_ref())
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     let ai_status = state.ai_provider.as_ref().map(|ai| ai.status_for_user(&state, &auth.user_id));

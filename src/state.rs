@@ -100,6 +100,7 @@ pub trait AiProvider: Send + Sync {
 pub trait IdentityProvider: Send + Sync {
     fn get_user_contact(&self, user_id: &str) -> (String, String);
     fn get_user_hitl_level(&self, _user_id: &str) -> String { "always".to_string() }
+    fn get_user_return_modes(&self, _user_id: &str) -> (String, String) { ("simple_under_1y".into(), "keep_portfolio_mode".into()) }
     fn get_user_gemini_key(&self, _user_id: &str) -> Option<String> { None }
     fn can_request_daily_cas(&self, _user_id: &str) -> bool { false }
     fn can_receive_live_event(&self, listener_user_id: &str, target_owner_id: &str) -> bool;

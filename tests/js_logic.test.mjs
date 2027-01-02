@@ -62,10 +62,14 @@ test('window-metrics & tx-sort: quarterly aggregation, windowed XIRR & tx sortin
     assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': true }), { yAxisIndex: 0, allHidden: false, yVals: [0] });
     assert.deepEqual(resolveBubbleAnchorSeries(bPts, 'portfolio', { 'Invested Amount': false, 'Current Value': false, 'Period Change': false }), { yAxisIndex: 1, allHidden: true, yVals: [0] });
 
-    const win = computeWindowSummary(series, {}, 0, 2, false);
-    assert.equal(win.invested, 5000);
-    assert.equal(win.pnl, 1200);
-    assert.ok(win.xirr > 0);
+    const winKeep = computeWindowSummary(series, { short_horizon_return_mode: 'simple_under_1y', zoom_return_mode: 'keep_portfolio_mode' }, 0, 2, false);
+    assert.equal(winKeep.invested, 5000);
+    assert.equal(winKeep.pnl, 1200);
+    assert.equal(winKeep.isAnnualized, true);
+    assert.ok(winKeep.xirr > 0);
+
+    const winSimple = computeWindowSummary(series, { short_horizon_return_mode: 'simple_under_1y', zoom_return_mode: 'apply_window_threshold' }, 0, 2, false);
+    assert.equal(winSimple.isAnnualized, false);
 
     const txs = [
         { id: 1, fund_name: 'HDFC Flexi', amc_name: 'HDFC', folio_no: '1', isin: 'I1', tx_date: '2026-01-01', tx_type: 'SIP', net_amount: 5000, gross_amount: 5000, units: 50, nav: 100, stamp_duty: 0.25, stt: 0 },

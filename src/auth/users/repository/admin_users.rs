@@ -6,17 +6,17 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
 pub fn list_all_users(conn: &Connection) -> Result<Vec<UserProfile>, String> {
-    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, preferred_timezone, gemini_api_key, ai_features_json, allow_daily_cas_requests, must_change_password, password_changed_at, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT user_id, display_name, email, role, live_updates_enabled, hitl_reversal_level, short_horizon_return_mode, zoom_return_mode, preferred_timezone, gemini_api_key, ai_features_json, allow_daily_cas_requests, must_change_password, password_changed_at, created_at, updated_at FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END ASC, created_at ASC").map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |r| {
-        let rk: String = r.get(7)?;
-        let ra: String = r.get(8)?;
-        let allow_daily: bool = r.get::<_, i64>(9)? != 0;
-        let forced: bool = r.get::<_, i64>(10)? != 0;
-        let pw_at: String = r.get(11)?;
-        let ca: String = r.get(12)?;
-        let ua: String = r.get(13)?;
+        let rk: String = r.get(9)?;
+        let ra: String = r.get(10)?;
+        let allow_daily: bool = r.get::<_, i64>(11)? != 0;
+        let forced: bool = r.get::<_, i64>(12)? != 0;
+        let pw_at: String = r.get(13)?;
+        let ca: String = r.get(14)?;
+        let ua: String = r.get(15)?;
         let (must_change, reason) = super::users::compute_password_change_requirement(forced, &pw_at);
-        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, preferred_timezone: r.get(6)?, has_gemini_api_key: !rk.trim().is_empty(), ai_features: serde_json::from_str(&ra).unwrap_or_default(), allow_daily_cas_requests: allow_daily, must_change_password: must_change, password_change_reason: reason, created_at: crate::utils::utc_db_to_iso(&ca), updated_at: crate::utils::utc_db_to_iso(&ua) })
+        Ok(UserProfile { user_id: r.get(0)?, display_name: r.get(1)?, email: r.get(2)?, role: r.get(3)?, live_updates_enabled: r.get::<_, i64>(4)? != 0, hitl_reversal_level: r.get(5)?, short_horizon_return_mode: r.get(6)?, zoom_return_mode: r.get(7)?, preferred_timezone: r.get(8)?, has_gemini_api_key: !rk.trim().is_empty(), ai_features: serde_json::from_str(&ra).unwrap_or_default(), allow_daily_cas_requests: allow_daily, must_change_password: must_change, password_change_reason: reason, created_at: crate::utils::utc_db_to_iso(&ca), updated_at: crate::utils::utc_db_to_iso(&ua) })
     }).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }

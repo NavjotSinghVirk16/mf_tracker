@@ -72,6 +72,23 @@
                 <select id="accPreferredTimezone" onchange="onPreferredTimezoneSelectChange(this.value)" style="color-scheme: dark;"
                     class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500"></select>
             </div>
+            <div>
+                <label class="block text-slate-400 mb-1">Short-Horizon Return Calculation</label>
+                <select id="accReturnMode" style="color-scheme: dark;"
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500">
+                    <option value="simple_under_1y">Simple Return (&lt; 1 Year), XIRR (&ge; 1 Year) — SEBI Standard</option>
+                    <option value="simple_under_30d">Simple Return (&lt; 30 Days), XIRR (&ge; 30 Days)</option>
+                    <option value="always_xirr">Always XIRR (Annualized from Day 1)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-slate-400 mb-1">Zoomed Chart Window Return Mode</label>
+                <select id="accZoomReturnMode" style="color-scheme: dark;"
+                    class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-xs text-slate-100 focus:outline-none focus:border-blue-500">
+                    <option value="keep_portfolio_mode">Keep Portfolio Horizon Mode (Recommended)</option>
+                    <option value="apply_window_threshold">Apply Threshold to Zoomed Window Span</option>
+                </select>
+            </div>
             <div class="sm:col-span-2 flex items-center justify-between gap-3 bg-bg border border-border rounded-xl px-3.5 py-2.5">
                 <div>
                     <div class="font-semibold text-slate-100">Live UI Updates &amp; Toast Notifications</div>

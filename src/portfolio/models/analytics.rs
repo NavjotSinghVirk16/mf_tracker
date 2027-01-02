@@ -24,7 +24,9 @@ pub struct FundSummary {
     pub realised_gain: f64,   // Cumulative profit/loss booked on redemptions/switch-outs
     pub absolute_gain: f64,   // Total gain/loss = unrealised_gain + realised_gain
     pub absolute_gain_pct: f64, // Return % on active invested capital (or total cost sold for exited funds)
-    pub xirr: f64,              // Annualized return percentage across full cash-flow history
+    pub xirr: f64,              // Simple return (< threshold) or annualized XIRR (>= threshold)
+    pub is_annualized: bool,
+    pub holding_days: i64,
     pub todays_gain: f64,       // active_units * (Latest NAV - Yesterday NAV)
     pub todays_change_pct_of_total: f64, // (todays_gain / Total Portfolio Value) * 100
     pub latest_nav_date: Option<String>,
@@ -42,6 +44,10 @@ pub struct DashboardResponse {
     pub overall_realised_gain: f64,
     pub overall_gain: f64, // overall_unrealised_gain + overall_realised_gain
     pub overall_xirr: f64,
+    pub overall_is_annualized: bool,
+    pub overall_holding_days: i64,
+    pub short_horizon_return_mode: String,
+    pub zoom_return_mode: String,
     pub overall_todays_gain: f64,
     pub has_partial_history: bool,
     pub has_ambiguous_txs: bool,
@@ -199,7 +205,9 @@ pub struct PortfolioHistoryPoint {
     pub daily_change: f64,      // Market P&L change vs previous trading day (for green/red bars)
     pub daily_change_pct: f64,  // (daily_change / prev_day_value) * 100
     pub absolute_gain_pct: f64, // (profit_loss / invested_amount) * 100
-    pub xirr: f64,              // Rolling annualised XIRR (%) up to this date
+    pub xirr: f64,              // Rolling simple return or annualised XIRR (%) up to this date
+    pub is_annualized: bool,
+    pub elapsed_days: i64,
     pub update_status: String,  // "All Fund Values Updated" | "Partial Fund NAV" | "Exited All"
 }
 
@@ -215,6 +223,10 @@ pub struct PortfolioHistorySummary {
     pub ending_profit_loss: f64,
     pub ending_absolute_gain_pct: f64,
     pub ending_xirr: f64,
+    pub ending_is_annualized: bool,
+    pub ending_elapsed_days: i64,
+    pub short_horizon_return_mode: String,
+    pub zoom_return_mode: String,
     pub max_daily_gain: f64,
     pub max_daily_loss: f64,
     pub update_status: String,

@@ -189,7 +189,7 @@ function renderFundCard(f, nested) {
         <div class="flex items-center gap-1.5 shrink-0">
           ${minBtn}
           ${f.has_partial_history ? partialInfoBadge(f.partial_history_note) : ''}
-          <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">XIRR ${f.xirr.toFixed(1)}%</span>
+          <span class="px-2 py-0.5 rounded-md bg-bg border border-border text-xs font-bold ${signClass(f.xirr)}">${f.is_annualized === false ? 'Return' : 'XIRR'} ${f.xirr.toFixed(1)}%</span>
         </div>
       </div>
       <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2.5 pt-2.5 border-t border-border/70 text-xs">

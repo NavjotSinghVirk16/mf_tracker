@@ -1,21 +1,33 @@
-use super::{fifo::*, nav_lookup::NavSnapshot};
+use super::{fifo::*, nav_lookup::NavSnapshot, xirr_solver::{ReturnHorizonMode, compute_horizon_return}};
 use crate::portfolio::{config::PortfolioConfig, models::analytics::{Category, DashboardResponse, FundSummary}};
 use crate::utils::{round2, round4};
 use chrono::NaiveDate;
 use std::collections::{HashMap, VecDeque};
-use xirr::{Payment, compute};
 
 pub fn calculate_dashboard(
     transactions: &[PortfolioTxRow],
     nav_by_code: &HashMap<i64, NavSnapshot>,
     nav_by_isin: &HashMap<String, NavSnapshot>,
 ) -> DashboardResponse {
+    calculate_dashboard_with_mode(transactions, nav_by_code, nav_by_isin, "simple_under_1y", "keep_portfolio_mode")
+}
+
+pub fn calculate_dashboard_with_mode(
+    transactions: &[PortfolioTxRow],
+    nav_by_code: &HashMap<i64, NavSnapshot>,
+    nav_by_isin: &HashMap<String, NavSnapshot>,
+    return_mode_raw: &str,
+    zoom_mode_raw: &str,
+) -> DashboardResponse {
+    let ret_mode = ReturnHorizonMode::parse(return_mode_raw);
     if transactions.is_empty() {
         return DashboardResponse {
             funds: Vec::new(), exited_funds: Vec::new(), overall_invested: 0.0,
             overall_current_value: 0.0, overall_unrealised_gain: 0.0, overall_realised_gain: 0.0,
-            overall_gain: 0.0, overall_xirr: 0.0, overall_todays_gain: 0.0, has_partial_history: false,
-            has_ambiguous_txs: false,
+            overall_gain: 0.0, overall_xirr: 0.0, overall_is_annualized: ret_mode == ReturnHorizonMode::AlwaysXirr,
+            overall_holding_days: 0, short_horizon_return_mode: return_mode_raw.to_string(),
+            zoom_return_mode: zoom_mode_raw.to_string(), overall_todays_gain: 0.0,
+            has_partial_history: false, has_ambiguous_txs: false,
         };
     }
 
@@ -23,11 +35,11 @@ pub fn calculate_dashboard(
         folio: String, amc_name: String, isin: String, scheme_code: Option<i64>, fund_name: String,
         category: Category, fifo_lots: VecDeque<FifoLot>, total_cost_sold: f64,
         realised_gain: f64, last_tx_nav: f64, last_tx_date: String, latest_cas_bal: Option<f64>,
-        has_opening_baseline: bool, cashflows: Vec<Payment>,
+        has_opening_baseline: bool, cashflows: Vec<(NaiveDate, f64)>,
     }
 
     let mut holdings_map: HashMap<(String, String), HoldingAcc> = HashMap::new();
-    let mut overall_cashflows: Vec<Payment> = Vec::new();
+    let mut overall_cashflows: Vec<(NaiveDate, f64)> = Vec::new();
     let mut latest_valuation_date: Option<NaiveDate> = None;
     let today = crate::utils::today_configured_tz();
     for tx in transactions {
@@ -55,8 +67,8 @@ pub fn calculate_dashboard(
         } else if is_reversal_candidate(tx, fallback_date, &entry.fifo_lots) {
             let (_, cc, md) = apply_reversal_to_fifo(&mut entry.fifo_lots, tx);
             if let Some(d) = md {
-                if let Some(p) = entry.cashflows.iter().rposition(|x| x.date == d && (x.amount + cc).abs() <= 1.0) { entry.cashflows.remove(p); }
-                if let Some(p) = overall_cashflows.iter().rposition(|x| x.date == d && (x.amount + cc).abs() <= 1.0) { overall_cashflows.remove(p); }
+                if let Some(p) = entry.cashflows.iter().rposition(|x| x.0 == d && (x.1 + cc).abs() <= 1.0) { entry.cashflows.remove(p); }
+                if let Some(p) = overall_cashflows.iter().rposition(|x| x.0 == d && (x.1 + cc).abs() <= 1.0) { overall_cashflows.remove(p); }
             }
             0.0
         } else if tx.units < 0.0 {
@@ -76,22 +88,22 @@ pub fn calculate_dashboard(
 
         if let Some(d) = parsed_date {
             if signed_cf.abs() > f64::EPSILON {
-                let p = Payment { date: d, amount: signed_cf };
-                entry.cashflows.push(p);
-                overall_cashflows.push(p);
+                entry.cashflows.push((d, signed_cf));
+                overall_cashflows.push((d, signed_cf));
             }
             if latest_valuation_date.map_or(true, |ld| d > ld) { latest_valuation_date = Some(d); }
         }
     }
 
-    let eps = PortfolioConfig::load().active_units_epsilon;
+    let cfg = PortfolioConfig::load();
+    let eps = cfg.active_units_epsilon;
     let recon_tol = crate::cas_ingest::config::CasIngestConfig::load().reconciliation_tolerance.max(0.0);
     let val_date = latest_valuation_date.map_or(today, |d| d.max(today));
     let (mut active_funds, mut exited_funds) = (Vec::new(), Vec::new());
     let (mut tot_val, mut tot_inv, mut tot_unr, mut tot_real, mut tot_1d) = (0.0, 0.0, 0.0, 0.0, 0.0);
 
     let mut any_partial = false;
-    for (_, mut acc) in holdings_map {
+    for (_, acc) in holdings_map {
         let raw_units: f64 = acc.fifo_lots.iter().map(|l| l.units).sum();
         let rem_cost: f64 = acc.fifo_lots.iter().map(|l| l.cost).sum();
         let unrec_gap = acc.latest_cas_bal.is_some_and(|cb| (cb - raw_units).abs() > recon_tol);
@@ -114,7 +126,10 @@ pub fn calculate_dashboard(
             let unr = cur - inv;
             let abs_g = unr + acc.realised_gain;
             let d1 = raw_units * (snap.latest_nav - snap.prev_nav);
-            let xirr = if cur > 0.0 && !acc.cashflows.is_empty() { acc.cashflows.push(Payment { date: val_date, amount: cur }); compute_xirr_pct(&acc.cashflows) } else { 0.0 };
+            let first_d = acc.cashflows.first().map(|x| x.0).unwrap_or(val_date);
+            let hold_days = (val_date - first_d).num_days().max(0);
+            let rel_cfs: Vec<(f64, f64)> = acc.cashflows.iter().map(|&(d, amt)| ((d - first_d).num_days() as f64, amt)).collect();
+            let (xirr, is_ann, _) = if cur > 0.0 && !rel_cfs.is_empty() { compute_horizon_return(&cfg, ret_mode, &rel_cfs, hold_days, cur, 0.12) } else { (0.0, ret_mode == ReturnHorizonMode::AlwaysXirr, 0.12) };
             tot_val += cur; tot_inv += inv; tot_unr += unr; tot_1d += d1;
             active_funds.push(FundSummary {
                 isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: true,
@@ -122,17 +137,21 @@ pub fn calculate_dashboard(
                 unrealised_gain: round2(unr), unrealised_gain_pct: if inv > 0.0 { round2((unr / inv) * 100.0) } else { 0.0 },
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
                 absolute_gain_pct: if inv > 0.0 { round2((abs_g / inv) * 100.0) } else { 0.0 },
-                xirr: round2(xirr), todays_gain: round2(d1), todays_change_pct_of_total: 0.0,
+                xirr, is_annualized: is_ann, holding_days: hold_days, todays_gain: round2(d1), todays_change_pct_of_total: 0.0,
                 latest_nav_date: nav_date, has_partial_history: has_partial, partial_history_note: partial_note,
             });
         } else {
-            let xirr = if !acc.cashflows.is_empty() { compute_xirr_pct(&acc.cashflows) } else { 0.0 };
+            let first_d = acc.cashflows.first().map(|x| x.0).unwrap_or(val_date);
+            let exit_d = acc.cashflows.last().map(|x| x.0).unwrap_or(first_d);
+            let hold_days = (exit_d - first_d).num_days().max(0);
+            let rel_cfs: Vec<(f64, f64)> = acc.cashflows.iter().map(|&(d, amt)| ((d - first_d).num_days() as f64, amt)).collect();
+            let (xirr, is_ann, _) = if !rel_cfs.is_empty() { compute_horizon_return(&cfg, ret_mode, &rel_cfs, hold_days, 0.0, 0.12) } else { (0.0, ret_mode == ReturnHorizonMode::AlwaysXirr, 0.12) };
             let pct = if acc.total_cost_sold > 0.0 { (acc.realised_gain / acc.total_cost_sold) * 100.0 } else { 0.0 };
             exited_funds.push(FundSummary {
                 isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: false,
                 active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
-                absolute_gain_pct: round2(pct), xirr: round2(xirr), todays_gain: 0.0, todays_change_pct_of_total: 0.0,
+                absolute_gain_pct: round2(pct), xirr, is_annualized: is_ann, holding_days: hold_days, todays_gain: 0.0, todays_change_pct_of_total: 0.0,
                 latest_nav_date: None, has_partial_history: has_partial, partial_history_note: partial_note,
             });
         }
@@ -143,19 +162,19 @@ pub fn calculate_dashboard(
     if tot_val > 0.0 {
         for f in &mut active_funds { f.todays_change_pct_of_total = round2((f.todays_gain / tot_val) * 100.0); }
     }
-    let overall_xirr = if tot_val > 0.0 && !overall_cashflows.is_empty() {
-        overall_cashflows.push(Payment { date: val_date, amount: tot_val });
-        compute_xirr_pct(&overall_cashflows)
-    } else { 0.0 };
+    let ov_first = overall_cashflows.first().map(|x| x.0).unwrap_or(val_date);
+    let ov_days = (val_date - ov_first).num_days().max(0);
+    let ov_cfs: Vec<(f64, f64)> = overall_cashflows.iter().map(|&(d, amt)| ((d - ov_first).num_days() as f64, amt)).collect();
+    let (overall_xirr, overall_is_ann, _) = if tot_val > 0.0 && !ov_cfs.is_empty() {
+        compute_horizon_return(&cfg, ret_mode, &ov_cfs, ov_days, tot_val, 0.12)
+    } else { (0.0, ret_mode == ReturnHorizonMode::AlwaysXirr, 0.12) };
 
     DashboardResponse {
         funds: active_funds, exited_funds, overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
         overall_unrealised_gain: round2(tot_unr), overall_realised_gain: round2(tot_real),
-        overall_gain: round2(tot_unr + tot_real), overall_xirr: round2(overall_xirr), overall_todays_gain: round2(tot_1d),
+        overall_gain: round2(tot_unr + tot_real), overall_xirr, overall_is_annualized: overall_is_ann,
+        overall_holding_days: ov_days, short_horizon_return_mode: return_mode_raw.to_string(),
+        zoom_return_mode: zoom_mode_raw.to_string(), overall_todays_gain: round2(tot_1d),
         has_partial_history: any_partial, has_ambiguous_txs: false,
     }
-}
-
-fn compute_xirr_pct(payments: &Vec<Payment>) -> f64 {
-    match compute(payments) { Ok(r) if r.is_finite() => r * 100.0, _ => 0.0 }
 }

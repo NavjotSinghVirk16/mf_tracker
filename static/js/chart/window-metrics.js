@@ -5,29 +5,41 @@ function parseDayMs(dateStr) {
 
 const dayMs = (pt) => pt._ms ?? (pt._ms = parseDayMs(pt.date));
 
-function solveWindowXirr(series, sIdx, eIdx) {
+function solveWindowReturn(series, summary, sIdx, eIdx) {
     const first = series[sIdx];
     const last = series[eIdx];
-    const t0 = dayMs(first);
-    const tEnd = dayMs(last);
-    const daysTotal = (tEnd - t0) / 86400000;
-    if (daysTotal < 1) return 0;
+    const daysTotal = (dayMs(last) - dayMs(first)) / 86400000;
+    if (daysTotal < 1) return { ratePct: 0, isAnnualized: last.is_annualized !== false };
+
+    const retMode = summary?.short_horizon_return_mode || 'simple_under_1y';
+    const zoomMode = summary?.zoom_return_mode || 'keep_portfolio_mode';
+    const thresh = retMode === 'simple_under_30d' ? 30 : (retMode === 'always_xirr' ? 0 : 365);
+    const useSimple = zoomMode === 'apply_window_threshold'
+        ? (thresh > 0 && daysTotal < thresh)
+        : (last.is_annualized === false);
 
     const flows = [];
-    if (first.current_value > 0) flows.push({ yrs: 0, cf: -first.current_value });
+    if (first.current_value > 0) flows.push({ days: 0, ext: first.current_value });
     for (let i = sIdx + 1; i <= eIdx; i++) {
         const netFlow = series[i].invested_amount - series[i - 1].invested_amount;
-        if (Math.abs(netFlow) > 0.01) {
-            flows.push({ yrs: (dayMs(series[i]) - t0) / 31536000000, cf: -netFlow });
-        }
+        if (Math.abs(netFlow) > 0.01) flows.push({ days: (dayMs(series[i]) - dayMs(first)) / 86400000, ext: netFlow });
     }
-    flows.push({ yrs: daysTotal / 365, cf: last.current_value });
-    if (flows.length < 2) return 0;
-
+    if (useSimple) {
+        let netExt = 0, weightedCap = 0;
+        for (const f of flows) {
+            netExt += f.ext;
+            weightedCap += f.ext * Math.max(0, Math.min(1, (daysTotal - f.days) / daysTotal));
+        }
+        const denom = weightedCap > 1 ? weightedCap : Math.abs(netExt);
+        return { ratePct: denom > 1 ? ((last.current_value - netExt) / denom) * 100 : 0, isAnnualized: false };
+    }
+    const xFlows = flows.map(f => ({ yrs: f.days / 365, cf: -f.ext }));
+    xFlows.push({ yrs: daysTotal / 365, cf: last.current_value });
+    if (xFlows.length < 2) return { ratePct: 0, isAnnualized: true };
     let rate = 0.12;
     for (let iter = 0; iter < 50; iter++) {
         let npv = 0, dNpv = 0;
-        for (const f of flows) {
+        for (const f of xFlows) {
             const base = Math.max(1 + rate, 0.001);
             const disc = Math.pow(base, f.yrs);
             npv += f.cf / disc;
@@ -36,7 +48,7 @@ function solveWindowXirr(series, sIdx, eIdx) {
         if (Math.abs(npv) < 1e-4 || Math.abs(dNpv) < 1e-8) break;
         rate = Math.max(-0.999, Math.min(100, rate - npv / dNpv));
     }
-    return isFinite(rate) ? rate * 100 : 0;
+    return { ratePct: isFinite(rate) ? Math.max(-500, Math.min(500, rate * 100)) : 0, isAnnualized: true };
 }
 
 export function computeWindowSummary(series, summary, sIdx, eIdx, isFull) {
@@ -50,18 +62,21 @@ export function computeWindowSummary(series, summary, sIdx, eIdx, isFull) {
             pnl: summary.ending_profit_loss,
             pct: summary.ending_absolute_gain_pct,
             xirr: summary.ending_xirr,
+            isAnnualized: summary.ending_is_annualized !== false,
         };
     }
     const netInvested = last.invested_amount - first.invested_amount;
     const pnl = last.profit_loss - first.profit_loss;
     const capitalBase = Math.max(first.current_value + Math.max(netInvested, 0), 1);
+    const win = solveWindowReturn(series, summary, sIdx, eIdx);
     return {
         invested: netInvested,
         value: last.current_value,
         valDelta: last.current_value - first.current_value,
         pnl,
         pct: (pnl / capitalBase) * 100,
-        xirr: solveWindowXirr(series, sIdx, eIdx),
+        xirr: win.ratePct,
+        isAnnualized: win.isAnnualized,
     };
 }
 

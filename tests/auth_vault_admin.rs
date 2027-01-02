@@ -117,8 +117,10 @@ async fn test_admin_http_users_sql_log_level_and_feature_routes() {
     assert_eq!(call(&app, "POST", "/api/admin/maintenance/action", Some(a_tok), Some(json!({"action":"wal_checkpoint"}))).await.0, StatusCode::OK);
     assert_eq!(call(&app, "POST", "/api/admin/log-level", Some(a_tok), Some(json!({"filter":"mf_tracker=info"}))).await.1["filter"], "mf_tracker=info");
     assert_eq!(call(&app, "GET", "/api/admin/configs", Some(a_tok), None).await.1.as_array().unwrap().len(), 8);
-    let (p_st, p_v) = call(&app, "POST", "/api/auth/profile", Some(a_tok), Some(json!({"display_name":"Alice","email":"a@t.com","gemini_api_key":"AIzaTestKey123","ai_features":{"isin_disambiguation":true,"tx_reversal_review":true,"tax_harvest_insights":false}}))).await;
+    let (p_st, p_v) = call(&app, "POST", "/api/auth/profile", Some(a_tok), Some(json!({"display_name":"Alice","email":"a@t.com","short_horizon_return_mode":"simple_under_30d","zoom_return_mode":"apply_window_threshold","gemini_api_key":"AIzaTestKey123","ai_features":{"isin_disambiguation":true,"tx_reversal_review":true,"tax_harvest_insights":false}}))).await;
     assert_eq!(p_st, StatusCode::OK);
+    assert_eq!(p_v["short_horizon_return_mode"], "simple_under_30d");
+    assert_eq!(p_v["zoom_return_mode"], "apply_window_threshold");
     assert_eq!(p_v["has_gemini_api_key"], true);
     assert!(p_v.get("gemini_api_key").is_none(), "Raw Gemini key must never be serialized to client");
     assert_eq!(p_v["ai_features"]["tx_reversal_review"], true);

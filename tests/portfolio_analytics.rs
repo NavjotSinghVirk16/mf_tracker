@@ -115,6 +115,8 @@ fn test_portfolio_history_daily_weekly_monthly_and_filters() {
         ..Default::default()
     }).unwrap();
     assert_eq!(ten_yr.summary.start_date, "2026-01-05");
+    assert!(!ten_yr.summary.ending_is_annualized, "36-day holding must use Modified Dietz simple return under simple_under_1y");
+    assert!((ten_yr.summary.ending_xirr - 20.0).abs() < 0.05);
 }
 
 // ============================================================================

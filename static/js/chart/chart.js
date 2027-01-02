@@ -94,6 +94,8 @@ function updateSummaryFromRange(startIdx, endIdx) {
     const pnlEl = document.getElementById('chPnl');
     pnlEl.innerHTML = `${fmtINR(m.pnl)} (${m.pct.toFixed(1)}%)${pBadge}${aBadge}`;
     pnlEl.className = `font-bold inline-flex items-center gap-1 ${signClass(m.pnl)}`;
+    const xirrLblEl = document.getElementById('chXirrLabel');
+    if (xirrLblEl) xirrLblEl.textContent = m.isAnnualized === false ? 'Return:' : 'XIRR:';
     const xirrEl = document.getElementById('chXirr');
     xirrEl.innerHTML = `${m.xirr.toFixed(2)}%${pBadge}${aBadge}`;
     xirrEl.className = `font-bold text-slate-200 inline-flex items-center gap-1`;
@@ -124,7 +126,7 @@ const LEFT_AXIS_OPTS = [
 const RIGHT_AXIS_OPTS = [
     { value: 'portfolio', label: 'Portfolio ₹' },
     { value: 'pnl', label: 'Profit / Loss ₹' },
-    { value: 'xirr', label: 'Rolling XIRR %' },
+    { value: 'xirr', label: 'Rolling Return / XIRR %' },
     { value: 'abs_pct', label: 'Abs Gain %' },
     { value: 'multiple', label: 'Wealth Multiple (x)' },
     { value: 'drawdown', label: 'Drawdown %' },
@@ -514,7 +516,7 @@ function renderComboChart(series) {
                   <div>Profit / Loss: <b style="color:${pt.profit_loss >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.profit_loss)} (${pt.absolute_gain_pct.toFixed(1)}%)</b></div>
                   <div>${deltaLabel}: <b style="color:${pt.daily_change >= 0 ? '#4ade80' : '#f87171'}">${fmtINR(pt.daily_change)} (${(pt.daily_change_pct || 0).toFixed(2)}%)</b></div>
                   <div>Net Flow: <b>${fmtINR(-(pt.daily_cashflow || 0))}</b> • Multiple: <b>${(pt.wealthMultiple || 0).toFixed(2)}x</b></div>
-                  <div>Rolling XIRR: <b>${pt.xirr.toFixed(2)}%</b> • Drawdown: <b style="color:#fb7185">${(pt.drawdownPct || 0).toFixed(1)}%</b></div>
+                  <div>${pt.is_annualized === false ? 'Simple Return' : 'Rolling XIRR'}: <b style="color:${pt.is_annualized === false ? '#38bdf8' : '#fb923c'}">${pt.xirr.toFixed(2)}%</b> • Drawdown: <b style="color:#fb7185">${(pt.drawdownPct || 0).toFixed(1)}%</b></div>
                 `;
             }
         },
@@ -618,7 +620,9 @@ function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZ
     const isLeftPct = chartLeftMetric === 'delta_pct';
     const showInvested = chartRightMetric === 'portfolio';
     const rightData = series.map(p => ({ portfolio: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
-    const rightColor = { portfolio: '#facc15', pnl: '#34d399', xirr: '#c084fc', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
+    const rightColor = { portfolio: '#facc15', pnl: '#34d399', xirr: '#fb923c', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
+    const hasSimpleSeg = chartRightMetric === 'xirr' && series.some(p => p.is_annualized === false);
+    const hasAnnSeg = chartRightMetric === 'xirr' && series.some(p => p.is_annualized !== false);
     const dailyChg = series.map(p => {
         if (chartLeftMetric === 'cashflow') {
             const net = -(p.daily_cashflow || 0);
@@ -631,7 +635,10 @@ function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZ
         ...(emptyBar ? [] : [{ id: seriesKeys.bar, name: 'Period Change', type: 'bar', yAxisIndex: 0, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 900, animationEasing: 'cubicOut', data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } }]),
         ...(showInvested && !emptyRight && !emptyInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: series.map(p => p.invested_amount), showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
         ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 700, animationEasing: 'linear', data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
-        ...(emptyRight ? [] : [{ id: seriesKeys.right, name: 'Current Value', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: rightColor }, itemStyle: { color: rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } }]),
+        ...(emptyRight ? [] : (chartRightMetric === 'xirr' && hasSimpleSeg && hasAnnSeg ? [
+            { id: `${seriesKeys.right}_simple`, name: 'Simple Return', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', connectNulls: false, data: series.map((p, i) => (p.is_annualized === false || (i > 0 && series[i - 1].is_annualized === false)) ? p.xirr : null), showSymbol: false, lineStyle: { width: 2.5, color: '#38bdf8' }, itemStyle: { color: '#38bdf8' }, markLine: { symbol: 'none', silent: true, data: zeroLine } },
+            { id: seriesKeys.right, name: 'Current Value', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', connectNulls: false, data: series.map(p => p.is_annualized !== false ? p.xirr : null), showSymbol: false, lineStyle: { width: 2.5, color: '#fb923c' }, itemStyle: { color: '#fb923c' } },
+        ] : [{ id: seriesKeys.right, name: 'Current Value', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: rightData, showSymbol: false, lineStyle: { width: 2.5, color: chartRightMetric === 'xirr' && hasSimpleSeg ? '#38bdf8' : rightColor }, itemStyle: { color: chartRightMetric === 'xirr' && hasSimpleSeg ? '#38bdf8' : rightColor }, markLine: { symbol: 'none', silent: true, data: zeroLine } }])),
         ...(!emptyTx && txBubbleSpec?.data?.length ? [{ id: seriesKeys.tx, name: 'Tx Volume', type: 'scatter', yAxisIndex: txBubbleSpec.yAxisIndex, z: 5, animation: true, animationThreshold: 10000000, animationDuration: 300, animationEasing: 'backOut', animationDelay: (idx) => txBubbleSpec.data[idx]?.appearDelay || 0, animationDurationUpdate: 600, animationEasingUpdate: 'cubicOut', progressive: 0, markLine: { symbol: 'none', silent: true, data: bubbleZeroLine }, data: txBubbleSpec.data }] : []),
     ];
 }
