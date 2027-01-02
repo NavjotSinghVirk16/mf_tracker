@@ -135,6 +135,76 @@ pub fn upsert_nav_batch(
 /// Finds the oldest `MAX(nav_date)` across all non-closed schemes (`status IN ('active', 'reactivated')`).
 ///
 /// Returns `Ok(None)` when no active/reactivated schemes have any NAV history yet.
+pub fn coalesce_date_ranges(mut ranges: Vec<(NaiveDate, NaiveDate)>) -> Vec<(NaiveDate, NaiveDate)> {
+    ranges.retain(|(s, e)| s <= e);
+    if ranges.is_empty() { return Vec::new(); }
+    ranges.sort_by_key(|r| r.0);
+    let mut merged = vec![ranges[0]];
+    for (s, e) in ranges.into_iter().skip(1) {
+        let last = merged.last_mut().unwrap();
+        if s <= last.1 + chrono::Duration::days(1) {
+            if e > last.1 { last.1 = e; }
+        } else {
+            merged.push((s, e));
+        }
+    }
+    merged
+}
+
+pub fn get_latest_db_nav_date(conn: &Connection) -> Result<Option<NaiveDate>> {
+    let d: Option<String> = conn.query_row("SELECT MAX(nav_date) FROM nav_history", [], |r| r.get(0))?;
+    Ok(d.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()))
+}
+
+pub fn get_closed_schemes_max_dates(conn: &Connection) -> Result<HashMap<i64, NaiveDate>> {
+    let mut st = conn.prepare(
+        "SELECT s.scheme_code, MAX(n.nav_date) FROM schemes s JOIN nav_history n ON n.scheme_code = s.scheme_code WHERE s.status = 'closed' GROUP BY s.scheme_code",
+    )?;
+    let mut out = HashMap::new();
+    for row in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.flatten() {
+        if let Ok(d) = NaiveDate::parse_from_str(&row.1, "%Y-%m-%d") {
+            out.insert(row.0, d);
+        }
+    }
+    Ok(out)
+}
+
+pub fn get_reactivated_catchup_ranges(conn: &Connection, prior_closed: &HashMap<i64, NaiveDate>, rolling_start: NaiveDate) -> Result<Vec<(NaiveDate, NaiveDate)>> {
+    if prior_closed.is_empty() { return Ok(Vec::new()); }
+    let mut st = conn.prepare("SELECT scheme_code FROM schemes WHERE status = 'reactivated'")?;
+    let codes: Vec<i64> = st.query_map([], |r| r.get(0))?.filter_map(Result::ok).collect();
+    let end_d = rolling_start - chrono::Duration::days(1);
+    let mut ranges = Vec::new();
+    for code in codes {
+        if let Some(&old_max) = prior_closed.get(&code) {
+            let start_d = old_max + chrono::Duration::days(1);
+            if start_d <= end_d { ranges.push((start_d, end_d)); }
+        }
+    }
+    Ok(coalesce_date_ranges(ranges))
+}
+
+pub fn detect_active_nav_holes(conn: &Connection, max_gap_days: i64) -> Result<Vec<(NaiveDate, NaiveDate)>> {
+    let mut st = conn.prepare(
+        "SELECT n.scheme_code, n.nav_date FROM nav_history n JOIN schemes s ON s.scheme_code = n.scheme_code WHERE s.status IN ('active', 'reactivated') ORDER BY n.scheme_code ASC, n.nav_date ASC",
+    )?;
+    let mut rows = st.query([])?;
+    let (mut prev_code, mut prev_date, mut holes) = (None::<i64>, None::<NaiveDate>, Vec::new());
+    while let Some(r) = rows.next()? {
+        let code: i64 = r.get(0)?;
+        let Ok(d) = NaiveDate::parse_from_str(&r.get::<_, String>(1)?, "%Y-%m-%d") else { continue };
+        if prev_code == Some(code)
+            && let Some(pd) = prev_date
+            && (d - pd).num_days() > max_gap_days
+        {
+            holes.push((pd + chrono::Duration::days(1), d - chrono::Duration::days(1)));
+        }
+        prev_code = Some(code);
+        prev_date = Some(d);
+    }
+    Ok(coalesce_date_ranges(holes))
+}
+
 pub fn get_oldest_active_scheme_max_date(conn: &Connection) -> Result<Option<NaiveDate>> {
     let min_max_str: Option<String> = conn.query_row(
         "
@@ -518,6 +588,14 @@ mod tests {
 
         let fund_d_after = search_schemes(&conn, "1004").unwrap();
         assert_eq!(fund_d_after[0].status, "reactivated");
+
+        let mut prior_closed = HashMap::new();
+        prior_closed.insert(1004, NaiveDate::from_ymd_opt(2026, 8, 23).unwrap());
+        let catchup = get_reactivated_catchup_ranges(&conn, &prior_closed, NaiveDate::from_ymd_opt(2026, 9, 27).unwrap()).unwrap();
+        assert_eq!(catchup, vec![(NaiveDate::from_ymd_opt(2026, 8, 24).unwrap(), NaiveDate::from_ymd_opt(2026, 9, 26).unwrap())]);
+
+        let holes = detect_active_nav_holes(&conn, 5).unwrap();
+        assert_eq!(holes, vec![(NaiveDate::from_ymd_opt(2026, 8, 24).unwrap(), NaiveDate::from_ymd_opt(2026, 12, 19).unwrap())]);
         let _ = std::fs::remove_dir_all(&cfg_dir);
     }
 

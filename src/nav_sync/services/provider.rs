@@ -152,4 +152,30 @@ impl NavProvider for SqliteNavProvider {
         }
         Ok(out)
     }
+
+    fn compute_missing_nav_ranges(
+        &self,
+        reqs: &[(String, Option<i64>, String)],
+        today: NaiveDate,
+    ) -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
+        let conn = open_readonly_nav_db(&self.nav_db_path).map_err(|e| e.to_string())?;
+        let mut isin_st = conn.prepare_cached(crate::nav_sync::repository::isin_links::DETERMINISTIC_ISIN_SCHEME_SQL).map_err(|e| e.to_string())?;
+        let mut bounds_st = conn.prepare_cached("SELECT MIN(nav_date), MAX(nav_date) FROM nav_history WHERE scheme_code = ?1").map_err(|e| e.to_string())?;
+        let mut ranges = Vec::new();
+        for (raw_isin, code_opt, earliest_str) in reqs {
+            let Ok(tx_d) = NaiveDate::parse_from_str(earliest_str.trim(), "%Y-%m-%d") else { continue };
+            let clean_isin = raw_isin.trim().to_uppercase();
+            let code = (*code_opt).or_else(|| if clean_isin.is_empty() { None } else { isin_st.query_row([&clean_isin], |r| r.get::<_, i64>(0)).ok() });
+            let Some(sc) = code else { continue };
+            let (min_s, max_s): (Option<String>, Option<String>) = bounds_st.query_row([sc], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or((None, None));
+            match (min_s.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()), max_s.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok())) {
+                (Some(min_d), Some(max_d)) => {
+                    if tx_d < min_d { ranges.push((tx_d, min_d - chrono::Duration::days(1))); }
+                    if max_d < today - chrono::Duration::days(5) { ranges.push((max_d + chrono::Duration::days(1), today)); }
+                }
+                _ => { if tx_d <= today { ranges.push((tx_d, today)); } }
+            }
+        }
+        Ok(crate::nav_sync::repository::nav_repo::coalesce_date_ranges(ranges))
+    }
 }

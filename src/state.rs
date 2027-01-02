@@ -54,6 +54,13 @@ pub trait NavProvider: Send + Sync {
         &self,
         items: &[(String, Option<i64>)],
     ) -> Result<HashMap<String, BTreeMap<NaiveDate, f64>>, String>;
+    fn compute_missing_nav_ranges(
+        &self,
+        _reqs: &[(String, Option<i64>, String)],
+        _today: NaiveDate,
+    ) -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
+        Ok(Vec::new())
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -640,6 +647,19 @@ impl AppState {
             }
         }
         counts
+    }
+
+    pub fn ensure_scheme_nav_coverage(&self, reqs: Vec<(String, Option<i64>, String)>) {
+        if reqs.is_empty() { return; }
+        let Some(nav) = self.nav_provider.clone() else { return; };
+        let today = SyncCoordinator::today_ist();
+        let coord = self.sync_coordinator.clone();
+        tokio::spawn(async move {
+            let Ok(Ok(ranges)) = tokio::task::spawn_blocking(move || nav.compute_missing_nav_ranges(&reqs, today)).await else { return; };
+            if !ranges.is_empty() {
+                let _ = coord.run_queued_ranges("cas_coverage_backfill", ranges).await;
+            }
+        });
     }
 
     pub fn relink_all_unlocked_sessions(&self) -> usize {

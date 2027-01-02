@@ -76,6 +76,10 @@ pub async fn upload_cas_pdf(State(state): State<AppState>, _g: OwnerWriteGuard, 
             true_warnings.push(w);
         }
     }
+    let coverage_reqs: Vec<(String, Option<i64>, String)> = rep.scheme_meta.iter()
+        .map(|s| (s.isin.clone(), s.scheme_code, rep.statement_from.clone()))
+        .collect();
+    state.ensure_scheme_nav_coverage(coverage_reqs);
     let summary = rep.summary;
     if !true_warnings.is_empty() { warn!(user_id = %auth.user_id, count = true_warnings.len(), "CAS reconciliation warnings"); }
     if summary.inserted_count > 0 {

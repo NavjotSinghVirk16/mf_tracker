@@ -55,6 +55,10 @@ pub async fn resolve_staged_cas_handler(State(state): State<AppState>, _g: Owner
     }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(ErrorResponse { error: "Worker panicked".into() })))?
       .map_err(|e| (StatusCode::BAD_REQUEST, Json(ErrorResponse { error: e })))?;
     if let Some(s) = stats_opt {
+        let cov_reqs: Vec<(String, Option<i64>, String)> = s.pending_targets.iter()
+            .map(|t| (t.isin.clone(), None, t.tx_date.clone()))
+            .collect();
+        state.ensure_scheme_nav_coverage(cov_reqs);
         let msg = format!("Confirmed staged CAS: {} new transaction(s) added ({} duplicates skipped).", s.inserted_count, s.skipped_duplicates);
         let _ = state.nav_events_tx.send(serde_json::json!({ "kind": "cas_imported", "user_id": auth.user_id, "message": msg }).to_string());
         return Ok(Json(serde_json::json!({ "inserted_count": s.inserted_count, "skipped_duplicates": s.skipped_duplicates, "pending_review_count": s.pending_review_count, "message": msg })));

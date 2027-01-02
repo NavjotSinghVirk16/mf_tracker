@@ -47,35 +47,86 @@ impl SyncCoordinator {
         self.execute_two_phase_auto_sync(trigger).await
     }
 
+    pub async fn run_queued_ranges(&self, trigger: &str, ranges: Vec<(NaiveDate, NaiveDate)>) -> Result<usize, String> {
+        let _permit = self.lock.acquire().await.map_err(|_| "Sync semaphore closed".to_string())?;
+        let merged = nav_repo::coalesce_date_ranges(ranges);
+        let mut total_ins = 0usize;
+        for (s, e) in merged {
+            let rep = self.execute_range_sync(trigger, s, e, false).await?;
+            total_ins += rep.rows_inserted + rep.rows_updated;
+        }
+        Ok(total_ins)
+    }
+
+    pub async fn run_weekly_hole_sweep(&self) -> Result<usize, String> {
+        let _permit = self.lock.acquire().await.map_err(|_| "Sync semaphore closed".to_string())?;
+        let stale_days = NavSyncConfig::load().stale_days_threshold.max(1);
+        let db_scan = self.nav_db.clone();
+        let holes = tokio::task::spawn_blocking(move || -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
+            let c = db_scan.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
+            nav_repo::detect_active_nav_holes(&c, stale_days).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())??;
+        let mut total_ins = 0usize;
+        for (s, e) in holes {
+            info!(from = %s, to = %e, "Weekly hole sweep backfilling detected NAV gap");
+            let rep = self.execute_range_sync("weekly_hole_sweep", s, e, false).await?;
+            total_ins += rep.rows_inserted + rep.rows_updated;
+        }
+        Ok(total_ins)
+    }
+
     async fn execute_two_phase_auto_sync(&self, trigger: &str) -> Result<BackfillSummary, String> {
         let cfg = NavSyncConfig::load();
         let today = Self::today_ist();
         let rolling_start = today - chrono::Duration::days(cfg.rolling_window_days);
-        let db_check = self.nav_db.clone();
-        let has_any_navs = tokio::task::spawn_blocking(move || -> Result<bool, String> {
-            let c = db_check.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
-            Ok(c.query_row("SELECT COUNT(*) FROM nav_history LIMIT 1", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string())? > 0)
+        let db_snap = self.nav_db.clone();
+        let (latest_db_date, oldest_active_max, prior_closed) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let c = db_snap.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
+            Ok((
+                nav_repo::get_latest_db_nav_date(&c).map_err(|e| e.to_string())?,
+                nav_repo::get_oldest_active_scheme_max_date(&c).map_err(|e| e.to_string())?,
+                nav_repo::get_closed_schemes_max_dates(&c).map_err(|e| e.to_string())?,
+            ))
         }).await.map_err(|e| e.to_string())??;
 
-        let phase1_start = if has_any_navs { rolling_start } else { NaiveDate::parse_from_str(&cfg.default_seed_date, "%Y-%m-%d").unwrap_or(rolling_start) };
-        let mut summary = self.execute_range_sync(trigger, phase1_start, today, true).await?;
-        if has_any_navs {
-            let db_gap = self.nav_db.clone();
-            let oldest = tokio::task::spawn_blocking(move || -> Result<Option<NaiveDate>, String> {
-                let c = db_gap.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
-                nav_repo::get_oldest_active_scheme_max_date(&c).map_err(|e| e.to_string())
-            }).await.map_err(|e| e.to_string())??;
-            if let Some(max_d) = oldest {
-                let (gap_start, gap_end) = (max_d + chrono::Duration::days(1), rolling_start - chrono::Duration::days(1));
-                if gap_start <= gap_end {
-                    info!(%gap_start, %gap_end, "Phase 2 per-fund gap detected; backfilling");
-                    let gap = self.execute_range_sync(&format!("{trigger}_gap_backfill"), gap_start, gap_end, false).await?;
-                    summary.from_date = gap.from_date; summary.rows_parsed += gap.rows_parsed;
-                    summary.rows_inserted += gap.rows_inserted; summary.rows_updated += gap.rows_updated;
-                    summary.message = format!("[{trigger}] Synced {} -> {}: parsed={}, inserted={}, updated={}, reactivated={}, closed={}", summary.from_date, summary.to_date, summary.rows_parsed, summary.rows_inserted, summary.rows_updated, summary.reactivated_schemes, summary.closed_schemes);
+        let has_any_navs = latest_db_date.is_some();
+        if !has_any_navs {
+            let seed_start = NaiveDate::parse_from_str(&cfg.default_seed_date, "%Y-%m-%d").unwrap_or(rolling_start);
+            return self.execute_range_sync(trigger, seed_start, today, true).await;
+        }
+        let mut summary = self.execute_range_sync(trigger, rolling_start, today, false).await?;
+        let win_days = cfg.rolling_window_days.max(1);
+        if let Some(max_d) = oldest_active_max {
+            let gap_start = max_d + chrono::Duration::days(1);
+            let mut cur_end = rolling_start - chrono::Duration::days(1);
+            while gap_start <= cur_end {
+                let cur_start = (cur_end - chrono::Duration::days(win_days - 1)).max(gap_start);
+                info!(%cur_start, %cur_end, "Phase 2 reverse chunk backfill");
+                let gap = self.execute_range_sync(&format!("{trigger}_gap_backfill"), cur_start, cur_end, false).await?;
+                summary.from_date = gap.from_date; summary.rows_parsed += gap.rows_parsed;
+                summary.rows_inserted += gap.rows_inserted; summary.rows_updated += gap.rows_updated;
+                cur_end = cur_start - chrono::Duration::days(1);
+            }
+        }
+        if summary.rows_parsed >= cfg.min_rows_for_lifecycle_update
+            && let Ok(life) = self.refresh_lifecycle().await
+        {
+            summary.reactivated_schemes = life.reactivated_count;
+            summary.closed_schemes = life.closed_count;
+            if life.reactivated_count > 0 {
+                let db_re = self.nav_db.clone();
+                let catchups = tokio::task::spawn_blocking(move || -> Result<Vec<(NaiveDate, NaiveDate)>, String> {
+                    let c = db_re.lock().map_err(|_| "AMFI NAV DB lock poisoned".to_string())?;
+                    nav_repo::get_reactivated_catchup_ranges(&c, &prior_closed, rolling_start).map_err(|e| e.to_string())
+                }).await.map_err(|e| e.to_string())??;
+                for (cs, ce) in catchups {
+                    info!(%cs, %ce, "Backfilling intermediate NAV history for reactivated scheme(s)");
+                    let rep = self.execute_range_sync("reactivated_catchup", cs, ce, false).await?;
+                    summary.rows_parsed += rep.rows_parsed; summary.rows_inserted += rep.rows_inserted; summary.rows_updated += rep.rows_updated;
                 }
             }
         }
+        summary.message = format!("[{trigger}] Synced {} -> {}: parsed={}, inserted={}, updated={}, reactivated={}, closed={}", summary.from_date, summary.to_date, summary.rows_parsed, summary.rows_inserted, summary.rows_updated, summary.reactivated_schemes, summary.closed_schemes);
         Ok(summary)
     }
     pub async fn run_manual_backfill(&self, req: BackfillRequest) -> Result<BackfillSummary, String> {

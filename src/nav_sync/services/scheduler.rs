@@ -35,6 +35,7 @@ pub async fn start_background_sync_worker(coordinator: SyncCoordinator, startup_
     }
     startup_ready.store(true, std::sync::atomic::Ordering::Release);
 
+    let mut last_hole_sweep_date: Option<chrono::NaiveDate> = None;
     loop {
         let (next_utc, label, wait_dur) = next_ist_schedule(Utc::now());
         let tz = crate::utils::configured_tz();
@@ -43,6 +44,18 @@ pub async fn start_background_sync_worker(coordinator: SyncCoordinator, startup_
         match coordinator.run_auto_sync(label).await {
             Ok(s) => info!(trigger = label, message = %s.message, "Scheduled sync complete"),
             Err(e) => error!(trigger = label, error = %e, "Scheduled sync failed"),
+        }
+        let cfg = NavSyncConfig::load();
+        let now_local = crate::utils::now_configured_tz();
+        let today_d = now_local.date_naive();
+        if cfg.weekly_hole_check_enabled
+            && last_hole_sweep_date != Some(today_d)
+            && now_local.format("%a").to_string().eq_ignore_ascii_case(cfg.weekly_hole_check_weekday.trim())
+        {
+            last_hole_sweep_date = Some(today_d);
+            if let Err(e) = coordinator.run_weekly_hole_sweep().await {
+                error!(error = %e, "Weekly NAV hole sweep failed");
+            }
         }
     }
 }

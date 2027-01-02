@@ -169,6 +169,7 @@ fn CRITICAL_INVARIANT_partial_cas_opening_balance_and_auto_purge() {
         fn resolve_scheme_by_isin(&self, _: &str) -> Result<Option<ResolvedSchemeInfo>, String> { Ok(None) }
         fn get_nav_snapshots(&self, _: &[i64], _: &[String]) -> Result<(HashMap<i64, NavSnapshotInfo>, HashMap<String, NavSnapshotInfo>), String> { Ok((HashMap::new(), HashMap::new())) }
         fn get_full_nav_histories(&self, _: &[(String, Option<i64>)]) -> Result<HashMap<String, BTreeMap<chrono::NaiveDate, f64>>, String> { Ok(HashMap::new()) }
+        fn compute_missing_nav_ranges(&self, _: &[(String, Option<i64>, String)], _: chrono::NaiveDate) -> Result<Vec<(chrono::NaiveDate, chrono::NaiveDate)>, String> { Ok(Vec::new()) }
     }
 
     let dir = std::env::temp_dir().join("mf_critical_partial_cas");
