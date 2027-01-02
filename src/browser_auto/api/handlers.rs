@@ -20,11 +20,12 @@ pub async fn get_schedule_handler(State(state): State<AppState>, auth: Authentic
 pub async fn save_schedule_handler(State(state): State<AppState>, auth: AuthenticatedUser, Json(p): Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>) -> Result<Json<crate::browser_auto::repository::schedule_store::BrowserScheduleDto>, (StatusCode, String)> {
     let priv_ok = state.identity_provider.as_ref().map(|id| id.can_request_daily_cas(&auth.user_id)).unwrap_or(false);
     let dto = crate::browser_auto::repository::schedule_store::upsert_schedule(&auth.user_id, p.enabled, p.interval_days, priv_ok).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    if dto.enabled.unwrap_or(false) && dto.interval_days > 0 && dto.last_requested_at.is_none()
+    let full_from = p.fetch_full_history_now.then(|| BrowserAutoConfig::load().min_from_date);
+    if (p.fetch_full_history_now || (dto.enabled.unwrap_or(false) && dto.interval_days > 0 && dto.last_requested_at.is_none()))
         && let Ok(list) = crate::browser_auto::repository::schedule_store::list_active_schedules()
         && let Some(rec) = list.into_iter().find(|r| r.user_id == auth.user_id)
     {
-        tokio::spawn(async move { let _ = crate::browser_auto::services::scheduler::run_scheduled_request_for_record(&state, &rec).await; });
+        tokio::spawn(async move { let _ = crate::browser_auto::services::scheduler::run_scheduled_request_with_from(&state, &rec, full_from).await; });
     }
     Ok(Json(dto))
 }

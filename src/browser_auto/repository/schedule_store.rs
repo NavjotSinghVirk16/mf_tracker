@@ -24,6 +24,8 @@ pub struct BrowserScheduleDto {
     pub enabled: Option<bool>,
     pub interval_days: u32,
     #[serde(default)]
+    pub fetch_full_history_now: bool,
+    #[serde(default)]
     pub min_interval_days: u32,
     #[serde(default)]
     pub last_requested_at: Option<String>,
@@ -102,12 +104,12 @@ pub fn get_schedule(user_id: &str, is_privileged: bool) -> Result<BrowserSchedul
     ).optional().map_err(|e| e.to_string())?;
     Ok(match rec {
         Some(r) => BrowserScheduleDto {
-            enabled: Some(r.enabled && r.interval_days > 0), interval_days: r.interval_days, min_interval_days: min_days,
+            enabled: Some(r.enabled && r.interval_days > 0), interval_days: r.interval_days, fetch_full_history_now: false, min_interval_days: min_days,
             last_requested_at: r.last_requested_at.map(|s| crate::utils::utc_db_to_iso(&s)), last_status: r.last_status,
             failed_attempts: r.failed_attempts, next_retry_at: r.next_retry_at.map(|s| crate::utils::utc_db_to_iso(&s)),
             next_scheduled_at: r.next_scheduled_at.map(|s| crate::utils::utc_db_to_iso(&s)),
         },
-        None => BrowserScheduleDto { enabled: Some(false), interval_days: 0, min_interval_days: min_days, last_requested_at: None, last_status: None, failed_attempts: 0, next_retry_at: None, next_scheduled_at: None },
+        None => BrowserScheduleDto { enabled: Some(false), interval_days: 0, fetch_full_history_now: false, min_interval_days: min_days, last_requested_at: None, last_status: None, failed_attempts: 0, next_retry_at: None, next_scheduled_at: None },
     })
 }
 

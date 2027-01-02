@@ -136,6 +136,7 @@ export async function handleAuth(e) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Authentication failed');
         sessionStorage.clear();
+        if (authMode === 'register') sessionStorage.setItem('mf_onboarding_pending', '1');
         localStorage.setItem('mf_token', data.token);
         window.location.replace('/');
     } catch (err) {
@@ -220,6 +221,7 @@ export async function enterApp() {
     try { await apiFetch('/api/cams-auto/flush-staged', { method: 'POST' }); } catch { }
     if (window.switchTab) await window.switchTab('overview');
     await loadDashboard();
+    await window.maybeOpenOnboardingDeck?.();
     await window.checkPendingTxReviews?.(true);
 }
 

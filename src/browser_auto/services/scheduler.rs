@@ -50,6 +50,10 @@ pub fn schedule_delayed_inbox_sync(state: AppState, user_id: String) {
 }
 
 pub async fn run_scheduled_request_for_record(state: &AppState, rec: &BrowserScheduleRecord) -> Result<(), String> {
+    run_scheduled_request_with_from(state, rec, None).await
+}
+
+pub async fn run_scheduled_request_with_from(state: &AppState, rec: &BrowserScheduleRecord, custom_from: Option<String>) -> Result<(), String> {
     let cfg = BrowserAutoConfig::load();
     if !cfg.is_enabled() { return Ok(()); }
     let priv_ok = state.identity_provider.as_ref().map(|id| id.can_request_daily_cas(&rec.user_id)).unwrap_or(false);
@@ -65,7 +69,7 @@ pub async fn run_scheduled_request_for_record(state: &AppState, rec: &BrowserSch
     info!(user_id = %rec.user_id, attempt = attempt_no, max_attempts = cfg.max_daily_attempts, "Triggering scheduled CAMS portal CAS request");
     let res: Result<String, String> = async {
         let creds = state.cams_auto_provider.as_ref().ok_or("CamsAutomationProvider missing")?.get_cas_credentials(&rec.user_id)?;
-        let req = CamsPortalRequest { email: creds.email, pan: creds.pan, pdf_password: creds.pdf_password, from_date: None, to_date: None, dry_run: None };
+        let req = CamsPortalRequest { email: creds.email, pan: creds.pan, pdf_password: creds.pdf_password, from_date: custom_from, to_date: None, dry_run: None };
         let rep = submit_cams_portal_form(&cfg, &req).await?;
         if rep.submitted {
             let next_iso = schedule_store::record_submission(&rec.user_id, &format!("Scheduled CAS Requested ({} → {})", rep.from_date, rep.to_date), priv_ok);
