@@ -309,7 +309,7 @@ test('refreshVaultSwitcher: toggles ro-vault-theme border accent class without l
 
 test('loadDashboard: skips /api/portfolio-history when vault has zero funds', async () => {
     const els = new Map([
-        ['kpiCurrent', { textContent: '' }], ['kpiInvested', { textContent: '' }], ['kpiActiveCount', { textContent: '' }],
+        ['kpiCurrent', { textContent: '' }], ['kpiInvested', { textContent: '' }], ['kpiTaxBasis', { textContent: '' }], ['allocTotalLabel', { textContent: '' }],
         ['kpiToday', { textContent: '', className: '' }], ['kpiUnrealised', { textContent: '', className: '' }],
         ['kpiUnrealisedPct', { textContent: '' }], ['kpiTotalGain', { textContent: '', innerHTML: '', className: '' }],
         ['kpiRealised', { textContent: '' }], ['kpiXirr', { innerHTML: '', className: '' }],

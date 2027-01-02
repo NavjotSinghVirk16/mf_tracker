@@ -17,6 +17,7 @@ pub struct FundSummary {
     pub folio: String,                   // e.g., "11517224 / 19"
     pub is_active: bool,                 // true if active_units > 0.0001, false if fully exited
     pub active_units: f64,               // Remaining units currently held (0.0 for exited funds)
+    pub out_of_pocket_invested: f64,     // Net external cash deployed (clamped >= 0.0)
     pub amount_invested: f64, // Remaining FIFO cost basis of active units (0.0 for exited funds)
     pub current_value: f64,   // active_units * Latest NAV (0.0 for exited funds)
     pub unrealised_gain: f64, // current_value - amount_invested
@@ -38,6 +39,7 @@ pub struct FundSummary {
 pub struct DashboardResponse {
     pub funds: Vec<FundSummary>, // Active holdings (sorted by current_value desc)
     pub exited_funds: Vec<FundSummary>, // Fully exited holdings (sorted by absolute realised_gain desc)
+    pub overall_out_of_pocket_invested: f64,
     pub overall_invested: f64,
     pub overall_current_value: f64,
     pub overall_unrealised_gain: f64,
@@ -199,7 +201,8 @@ pub struct PortfolioHistoryPoint {
     pub fy: String,             // e.g. "2026-27"
     pub quarter: String,        // e.g. "2026 Q3" (calendar) or quarter label for slicer
     pub daily_cashflow: f64,    // Net cash inflow/outflow on this date (0 on non-tx days)
-    pub invested_amount: f64,   // Cumulative net capital deployed up to this date
+    pub invested_amount: f64,   // Cumulative net out-of-pocket capital deployed up to this date
+    pub tax_cost_basis: f64,    // Stepped-up active FIFO tax cost basis on this date
     pub current_value: f64,     // Market value of held units on this date
     pub profit_loss: f64,       // current_value - invested_amount
     pub daily_change: f64,      // Market P&L change vs previous trading day (for green/red bars)
@@ -219,6 +222,7 @@ pub struct PortfolioHistorySummary {
     pub total_points: usize,
     pub starting_value: f64,
     pub ending_invested: f64,
+    pub ending_tax_cost_basis: f64,
     pub ending_value: f64,
     pub ending_profit_loss: f64,
     pub ending_absolute_gain_pct: f64,

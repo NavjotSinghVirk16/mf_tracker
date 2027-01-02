@@ -80,7 +80,7 @@ function updateSummaryFromRange(startIdx, endIdx) {
     const sIdx = Math.max(0, Math.min(startIdx, currentSeries.length - 1));
     const eIdx = Math.max(sIdx, Math.min(endIdx, currentSeries.length - 1));
     const isFull = sIdx === 0 && eIdx === currentSeries.length - 1 && chartPeriod === 'ALL';
-    const m = computeWindowSummary(currentSeries, currentSummary, sIdx, eIdx, isFull);
+    const m = computeWindowSummary(currentSeries, currentSummary, sIdx, eIdx, isFull, chartRightMetric);
 
     const rangeEl = document.getElementById('chDateRange');
     if (rangeEl) rangeEl.textContent = `${currentSeries[sIdx].date} → ${currentSeries[eIdx].date}`;
@@ -124,7 +124,8 @@ const LEFT_AXIS_OPTS = [
 ];
 
 const RIGHT_AXIS_OPTS = [
-    { value: 'portfolio', label: 'Portfolio ₹' },
+    { value: 'portfolio', label: 'Portfolio ₹ (Out-of-Pocket)' },
+    { value: 'portfolio_tax', label: 'Portfolio ₹ (Tax Cost Basis)' },
     { value: 'pnl', label: 'Profit / Loss ₹' },
     { value: 'xirr', label: 'Rolling Return / XIRR %' },
     { value: 'abs_pct', label: 'Abs Gain %' },
@@ -166,12 +167,12 @@ function renderChartDropdowns() {
     if (deltaEl) deltaEl.textContent = getIntervalDeltaLabel();
     const lSw = document.getElementById('chLeftLegendSwatch');
     if (lSw) lSw.className = `w-2.5 h-2 rounded-xs inline-block ${chartLeftMetric === 'cashflow' ? 'bg-sky-400' : 'bg-gain'}`;
-    const showInvested = chartRightMetric === 'portfolio';
+    const showInvested = chartRightMetric === 'portfolio' || chartRightMetric === 'portfolio_tax';
     document.getElementById('legBtnInvested')?.classList.toggle('hidden', !showInvested);
     document.getElementById('ovHurdleWrap')?.classList.toggle('hidden', !showInvested);
     const rLbl = document.getElementById('chRightLegendLabel');
     const rSw = document.getElementById('chRightLegendSwatch');
-    const meta = { portfolio: ['Value', 'bg-gold'], pnl: ['P&L ₹', 'bg-emerald-400'], xirr: ['XIRR %', 'bg-purple-400'], abs_pct: ['Gain %', 'bg-cyan-400'], multiple: ['Multiple', 'bg-orange-400'], drawdown: ['Drawdown', 'bg-rose-400'] }[chartRightMetric] || ['Value', 'bg-gold'];
+    const meta = { portfolio: ['Value', 'bg-gold'], portfolio_tax: ['Value (Tax)', 'bg-gold'], pnl: ['P&L ₹', 'bg-emerald-400'], xirr: ['XIRR %', 'bg-purple-400'], abs_pct: ['Gain %', 'bg-cyan-400'], multiple: ['Multiple', 'bg-orange-400'], drawdown: ['Drawdown', 'bg-rose-400'] }[chartRightMetric] || ['Value', 'bg-gold'];
     if (rLbl) rLbl.textContent = meta[0];
     if (rSw) rSw.className = `w-2.5 h-0.5 inline-block ${meta[1]}`;
     [['tx', 'btnOvTx'], ['fy', 'btnOvFy'], ['hurdle', 'btnOvHurdle']].forEach(([k, id]) => {
@@ -618,9 +619,11 @@ function bindSliderBalloonEvents(dom) {
 
 function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZeroLine, emptyBar = false, emptyRight = false, emptyTx = false, emptyInvested = false }) {
     const isLeftPct = chartLeftMetric === 'delta_pct';
-    const showInvested = chartRightMetric === 'portfolio';
-    const rightData = series.map(p => ({ portfolio: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
-    const rightColor = { portfolio: '#facc15', pnl: '#34d399', xirr: '#fb923c', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
+    const isTaxBasis = chartRightMetric === 'portfolio_tax';
+    const showInvested = chartRightMetric === 'portfolio' || isTaxBasis;
+    const invSeries = series.map(p => isTaxBasis ? (p.tax_cost_basis ?? p.invested_amount) : p.invested_amount);
+    const rightData = series.map(p => ({ portfolio: p.current_value, portfolio_tax: p.current_value, pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[chartRightMetric] ?? p.current_value));
+    const rightColor = { portfolio: '#facc15', portfolio_tax: '#facc15', pnl: '#34d399', xirr: '#fb923c', abs_pct: '#22d3ee', multiple: '#fb923c', drawdown: '#fb7185' }[chartRightMetric] || '#facc15';
     const hasSimpleSeg = chartRightMetric === 'xirr' && series.some(p => p.is_annualized === false);
     const hasAnnSeg = chartRightMetric === 'xirr' && series.some(p => p.is_annualized !== false);
     const dailyChg = series.map(p => {
@@ -633,7 +636,7 @@ function buildComboSeriesList(series, { fyLines, zeroLine, txBubbleSpec, bubbleZ
     });
     return [
         ...(emptyBar ? [] : [{ id: seriesKeys.bar, name: 'Period Change', type: 'bar', yAxisIndex: 0, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 900, animationEasing: 'cubicOut', data: dailyChg, barMaxWidth: 8, markLine: { symbol: 'none', silent: true, lineStyle: { color: '#475569', type: 'dashed', width: 1 }, data: fyLines } }]),
-        ...(showInvested && !emptyRight && !emptyInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: series.map(p => p.invested_amount), showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
+        ...(showInvested && !emptyRight && !emptyInvested ? [{ id: seriesKeys.invested, name: 'Invested Amount', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', data: invSeries, showSymbol: false, lineStyle: { width: 2, color: '#3b82f6' }, itemStyle: { color: '#3b82f6' } }] : []),
         ...(showInvested && chartOverlays.hurdle ? [{ id: 'hurdle_line', name: 'Hurdle', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 700, animationEasing: 'linear', data: series.map(p => p.hurdleValue), showSymbol: false, lineStyle: { width: 1.5, type: 'dashed', color: '#f59e0b' }, itemStyle: { color: '#f59e0b' } }] : []),
         ...(emptyRight ? [] : (chartRightMetric === 'xirr' && hasSimpleSeg && hasAnnSeg ? [
             { id: `${seriesKeys.right}_simple`, name: 'Simple Return', type: 'line', yAxisIndex: 1, animation: true, animationThreshold: 10000000, progressive: 0, animationDuration: 770, animationEasing: 'linear', connectNulls: false, data: series.map((p, i) => (p.is_annualized === false || (i > 0 && series[i - 1].is_annualized === false)) ? p.xirr : null), showSymbol: false, lineStyle: { width: 2.5, color: '#38bdf8' }, itemStyle: { color: '#38bdf8' }, markLine: { symbol: 'none', silent: true, data: zeroLine } },
@@ -663,8 +666,9 @@ function bubbleBullseyeColor(dir, mixed) {
 
 export function resolveBubbleAnchorSeries(series, rightMetric, vis) {
     const rightVal = (p) => ({ pnl: p.profit_loss, xirr: p.xirr, abs_pct: p.absolute_gain_pct, multiple: p.wealthMultiple, drawdown: p.drawdownPct }[rightMetric] ?? p.current_value);
-    if (rightMetric === 'portfolio' && vis['Invested Amount'] !== false) {
-        return { yAxisIndex: 1, allHidden: false, yVals: series.map(p => p.invested_amount) };
+    if ((rightMetric === 'portfolio' || rightMetric === 'portfolio_tax') && vis['Invested Amount'] !== false) {
+        const useTax = rightMetric === 'portfolio_tax';
+        return { yAxisIndex: 1, allHidden: false, yVals: series.map(p => useTax ? (p.tax_cost_basis ?? p.invested_amount) : p.invested_amount) };
     }
     if (vis['Current Value'] !== false) {
         return { yAxisIndex: 1, allHidden: false, yVals: series.map(rightVal) };
@@ -679,7 +683,8 @@ function handleLegendSeriesToggle(toggledName, isNowVisible) {
     const emptyInvested = isNowVisible && toggledName === 'Invested Amount';
     const emptyRight = isNowVisible && toggledName === 'Current Value';
     const emptyBar = isNowVisible && toggledName === 'Period Change';
-    const emptyTx = isNowVisible && chartOverlays.tx && (toggledName === 'Invested Amount' || (toggledName === 'Current Value' && (chartRightMetric !== 'portfolio' || visibleSeries['Invested Amount'] === false)));
+    const isPortMode = chartRightMetric === 'portfolio' || chartRightMetric === 'portfolio_tax';
+    const emptyTx = isNowVisible && chartOverlays.tx && (toggledName === 'Invested Amount' || (toggledName === 'Current Value' && (!isPortMode || visibleSeries['Invested Amount'] === false)));
     const lineSweepMs = (emptyInvested || emptyRight) ? 770 : 0;
     const txBubbleSpec = chartOverlays.tx ? build3dBubbleSeries(currentSeries, lineSweepMs) : null;
     const bubbleZeroLine = txBubbleSpec?.allHidden ? [{ yAxis: 0, lineStyle: { color: '#64748b', type: 'dashed', width: 1 }, label: { show: false } }] : [];

@@ -22,9 +22,10 @@ pub fn calculate_dashboard_with_mode(
     let ret_mode = ReturnHorizonMode::parse(return_mode_raw);
     if transactions.is_empty() {
         return DashboardResponse {
-            funds: Vec::new(), exited_funds: Vec::new(), overall_invested: 0.0,
-            overall_current_value: 0.0, overall_unrealised_gain: 0.0, overall_realised_gain: 0.0,
-            overall_gain: 0.0, overall_xirr: 0.0, overall_is_annualized: ret_mode == ReturnHorizonMode::AlwaysXirr,
+            funds: Vec::new(), exited_funds: Vec::new(), overall_out_of_pocket_invested: 0.0,
+            overall_invested: 0.0, overall_current_value: 0.0, overall_unrealised_gain: 0.0,
+            overall_realised_gain: 0.0, overall_gain: 0.0, overall_xirr: 0.0,
+            overall_is_annualized: ret_mode == ReturnHorizonMode::AlwaysXirr,
             overall_holding_days: 0, short_horizon_return_mode: return_mode_raw.to_string(),
             zoom_return_mode: zoom_mode_raw.to_string(), overall_todays_gain: 0.0,
             has_partial_history: false, has_ambiguous_txs: false,
@@ -130,10 +131,11 @@ pub fn calculate_dashboard_with_mode(
             let hold_days = (val_date - first_d).num_days().max(0);
             let rel_cfs: Vec<(f64, f64)> = acc.cashflows.iter().map(|&(d, amt)| ((d - first_d).num_days() as f64, amt)).collect();
             let (xirr, is_ann, _) = if cur > 0.0 && !rel_cfs.is_empty() { compute_horizon_return(&cfg, ret_mode, &rel_cfs, hold_days, cur, 0.12) } else { (0.0, ret_mode == ReturnHorizonMode::AlwaysXirr, 0.12) };
+            let f_oop = (-acc.cashflows.iter().map(|x| x.1).sum::<f64>()).max(0.0);
             tot_val += cur; tot_inv += inv; tot_unr += unr; tot_1d += d1;
             active_funds.push(FundSummary {
                 isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: true,
-                active_units: round4(raw_units), amount_invested: round2(inv), current_value: round2(cur),
+                active_units: round4(raw_units), out_of_pocket_invested: round2(f_oop), amount_invested: round2(inv), current_value: round2(cur),
                 unrealised_gain: round2(unr), unrealised_gain_pct: if inv > 0.0 { round2((unr / inv) * 100.0) } else { 0.0 },
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(abs_g),
                 absolute_gain_pct: if inv > 0.0 { round2((abs_g / inv) * 100.0) } else { 0.0 },
@@ -149,7 +151,7 @@ pub fn calculate_dashboard_with_mode(
             let pct = if acc.total_cost_sold > 0.0 { (acc.realised_gain / acc.total_cost_sold) * 100.0 } else { 0.0 };
             exited_funds.push(FundSummary {
                 isin: acc.isin, amc_name: acc.amc_name, fund_name: acc.fund_name, category: acc.category, folio: acc.folio, is_active: false,
-                active_units: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
+                active_units: 0.0, out_of_pocket_invested: 0.0, amount_invested: 0.0, current_value: 0.0, unrealised_gain: 0.0, unrealised_gain_pct: 0.0,
                 realised_gain: round2(acc.realised_gain), absolute_gain: round2(acc.realised_gain),
                 absolute_gain_pct: round2(pct), xirr, is_annualized: is_ann, holding_days: hold_days, todays_gain: 0.0, todays_change_pct_of_total: 0.0,
                 latest_nav_date: None, has_partial_history: has_partial, partial_history_note: partial_note,
@@ -169,8 +171,10 @@ pub fn calculate_dashboard_with_mode(
         compute_horizon_return(&cfg, ret_mode, &ov_cfs, ov_days, tot_val, 0.12)
     } else { (0.0, ret_mode == ReturnHorizonMode::AlwaysXirr, 0.12) };
 
+    let tot_oop = (-overall_cashflows.iter().map(|x| x.1).sum::<f64>()).max(0.0);
     DashboardResponse {
-        funds: active_funds, exited_funds, overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
+        funds: active_funds, exited_funds, overall_out_of_pocket_invested: round2(tot_oop),
+        overall_invested: round2(tot_inv), overall_current_value: round2(tot_val),
         overall_unrealised_gain: round2(tot_unr), overall_realised_gain: round2(tot_real),
         overall_gain: round2(tot_unr + tot_real), overall_xirr, overall_is_annualized: overall_is_ann,
         overall_holding_days: ov_days, short_horizon_return_mode: return_mode_raw.to_string(),

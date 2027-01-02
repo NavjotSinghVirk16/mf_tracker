@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, formatIsoToDdMmmYyyy } from '../core/index.js';
+import { apiFetch, fmtINR, fmtINRWhole, inrCompact, signClass, escHtml, partialInfoBadge, ambiguousInfoBadge, formatIsoToDdMmmYyyy } from '../core/index.js';
 import { SORT_METRICS, extractUniqueFundHouses, applySortAndFilter, groupHoldingsByAmc } from './holdings-filter.js';
 import { clearFundDeltaCache, getFundDeltas, hydrateFundDeltas, startKpiDeltaRotator, cycleKpiDelta } from './fund-deltas.js';
 import { isFundExpanded, toggleFundExpand, renderExpandedFundBody } from './fund-drawer.js';
@@ -87,9 +87,13 @@ export async function loadDashboard() {
     if (!res.ok) return;
     dashboardData = await res.json();
 
+    const oopInv = dashboardData.overall_out_of_pocket_invested ?? dashboardData.overall_invested;
     document.getElementById('kpiCurrent').textContent = fmtINR(dashboardData.overall_current_value);
-    document.getElementById('kpiInvested').textContent = fmtINR(dashboardData.overall_invested);
-    document.getElementById('kpiActiveCount').textContent = `${dashboardData.funds.length} Active Funds`;
+    document.getElementById('kpiInvested').textContent = fmtINR(oopInv);
+    const taxBasisEl = document.getElementById('kpiTaxBasis');
+    if (taxBasisEl) taxBasisEl.textContent = `Tax Cost Basis: ${fmtINR(dashboardData.overall_invested)}`;
+    const allocTotEl = document.getElementById('allocTotalLabel');
+    if (allocTotEl) allocTotEl.textContent = `${dashboardData.funds.length} Active Fund${dashboardData.funds.length === 1 ? '' : 's'}`;
 
     const hasAnyHoldings = (dashboardData.funds?.length || 0) + (dashboardData.exited_funds?.length || 0) > 0;
     const todayPct = dashboardData.overall_current_value > 0
@@ -162,7 +166,7 @@ export function setHoldingsFilter(mode) {
 
 function fmtDeltaCell(d) {
     if (!d) return `<span class="text-slate-500 font-medium">--</span>`;
-    return `<span class="font-medium ${signClass(d.gain)}">${fmtINR(d.gain)} <span class="text-[10px]">(${d.pct.toFixed(1)}%)</span></span>`;
+    return `<span class="font-medium ${signClass(d.gain)}">${fmtINRWhole(d.gain)} <span class="text-[10px]">(${d.pct.toFixed(1)}%)</span></span>`;
 }
 
 function renderFundCard(f, nested) {
@@ -170,8 +174,8 @@ function renderFundCard(f, nested) {
     const d1Pct = f.is_active && f.current_value > 0
         ? (f.todays_gain / Math.max(f.current_value - f.todays_gain, 1)) * 100 : 0;
     const d1Cell = f.is_active
-        ? `<span class="font-medium ${signClass(f.todays_gain)}">${fmtINR(f.todays_gain)} <span class="text-[10px]">(${d1Pct.toFixed(1)}%)</span></span>`
-        : `<span class="font-medium text-slate-400">₹0.00</span>`;
+        ? `<span class="font-medium ${signClass(f.todays_gain)}">${fmtINRWhole(f.todays_gain)} <span class="text-[10px]">(${d1Pct.toFixed(1)}%)</span></span>`
+        : `<span class="font-medium text-slate-400">₹0</span>`;
 
     const expanded = isFundExpanded(f.folio, f.isin);
     const minBtn = expanded

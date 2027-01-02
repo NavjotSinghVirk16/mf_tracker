@@ -77,7 +77,7 @@ pub fn calculate_portfolio_history_with_mode(
     if selected_keys.is_empty() { return Err("No funds matched the selected chart filters".into()); }
 
     #[derive(Default, Clone)]
-    struct DayAgg { cashflow: f64, units: f64, tx_nav: Option<f64> }
+    struct DayAgg { cashflow: f64, units: f64, tx_nav: Option<f64>, txs: Vec<PortfolioTxRow> }
     let (mut tx_grid, mut tx_dates): (HashMap<HKey, BTreeMap<NaiveDate, DayAgg>>, BTreeSet<NaiveDate>) = (HashMap::new(), BTreeSet::new());
     let (mut min_date, mut max_date): (Option<NaiveDate>, Option<NaiveDate>) = (None, None);
 
@@ -89,6 +89,7 @@ pub fn calculate_portfolio_history_with_mode(
         let cf = signed_tx_cashflow(tx, d, transactions, rev_win);
         let agg = tx_grid.entry(key).or_default().entry(d).or_default();
         agg.cashflow += cf; agg.units += tx.units; if tx.nav > 0.0 { agg.tx_nav = Some(tx.nav); }
+        agg.txs.push(tx.clone());
     }
     let Some(start_date) = min_date else { return Err("No valid transaction dates found".into()) };
     let today = crate::utils::today_configured_tz();
@@ -112,19 +113,38 @@ pub fn calculate_portfolio_history_with_mode(
     }
 
     let ordered_keys: Vec<HKey> = selected_keys.into_iter().collect();
-    let mut states: Vec<(f64, f64, f64, Option<NaiveDate>)> = vec![(0.0, 0.0, 0.0, None); ordered_keys.len()];
+    let mut states: Vec<(f64, f64, f64, Option<NaiveDate>, std::collections::VecDeque<FifoLot>)> = vec![(0.0, 0.0, 0.0, None, std::collections::VecDeque::new()); ordered_keys.len()];
     let (mut xirr_cfs, mut warm_rate, mut prev_pnl, mut prev_val, mut daily_points) = (Vec::new(), 0.12_f64, None, None, Vec::new());
 
     for &day in &timeline {
-        let (mut day_cf, mut day_cum_cf, mut day_val, mut act_tot, mut act_nav) = (0.0, 0.0, 0.0, 0usize, 0usize);
+        let (mut day_cf, mut day_cum_cf, mut day_tax_cost, mut day_val, mut act_tot, mut act_nav) = (0.0, 0.0, 0.0, 0.0, 0usize, 0usize);
         for (i, key) in ordered_keys.iter().enumerate() {
             let st = &mut states[i];
             if let Some(agg) = tx_grid.get(key).and_then(|m| m.get(&day)) {
                 day_cf += agg.cashflow; st.0 += agg.units; if st.0.abs() < 1e-6 { st.0 = 0.0; }
                 st.1 += agg.cashflow; if let Some(n) = agg.tx_nav { st.2 = n; st.3 = Some(day); }
+                for t in &agg.txs {
+                    if t.units > 0.0 {
+                        let g = t.gross_amount.abs();
+                        st.4.push_back(FifoLot { purchase_date: day, purchase_nav: g / t.units, units: t.units, cost: g, is_synthetic: t.tx_type == "OPENING_BALANCE", tx_fingerprint: t.tx_fingerprint.clone() });
+                    } else if is_reversal_candidate(t, day, &st.4) {
+                        let _ = apply_reversal_to_fifo(&mut st.4, t);
+                    } else if t.units < 0.0 {
+                        let mut rem = t.units.abs();
+                        while rem > 1e-9 {
+                            let Some(front) = st.4.front_mut() else { break };
+                            if front.units <= rem + 1e-9 { rem = (rem - front.units).max(0.0); st.4.pop_front(); }
+                            else { let f = rem / front.units; front.units -= rem; front.cost -= front.cost * f; rem = 0.0; }
+                        }
+                    }
+                }
             }
             if let Some(&nv) = nav_histories.get(&key.isin).and_then(|h| h.get(&day)) { st.2 = nv; st.3 = Some(day); }
-            if st.0 > eps { act_tot += 1; if st.2 > 0.0 { act_nav += 1; day_val += st.0 * st.2; } }
+            if st.0 > eps {
+                act_tot += 1;
+                day_tax_cost += st.4.iter().map(|l| l.cost).sum::<f64>().max(0.0);
+                if st.2 > 0.0 { act_nav += 1; day_val += st.0 * st.2; }
+            }
             day_cum_cf += st.1;
         }
         if day_cf.abs() > 1e-6 { xirr_cfs.push(((day - start_date).num_days() as f64, day_cf)); }
@@ -143,7 +163,8 @@ pub fn calculate_portfolio_history_with_mode(
         if eff_from.is_some_and(|ff| day < ff) { continue; }
         daily_points.push(PortfolioHistoryPoint {
             date: day.format("%Y-%m-%d").to_string(), fy: indian_financial_year(day), quarter: format!("{} Q{}", day.year(), ((day.month() - 1) / 3) + 1),
-            daily_cashflow: round2(day_cf), invested_amount: round2(-day_cum_cf), current_value: round2(day_val), profit_loss: round2(pnl),
+            daily_cashflow: round2(day_cf), invested_amount: round2((-day_cum_cf).max(0.0)), tax_cost_basis: round2(day_tax_cost),
+            current_value: round2(day_val), profit_loss: round2(pnl),
             daily_change: round2(d_chg), daily_change_pct: round2(d_pct), absolute_gain_pct: if inv > 1.0 { round2((pnl / inv) * 100.0) } else { 0.0 },
             xirr: xirr_pct, is_annualized: is_ann, elapsed_days, update_status: status.into(),
         });
@@ -182,7 +203,7 @@ pub fn calculate_portfolio_history_with_mode(
     };
     let summary = PortfolioHistorySummary {
         start_date: first.date.clone(), end_date: last.date.clone(), total_points: series.len(), starting_value: first.current_value,
-        ending_invested: last.invested_amount, ending_value: last.current_value, ending_profit_loss: last.profit_loss,
+        ending_invested: last.invested_amount, ending_tax_cost_basis: last.tax_cost_basis, ending_value: last.current_value, ending_profit_loss: last.profit_loss,
         ending_absolute_gain_pct: last.absolute_gain_pct, ending_xirr: last.xirr,
         ending_is_annualized: last.is_annualized, ending_elapsed_days: last.elapsed_days,
         short_horizon_return_mode: return_mode_raw.to_string(), zoom_return_mode: zoom_mode_raw.to_string(),

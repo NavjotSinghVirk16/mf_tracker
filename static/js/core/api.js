@@ -24,9 +24,11 @@ export function isReadOnlyView() {
 }
 
 const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const inrWholeFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 export const inrCompact = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 2 });
 
 export function fmtINR(v) { return inrFmt.format(v || 0); }
+export function fmtINRWhole(v) { return inrWholeFmt.format(Math.round(v || 0)); }
 export function signClass(v) { return v > 0 ? 'text-gain' : (v < 0 ? 'text-loss' : 'text-slate-300'); }
 export function escHtml(s) {
     return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

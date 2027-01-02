@@ -125,12 +125,12 @@ test('fund-deltas: 1W & 1M cashflow-neutral delta calculation and KPI rotation',
     clearFundDeltaCache();
     assert.deepEqual(getFundDeltas('INF879O01027'), { w1: null, m1: null });
 
-    await startKpiDeltaRotator(120, 0.55);
-    assert.ok(kpiEl.innerHTML.includes('1D:'));
+    await startKpiDeltaRotator(120.75, 0.55);
+    assert.ok(kpiEl.innerHTML.includes('1D: ₹121 (0.55%)'));
     cycleKpiDelta();
-    assert.ok(kpiEl.innerHTML.includes('1W:'));
+    assert.ok(kpiEl.innerHTML.includes('1W: ₹1,000'));
     cycleKpiDelta();
-    assert.ok(kpiEl.innerHTML.includes('1M:'));
+    assert.ok(kpiEl.innerHTML.includes('1M: ₹2,000'));
 });
 
 test('pingpong-scroll: alternate bounce & reset jump-back behavior', async () => {

@@ -1,4 +1,4 @@
-import { apiFetch, fmtINR, signClass, state } from '../core/index.js';
+import { apiFetch, fmtINRWhole, signClass, state } from '../core/index.js';
 
 const deltaCache = new Map();
 const cacheKeyFor = (isin) => `${state.viewingOwner || 'self'}|${isin}`;
@@ -66,7 +66,7 @@ function renderActiveKpiSlot() {
         return;
     }
     el.className = `text-xs mt-1 ${signClass(item.gain)} flex items-center justify-between gap-1.5 cursor-pointer select-none`;
-    el.innerHTML = `<span>${item.label}: ${fmtINR(item.gain)} (${item.pct.toFixed(2)}%)</span><span class="inline-flex items-center gap-0.5 shrink-0">${dots}</span>`;
+    el.innerHTML = `<span>${item.label}: ${fmtINRWhole(item.gain)} (${item.pct.toFixed(2)}%)</span><span class="inline-flex items-center gap-0.5 shrink-0">${dots}</span>`;
 }
 
 export function cycleKpiDelta() {

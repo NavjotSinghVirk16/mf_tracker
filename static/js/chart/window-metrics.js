@@ -51,22 +51,26 @@ function solveWindowReturn(series, summary, sIdx, eIdx) {
     return { ratePct: isFinite(rate) ? Math.max(-500, Math.min(500, rate * 100)) : 0, isAnnualized: true };
 }
 
-export function computeWindowSummary(series, summary, sIdx, eIdx, isFull) {
+export function computeWindowSummary(series, summary, sIdx, eIdx, isFull, basisMode = 'portfolio') {
+    const useTax = basisMode === 'portfolio_tax';
+    const invOf = (p) => useTax ? (p.tax_cost_basis ?? p.invested_amount) : p.invested_amount;
     const first = series[sIdx];
     const last = series[eIdx];
     if (isFull) {
+        const endInv = useTax ? (summary.ending_tax_cost_basis ?? summary.ending_invested) : summary.ending_invested;
+        const endPnl = summary.ending_value - endInv;
         return {
-            invested: summary.ending_invested,
+            invested: endInv,
             value: summary.ending_value,
             valDelta: null,
-            pnl: summary.ending_profit_loss,
-            pct: summary.ending_absolute_gain_pct,
+            pnl: endPnl,
+            pct: endInv > 1 ? (endPnl / endInv) * 100 : summary.ending_absolute_gain_pct,
             xirr: summary.ending_xirr,
             isAnnualized: summary.ending_is_annualized !== false,
         };
     }
-    const netInvested = last.invested_amount - first.invested_amount;
-    const pnl = last.profit_loss - first.profit_loss;
+    const netInvested = invOf(last) - invOf(first);
+    const pnl = (last.current_value - invOf(last)) - (first.current_value - invOf(first));
     const capitalBase = Math.max(first.current_value + Math.max(netInvested, 0), 1);
     const win = solveWindowReturn(series, summary, sIdx, eIdx);
     return {
