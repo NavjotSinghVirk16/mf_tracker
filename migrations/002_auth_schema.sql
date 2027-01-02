@@ -9,19 +9,26 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash      TEXT NOT NULL,
     db_salt_hex        TEXT NOT NULL,
     portfolio_key_hex  TEXT NOT NULL DEFAULT '',
-    hitl_reversal_level TEXT NOT NULL DEFAULT 'always',
-    short_horizon_return_mode TEXT NOT NULL DEFAULT 'simple_under_1y',
-    zoom_return_mode TEXT NOT NULL DEFAULT 'keep_portfolio_mode',
-    sec_112a_buffer REAL NOT NULL DEFAULT 0.0,
-    preferred_timezone TEXT NOT NULL DEFAULT '',
-    gemini_api_key     TEXT NOT NULL DEFAULT '',
-    ai_features_json   TEXT NOT NULL DEFAULT '{}',
     zero_knowledge_mode INTEGER NOT NULL DEFAULT 0,
     allow_daily_cas_requests INTEGER NOT NULL DEFAULT 0,
     must_change_password INTEGER NOT NULL DEFAULT 0,
     password_changed_at TEXT NOT NULL DEFAULT (datetime('now')),
     created_at         TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id                   TEXT PRIMARY KEY,
+    live_updates_enabled      INTEGER NOT NULL DEFAULT 1,
+    hitl_reversal_level       TEXT NOT NULL DEFAULT 'always',
+    short_horizon_return_mode TEXT NOT NULL DEFAULT 'simple_under_1y',
+    zoom_return_mode          TEXT NOT NULL DEFAULT 'keep_portfolio_mode',
+    sec_112a_buffer           REAL NOT NULL DEFAULT 0.0,
+    preferred_timezone        TEXT NOT NULL DEFAULT '',
+    gemini_api_key            TEXT NOT NULL DEFAULT '',
+    ai_features_json          TEXT NOT NULL DEFAULT '{}',
+    updated_at                TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS user_password_history (

@@ -56,6 +56,7 @@ pub fn register_user_with_details(conn: &Connection, user_id: &str, display_name
         params![clean_id, name_clean, email_clean, role, pw_hash, hex::encode(db_salt), hex_key],
     ).map_err(|e| format!("Database error registering user: {e}"))?;
     if rows == 0 { return Err(format!("User '{clean_id}' already exists")); }
+    let _ = conn.execute("INSERT OR IGNORE INTO user_preferences (user_id) VALUES (?1)", params![clean_id]);
     let _ = conn.execute("INSERT INTO user_password_history (user_id, password_hash, created_at) VALUES (?1, ?2, datetime('now'))", params![clean_id, pw_hash]);
     Ok((role.to_string(), hex_key))
 }
